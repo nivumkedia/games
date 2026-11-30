@@ -1654,28 +1654,30 @@ window.addEventListener('resize', () => {
   // the world is 1000 wide × 620 tall and fills the screen; the floor is open, the sides and ceiling bounce
   const RB = { W: 1000, H: 620, R: 10, WALL: 12, SPEED: 1500, G: 900, LOSS: 0.86, DT: 1 / 240 };
   // fewest = the fewest wall hits any winning shot needs (found by trying every angle)
-  // goal: [x, y, radius] — radius = goal size × 10 (GS5 = a hole 5 balls wide); walls: [x1, y1, x2, y2] platforms
+  // goal: [x, y, radius] — radius = goal size × 10 (GS5 = a hole 5 balls wide); walls: [x1, y1, x2, y2] platforms, each 4–6 balls long
+  // blocks: [x1, y1, x2, y2] stone walls (any length) that guard the hole. They're placed so the hole is
+  // physically impossible to reach unless the ball bounces off EVERY grass platform (checked by trying every angle)
   const LEVELS = [
     { name: 'Lift Off', fewest: 0, start: [500, 580], goal: [500, 100, 50], walls: [] },
-    { name: 'Around the Ledge', fewest: 0, start: [300, 580], goal: [760, 110, 50], walls: [[0, 330, 520, 330]] },
-    { name: 'Bank Shot', fewest: 1, start: [700, 580], goal: [600, 110, 40], walls: [[0, 320, 820, 320]] },
-    { name: 'Over the Top', fewest: 1, start: [250, 580], goal: [750, 450, 30], walls: [[500, 620, 500, 220]] },
-    { name: 'Stepping Stones', fewest: 0, start: [150, 580], goal: [850, 110, 60], walls: [[0, 300, 350, 300], [600, 440, 1000, 440]] },
-    { name: 'Slant', fewest: 2, start: [200, 580], goal: [820, 120, 40], walls: [[290, 210, 750, 425]] },
-    { name: 'Corner Pocket', fewest: 3, start: [450, 580], goal: [85, 90, 40], walls: [[180, 0, 180, 325]] },
-    { name: 'Under the Curtain', fewest: 0, start: [200, 580], goal: [820, 150, 30], walls: [[500, 0, 500, 320]] },
-    { name: 'Squeeze Play', fewest: 2, start: [700, 580], goal: [500, 90, 30], walls: [[90, 250, 910, 250]] },
-    { name: 'Two Shelves', fewest: 1, start: [500, 580], goal: [500, 110, 50], walls: [[140, 280, 860, 280], [0, 440, 380, 440]] },
-    { name: 'Hide and Seek', fewest: 2, start: [450, 580], goal: [90, 100, 50], walls: [[200, 0, 200, 345], [300, 380, 600, 380]] },
-    { name: 'Hide and Seek II', fewest: 2, start: [450, 580], goal: [90, 100, 40], walls: [[200, 0, 200, 345], [300, 380, 600, 380]] },
-    { name: 'Hide and Seek III', fewest: 3, start: [450, 580], goal: [90, 100, 30], walls: [[200, 0, 200, 345], [300, 380, 600, 380]] },
-    { name: 'Hide and Seek IV', fewest: 3, start: [450, 580], goal: [90, 100, 20], walls: [[200, 0, 200, 345], [300, 380, 600, 380]] },
+    { name: 'First Bounce', fewest: 1, start: [471, 580], goal: [97, 370, 50], walls: [[91, 474, 198, 474]] },
+    { name: 'Bank Shot', fewest: 2, start: [813, 580], goal: [149, 215, 40], walls: [[161, 294, 280, 294]] },
+    { name: 'Tilted', fewest: 1, start: [568, 580], goal: [577, 245, 30], walls: [[338, 351, 425, 404]] },
+    { name: 'Stepping Stones', fewest: 2, start: [492, 580], goal: [280, 210, 60], walls: [[322, 401, 408, 401], [388, 246, 497, 246]] },
+    { name: 'Ricochet', fewest: 1, start: [374, 580], goal: [792, 283, 40], walls: [[347, 438, 455, 438]] },
+    { name: 'Long Shot', fewest: 2, start: [558, 580], goal: [125, 107, 40], walls: [[348, 461, 438, 461]] },
+    { name: 'Under the Ledge', fewest: 2, start: [768, 580], goal: [878, 204, 30], walls: [[827, 361, 911, 361]] },
+    { name: 'Squeeze Play', fewest: 2, start: [120, 580], goal: [451, 149, 30], walls: [[55, 319, 162, 319]] },
+    { name: 'Two Step', fewest: 2, start: [788, 580], goal: [122, 398, 50], walls: [[473, 483, 558, 483], [717, 326, 804, 384]] },
+    { name: 'Pinball', fewest: 2, start: [181, 580], goal: [128, 87, 50], walls: [[97, 373, 203, 373], [352, 156, 352, 238]] },
+    { name: 'Pinball II', fewest: 2, start: [181, 580], goal: [128, 87, 40], walls: [[97, 373, 203, 373], [352, 156, 352, 238]] },
+    { name: 'Pinball III', fewest: 2, start: [181, 580], goal: [128, 87, 30], walls: [[97, 373, 203, 373], [352, 156, 352, 238]] },
+    { name: 'Pinball IV', fewest: 2, start: [181, 580], goal: [128, 87, 20], walls: [[97, 373, 203, 373], [352, 156, 352, 238]] },
   ];
   // points
   const PTS = { clear: 1000, firstTry: 500, perTry: 100, efficient: 500, perExtraHit: 100, bullseye: 500, nearMiss: 100, nearRange: 40 }; // nothing ever goes below +0; a near miss is within 2 ball widths of the hole
   const SAVE_KEY = 'brainstack.rebound';
   const root = document.getElementById('rebound'), cv = document.getElementById('rbCanvas'), g = cv.getContext('2d');
-  let roundPts = 0, baseTotal = 0, lvlBest = 0, flyTimers = [];
+  let roundPts = 0, baseTotal = 0, lvlBest = 0, flyTimers = [], nPlat = 0;
   let level = 0, best = 0, state = 'aim', ang = 90, ball = null, trail = [], lastTrail = [], tries = 1, nearPts = 0, missMsg = '';
   let walls = [], raf = 0, prevT = 0, acc = 0, stateT = 0, bits = [], scale = 1, ox = 0, oy = 0, fade = 0, clouds = [];
 
@@ -1687,7 +1689,8 @@ window.addEventListener('resize', () => {
     b.vy += RB.G * RB.DT;
     b.x += b.vx * RB.DT; b.y += b.vy * RB.DT; b.t += RB.DT;
     const RR = RB.R + RB.WALL;
-    for (const [x1, y1, x2, y2] of walls) {
+    for (let i = 0; i < walls.length; i++) {
+      const [x1, y1, x2, y2] = walls[i];
       const dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy;
       let k = L2 ? ((b.x - x1) * dx + (b.y - y1) * dy) / L2 : 0; k = Math.max(0, Math.min(1, k));
       const cx = x1 + dx * k, cy = y1 + dy * k, px = b.x - cx, py = b.y - cy, d = Math.hypot(px, py);
@@ -1695,12 +1698,12 @@ window.addEventListener('resize', () => {
         const nx = px / d, ny = py / d, vn = b.vx * nx + b.vy * ny;
         b.x = cx + nx * RR; b.y = cy + ny * RR;
         // every bounce loses a little speed, so bouncing around too long makes the ball fall
-        if (vn < 0) { b.vx = (b.vx - 2 * vn * nx) * RB.LOSS; b.vy = (b.vy - 2 * vn * ny) * RB.LOSS; b.flash = 1; b.hits++; }
+        if (vn < 0) { b.vx = (b.vx - 2 * vn * nx) * RB.LOSS; b.vy = (b.vy - 2 * vn * ny) * RB.LOSS; b.flash = 1; b.hits++; if (i < nPlat && !(b.touch & 1 << i)) { b.touch |= 1 << i; b.litAt[i] = b.t; } }
       }
     }
     const gd = Math.hypot(b.x - goal[0], b.y - goal[1]) - goal[2];
     if (gd < b.closest) { b.closest = gd; b.cx = b.x; b.cy = b.y; }   // where the ball came closest to the hole
-    if (Math.hypot(b.x - goal[0], b.y - goal[1]) < goal[2]) return 'win';
+    if (gd < 0) return 'win';
     if (b.y > RB.H + 40 || b.t > 14) return 'fall';
     if (Math.hypot(b.vx, b.vy) < 60) { b.slow += RB.DT; if (b.slow > 0.4) return 'fall'; } else b.slow = 0;
     return null;
@@ -1709,7 +1712,8 @@ window.addEventListener('resize', () => {
   function startAt(i) {
     level = i; best = Math.max(best, i); state = 'aim'; ball = null; trail = []; lastTrail = []; tries = 1; nearPts = 0; missMsg = ''; bits = []; fade = 1;
     const lv = LEVELS[i];
-    walls = lv.walls.map(s => s.slice());
+    walls = lv.walls.map(s => s.slice()); nPlat = walls.length;
+    for (const s of lv.blocks || []) walls.push(s.slice());
     walls.push([0, 0, 0, RB.H + 60], [RB.W, 0, RB.W, RB.H + 60], [0, 0, RB.W, 0]);
     ang = 90;
     let seed = i * 97 + 13; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
@@ -1763,7 +1767,7 @@ window.addEventListener('resize', () => {
   function fire() {
     if (state !== 'aim') return;
     const lv = LEVELS[level], a = ang * Math.PI / 180;
-    ball = { x: lv.start[0], y: lv.start[1], vx: Math.cos(a) * RB.SPEED, vy: -Math.sin(a) * RB.SPEED, t: 0, slow: 0, flash: 0, hits: 0, closest: Infinity };
+    ball = { x: lv.start[0], y: lv.start[1], vx: Math.cos(a) * RB.SPEED, vy: -Math.sin(a) * RB.SPEED, t: 0, slow: 0, flash: 0, hits: 0, closest: Infinity, touch: 0, litAt: [] };
     trail = []; state = 'fly'; acc = 0; missMsg = '';
   }
   function win() {
@@ -1821,7 +1825,7 @@ window.addEventListener('resize', () => {
         else if (r === 'fall') {
           state = 'fail'; stateT = 0;
           // how close to the hole you got: a near miss earns a few points
-          const gap = Math.max(0, ball.closest), p = Math.max(0, Math.round(PTS.nearMiss * (1 - gap / PTS.nearRange)));
+          const gap = Math.max(0, ball.closest), p = Math.max(0, Math.min(PTS.nearMiss - nearPts, Math.round(PTS.nearMiss * (1 - gap / PTS.nearRange)))); // never more than 100 a round
           nearPts += p;
           if (p > 0) flyPoints(p, 'Near miss', ball.cx, ball.cy, 0);
           missMsg = p > 0 ? `So close! Missed by ${Math.max(0.1, Math.round(gap / (RB.R * 2) * 10) / 10)} balls · +${p} near miss` : 'Missed! Try again';
@@ -1851,9 +1855,9 @@ window.addEventListener('resize', () => {
     g.arc(x + 64 * s, y, 24 * s, 0, Math.PI * 2); g.rect(x, y - 4 * s, 64 * s, 28 * s);
     g.fill();
   }
-  // a platform like in a platformer: grassy top on dirt for ledges, stone blocks for pillars
-  function platform(x1, y1, x2, y2) {
-    const T = RB.WALL, L = Math.hypot(x2 - x1, y2 - y1), pillar = Math.abs(y2 - y1) > Math.abs(x2 - x1);
+  // grass platforms (the ones you bounce off to get in) and stone walls (they guard the hole)
+  function platform(x1, y1, x2, y2, lit, litAge, pillar) {
+    const T = RB.WALL, L = Math.hypot(x2 - x1, y2 - y1);
     let a = Math.atan2(y2 - y1, x2 - x1);
     if (!pillar && Math.cos(a) < 0) a += Math.PI;               // keep the grass on top
     g.save(); g.translate((x1 + x2) / 2, (y1 + y2) / 2); g.rotate(a);
@@ -1878,6 +1882,12 @@ window.addEventListener('resize', () => {
       g.fillStyle = '#4cbb5a';                                      // little grass tufts hanging over the edge
       for (let x = -w / 2 + 6; x < w / 2 - 4; x += 12) { g.beginPath(); g.moveTo(x, -h / 2 + 8); g.lineTo(x + 4, -h / 2 + 13); g.lineTo(x + 8, -h / 2 + 8); g.fill(); }
     }
+    if (lit) {                                                    // this shot hit it: it glows gold
+      const k = Math.max(0, 1 - litAge * 3);
+      g.shadowColor = '#ffc312'; g.shadowBlur = 18 + 20 * k;
+      g.strokeStyle = '#ffc312'; g.lineWidth = 4 + 4 * k; g.beginPath(); g.roundRect(-w / 2 - 2, -h / 2 - 2, w + 4, h + 4, 9); g.stroke();
+      g.shadowBlur = 0;
+    }
     g.restore();
   }
   function draw(t) {
@@ -1890,18 +1900,20 @@ window.addEventListener('resize', () => {
     for (const c of clouds) cloud(c.x, c.y, c.s);
     // the hole
     const [gx, gy, gr] = lv.goal, pulse = 0.5 + 0.5 * Math.sin(t * 3);
-    g.fillStyle = `rgba(46,184,92,${0.15 + 0.12 * pulse})`;
-    g.beginPath(); g.arc(gx, gy, gr + 8 + 5 * pulse, 0, Math.PI * 2); g.fill();
+    const touch = ball && state !== 'aim' ? ball.touch : 0;
+    { g.fillStyle = `rgba(46,184,92,${0.15 + 0.12 * pulse})`; g.beginPath(); g.arc(gx, gy, gr + 8 + 5 * pulse, 0, Math.PI * 2); g.fill(); }
     const hole = g.createRadialGradient(gx, gy - gr * 0.3, gr * 0.1, gx, gy, gr);
     hole.addColorStop(0, '#0d1120'); hole.addColorStop(1, '#2a3352');
     g.fillStyle = hole; g.beginPath(); g.arc(gx, gy, gr, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#2eb85c'; g.lineWidth = 5; g.beginPath(); g.arc(gx, gy, gr, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = '#2eb85c'; g.lineWidth = 5;
+    g.beginPath(); g.arc(gx, gy, gr, 0, Math.PI * 2); g.stroke();
     // the sides and ceiling: stone edges of the screen
     g.fillStyle = '#9aa3b5';
     g.fillRect(-RB.WALL, -RB.WALL, RB.W + RB.WALL * 2, RB.WALL * 2);
     g.fillRect(-RB.WALL, -RB.WALL, RB.WALL * 2, RB.H + RB.WALL + 200);
     g.fillRect(RB.W - RB.WALL, -RB.WALL, RB.WALL * 2, RB.H + RB.WALL + 200);
-    for (const w of lv.walls) platform(...w);
+    (lv.blocks || []).forEach(w => platform(...w, false, 0, true));
+    lv.walls.forEach((w, i) => platform(...w, !!(touch & 1 << i), ball ? ball.t - (ball.litAt[i] || 0) : 0, false));
     // where your last try went (faded), so you can adjust
     g.fillStyle = 'rgba(80,96,130,0.35)';
     for (const [x, y] of lastTrail) { g.beginPath(); g.arc(x, y, 3, 0, Math.PI * 2); g.fill(); }
@@ -1934,7 +1946,7 @@ window.addEventListener('resize', () => {
     g.setTransform(d, 0, 0, d, 0, 0);
     if (state !== 'won') {
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 16px ${FONT}`;
-      const msg = state === 'fail' ? missMsg : missMsg || `TRY ${tries} · aim, then click or tap to shoot · ← → fine-tune`;
+      const msg = state === 'fail' ? missMsg : missMsg || `TRY ${tries} · ${nPlat ? `bounce off ${nPlat === 1 ? 'the platform' : 'every platform'} to get past the stone · ` : ''}click or tap to shoot · ← → fine-tune`;
       const tw = g.measureText(msg).width + 32;
       g.fillStyle = 'rgba(255,255,255,0.75)'; g.beginPath(); g.roundRect(innerWidth / 2 - tw / 2, innerHeight - 44, tw, 30, 15); g.fill();
       g.fillStyle = state === 'fail' ? '#e5484d' : '#4b5675'; g.fillText(msg, innerWidth / 2, innerHeight - 29);
