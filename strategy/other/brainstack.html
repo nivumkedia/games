@@ -1652,26 +1652,28 @@ window.addEventListener('resize', () => {
 // ===================== Rebound: aim the ball so it bounces its way into the hole =====================
 (function () {
   // the world is 1000 wide × 620 tall and fills the screen; the floor is open, the sides and ceiling bounce
-  const RB = { W: 1000, H: 620, R: 10, WALL: 12, SPEED: 1500, G: 900, LOSS: 0.86, DT: 1 / 240 };
+  // the ball is bouncy, but your shot alone isn't strong enough to reach the hole: the first bounce off each platform gives you
+  // more power (stone more than grass). The sides and ceiling are plain bounces that lose a little
+  const RB = { W: 1000, H: 620, R: 10, WALL: 12, SPEED: 750, G: 900, LOSS: 0.95, GRASS: 1.3, STONE: 1.5, DT: 1 / 240 };
   // fewest = the fewest wall hits any winning shot needs (found by trying every angle)
-  // goal: [x, y, radius] — radius = goal size × 10 (GS5 = a hole 5 balls wide); walls: [x1, y1, x2, y2] platforms, each 4–6 balls long
-  // blocks: [x1, y1, x2, y2] stone walls (any length) that guard the hole. They're placed so the hole is
-  // physically impossible to reach unless the ball bounces off EVERY grass platform (checked by trying every angle)
+  // goal: [x, y, radius] — radius = goal size × 10 (GS5 = a hole 5 balls wide)
+  // walls: [x1, y1, x2, y2, stone] platforms, each 4–6 balls long; stone = 1 for a stone platform, 0 for grass
+  // every level is checked by trying every angle: the hole is out of reach unless the ball gets the power from EVERY platform
   const LEVELS = [
-    { name: 'Lift Off', fewest: 0, start: [500, 580], goal: [500, 100, 50], walls: [] },
-    { name: 'First Bounce', fewest: 2, start: [71, 580], goal: [161, 206, 50], walls: [[366, 313, 480, 339]], blocks: [[157, 333, 288, 209], [158, 332, 36, 203]] },
-    { name: 'Bank Shot', fewest: 1, start: [89, 580], goal: [514, 320, 40], walls: [[477, 147, 581, 177]], blocks: [[394, 319, 541, 437], [410, 331, 487, 235], [525, 424, 596, 336]] },
-    { name: 'Tilted', fewest: 2, start: [106, 580], goal: [88, 157, 30], walls: [[436, 320, 518, 334]], blocks: [[9, 248, 200, 202], [36, 241, 15, 151]] },
-    { name: 'Stepping Stones', fewest: 2, start: [128, 580], goal: [87, 78, 60], walls: [[38, 341, 134, 376], [188, 255, 282, 316]], blocks: [[175, 197, 211, 14], [318, 237, 525, 495]] },
-    { name: 'Ricochet', fewest: 2, start: [278, 580], goal: [123, 184, 40], walls: [[166, 450, 238, 410]], blocks: [[243, 297, 133, 20]] },
-    { name: 'Long Shot', fewest: 1, start: [147, 580], goal: [614, 179, 40], walls: [[580, 279, 656, 313]], blocks: [[635, 53, 490, 207], [611, 79, 723, 184], [514, 182, 566, 231]] },
-    { name: 'Under the Ledge', fewest: 3, start: [932, 580], goal: [898, 162, 30], walls: [[593, 345, 703, 299]], blocks: [[805, 130, 870, 256], [869, 254, 996, 188]] },
-    { name: 'Squeeze Play', fewest: 3, start: [292, 580], goal: [833, 254, 30], walls: [[581, 486, 691, 454]], blocks: [[924, 196, 781, 159], [929, 197, 907, 283], [776, 158, 733, 327]] },
-    { name: 'Two Step', fewest: 2, start: [73, 580], goal: [560, 318, 50], walls: [[234, 442, 314, 464], [190, 280, 303, 273]], blocks: [[619, 255, 408, 226], [460, 197, 443, 319], [622, 282, 770, 423]] },
-    { name: 'Pinball', fewest: 2, start: [181, 580], goal: [128, 87, 50], walls: [[97, 373, 203, 373], [352, 156, 352, 238]] },
-    { name: 'Pinball II', fewest: 2, start: [181, 580], goal: [128, 87, 40], walls: [[97, 373, 203, 373], [352, 156, 352, 238]] },
-    { name: 'Pinball III', fewest: 2, start: [181, 580], goal: [128, 87, 30], walls: [[97, 373, 203, 373], [352, 156, 352, 238]] },
-    { name: 'Pinball IV', fewest: 2, start: [181, 580], goal: [128, 87, 20], walls: [[97, 373, 203, 373], [352, 156, 352, 238]] },
+    { name: 'Lift Off', fewest: 0, start: [278, 580], goal: [638, 393, 50], walls: [] },
+    { name: 'First Bounce', fewest: 1, start: [806, 580], goal: [645, 217, 50], walls: [[252, 511, 338, 561, 0]] },
+    { name: 'Stone Spring', fewest: 1, start: [260, 580], goal: [690, 91, 40], walls: [[772, 517, 842, 475, 1]] },
+    { name: 'Tilted', fewest: 2, start: [808, 580], goal: [649, 216, 30], walls: [[717, 400, 819, 438, 0]] },
+    { name: 'Stepping Stones', fewest: 2, start: [838, 580], goal: [106, 287, 60], walls: [[697, 410, 779, 434, 1], [401, 262, 481, 266, 0]] },
+    { name: 'Ricochet', fewest: 1, start: [325, 580], goal: [339, 192, 40], walls: [[83, 534, 183, 522, 1]] },
+    { name: 'Long Shot', fewest: 1, start: [833, 580], goal: [467, 215, 40], walls: [[470, 469, 576, 469, 0]] },
+    { name: 'Sky High', fewest: 1, start: [515, 580], goal: [71, 255, 30], walls: [[283, 402, 369, 394, 1]] },
+    { name: 'Squeeze Play', fewest: 1, start: [824, 580], goal: [384, 126, 30], walls: [[298, 449, 410, 481, 0]] },
+    { name: 'Two Step', fewest: 2, start: [136, 580], goal: [686, 168, 50], walls: [[429, 307, 537, 305, 1], [218, 435, 314, 383, 0]] },
+    { name: 'Pinball', fewest: 2, start: [469, 580], goal: [785, 235, 50], walls: [[499, 313, 591, 297, 0], [192, 364, 290, 410, 0]] },
+    { name: 'Pinball II', fewest: 2, start: [469, 580], goal: [785, 235, 40], walls: [[499, 313, 591, 297, 0], [192, 364, 290, 410, 0]] },
+    { name: 'Pinball III', fewest: 2, start: [469, 580], goal: [785, 235, 30], walls: [[499, 313, 591, 297, 0], [192, 364, 290, 410, 0]] },
+    { name: 'Pinball IV', fewest: 2, start: [469, 580], goal: [785, 235, 20], walls: [[499, 313, 591, 297, 0], [192, 364, 290, 410, 0]] },
   ];
   // points
   const PTS = { clear: 1000, firstTry: 500, perTry: 100, efficient: 500, perExtraHit: 100, bullseye: 500, nearMiss: 100, nearRange: 40 }; // nothing ever goes below +0; a near miss is within 2 ball widths of the hole
@@ -1697,8 +1699,12 @@ window.addEventListener('resize', () => {
       if (d < RR && d > 1e-6) {
         const nx = px / d, ny = py / d, vn = b.vx * nx + b.vy * ny;
         b.x = cx + nx * RR; b.y = cy + ny * RR;
-        // every bounce loses a little speed, so bouncing around too long makes the ball fall
-        if (vn < 0) { b.vx = (b.vx - 2 * vn * nx) * RB.LOSS; b.vy = (b.vy - 2 * vn * ny) * RB.LOSS; b.flash = 1; b.hits++; if (i < nPlat && !(b.touch & 1 << i)) { b.touch |= 1 << i; b.litAt[i] = b.t; } }
+        // the first bounce off each platform gives a power boost; every other bounce loses a little speed
+        if (vn < 0) {
+          let f = RB.LOSS;
+          if (i < nPlat && !(b.touch & 1 << i)) { f = walls[i][4] ? RB.STONE : RB.GRASS; b.touch |= 1 << i; b.litAt[i] = b.t; }
+          b.vx = (b.vx - 2 * vn * nx) * f; b.vy = (b.vy - 2 * vn * ny) * f; b.flash = 1; b.hits++;
+        }
       }
     }
     const gd = Math.hypot(b.x - goal[0], b.y - goal[1]) - goal[2];
@@ -1713,7 +1719,6 @@ window.addEventListener('resize', () => {
     level = i; best = Math.max(best, i); state = 'aim'; ball = null; trail = []; lastTrail = []; tries = 1; nearPts = 0; missMsg = ''; bits = []; fade = 1;
     const lv = LEVELS[i];
     walls = lv.walls.map(s => s.slice()); nPlat = walls.length;
-    for (const s of lv.blocks || []) walls.push(s.slice());
     walls.push([0, 0, 0, RB.H + 60], [RB.W, 0, RB.W, RB.H + 60], [0, 0, RB.W, 0]);
     ang = 90;
     let seed = i * 97 + 13; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
@@ -1855,7 +1860,7 @@ window.addEventListener('resize', () => {
     g.arc(x + 64 * s, y, 24 * s, 0, Math.PI * 2); g.rect(x, y - 4 * s, 64 * s, 28 * s);
     g.fill();
   }
-  // grass platforms (the ones you bounce off to get in) and stone walls (they guard the hole)
+  // grass and stone platforms: both give the ball more power, stone gives more
   function platform(x1, y1, x2, y2, lit, litAge, pillar) {
     const T = RB.WALL, L = Math.hypot(x2 - x1, y2 - y1);
     let a = Math.atan2(y2 - y1, x2 - x1);
@@ -1912,8 +1917,7 @@ window.addEventListener('resize', () => {
     g.fillRect(-RB.WALL, -RB.WALL, RB.W + RB.WALL * 2, RB.WALL * 2);
     g.fillRect(-RB.WALL, -RB.WALL, RB.WALL * 2, RB.H + RB.WALL + 200);
     g.fillRect(RB.W - RB.WALL, -RB.WALL, RB.WALL * 2, RB.H + RB.WALL + 200);
-    (lv.blocks || []).forEach(w => platform(...w, false, 0, true));
-    lv.walls.forEach((w, i) => platform(...w, !!(touch & 1 << i), ball ? ball.t - (ball.litAt[i] || 0) : 0, false));
+    lv.walls.forEach((w, i) => platform(w[0], w[1], w[2], w[3], !!(touch & 1 << i), ball ? ball.t - (ball.litAt[i] || 0) : 0, !!w[4]));
     // where your last try went (faded), so you can adjust
     g.fillStyle = 'rgba(80,96,130,0.35)';
     for (const [x, y] of lastTrail) { g.beginPath(); g.arc(x, y, 3, 0, Math.PI * 2); g.fill(); }
@@ -1946,7 +1950,7 @@ window.addEventListener('resize', () => {
     g.setTransform(d, 0, 0, d, 0, 0);
     if (state !== 'won') {
       g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 16px ${FONT}`;
-      const msg = state === 'fail' ? missMsg : missMsg || `TRY ${tries} · ${nPlat ? `bounce off ${nPlat === 1 ? 'the platform' : 'every platform'} to get past the stone · ` : ''}click or tap to shoot · ← → fine-tune`;
+      const msg = state === 'fail' ? missMsg : missMsg || `TRY ${tries} · ${nPlat ? `bounce off ${nPlat === 1 ? 'the platform' : 'every platform'} for more power · ` : ''}click or tap to shoot · ← → fine-tune`;
       const tw = g.measureText(msg).width + 32;
       g.fillStyle = 'rgba(255,255,255,0.75)'; g.beginPath(); g.roundRect(innerWidth / 2 - tw / 2, innerHeight - 44, tw, 30, 15); g.fill();
       g.fillStyle = state === 'fail' ? '#e5484d' : '#4b5675'; g.fillText(msg, innerWidth / 2, innerHeight - 29);
