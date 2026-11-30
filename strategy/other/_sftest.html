@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Starfall: Rise of the Void</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&display=swap" rel="stylesheet">
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+    --space: #04030c;
+    --scifi: 'Orbitron', 'Eurostile', 'Arial Black', sans-serif;
+    --font: ui-rounded, 'SF Pro Rounded', 'Arial Rounded MT Bold', 'Nunito', 'Segoe UI', sans-serif;
+}
+
+html, body { height: 100%; overflow: hidden; }
+
+body {
+    font-family: var(--font);
+    color: #fff;
+    background: var(--space);
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+#stars { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
+
+/* ---------- The "world": Sun + planets. A JS camera pans/zooms it. ---------- */
+#world {
+    position: fixed;
+    left: 0; top: 0;
+    width: 0; height: 0;
+    z-index: 1;
+    pointer-events: none;
+    transform-origin: 0 0;
+}
+
+/* Real photo of the Sun (NASA Solar Dynamics Observatory), slowly rotating */
+.sun {
+    position: absolute;
+    animation: spin 240s linear infinite;
+}
+.sun img {
+    width: 100%; height: 100%;
+    display: block;
+    filter: brightness(1.15) saturate(1.1);
+    -webkit-mask-image: radial-gradient(circle closest-side, #000 80%, transparent 93%);
+    mask-image: radial-gradient(circle closest-side, #000 80%, transparent 93%);
+}
+
+/* Orbit rings canvas, and the planet canvases */
+.system, .planet {
+    position: absolute;
+    opacity: 0;
+}
+
+/* Earth's real photo (NASA, Apollo 17 "Blue Marble"). It is laid over the Earth sphere in
+   screen pixels (not scaled up with the world) so it stays sharp, and fades in gradually
+   as the camera zooms in, so detail builds up smoothly */
+.earth-photo {
+    position: fixed;
+    left: 0; top: 0;
+    transform-origin: 50% 50%;
+    z-index: 1;
+    pointer-events: none;
+    opacity: 0;
+    border-radius: 50%;
+    /* smooth blue atmosphere glow just outside the planet's edge */
+    background: radial-gradient(circle closest-side,
+        rgba(140, 195, 255, 0.55) 86%,
+        rgba(110, 170, 255, 0.22) 93%,
+        rgba(110, 170, 255, 0) 100%);
+}
+.earth-photo img {
+    width: 100%; height: 100%; display: block;
+    -webkit-mask-image: radial-gradient(circle closest-side, #000 88%, transparent 90.5%);
+    mask-image: radial-gradient(circle closest-side, #000 88%, transparent 90.5%);
+}
+
+/* ---------- Title screen ---------- */
+.home {
+    position: relative;
+    z-index: 2;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
+    text-align: center;
+    transition: opacity 0.7s;
+}
+.home.gone { opacity: 0; pointer-events: none; }
+
+.title {
+    font-family: var(--scifi);
+    font-weight: 900;
+    line-height: 1;
+    white-space: nowrap;
+    text-transform: uppercase;
+    font-size: clamp(16px, 4vw, 60px);
+    letter-spacing: 0.08em;
+    -webkit-text-stroke: clamp(2px, 0.3vw, 4px) #05060f;
+    paint-order: stroke fill;
+    animation: float 5s ease-in-out infinite;
+}
+.title .main {
+    color: #fff4d0;
+    text-shadow: 0 0 8px #ffcf4a, 0 0 22px #ff9a1f, 0 4px 18px rgba(0, 0, 0, 0.9);
+}
+.title .sub {
+    color: #e6f6ff;
+    text-shadow: 0 0 8px #5fd4ff, 0 0 22px #9b5cff, 0 4px 18px rgba(0, 0, 0, 0.9);
+}
+
+.btn {
+    --cut: 14px;
+    position: relative;
+    isolation: isolate;
+    margin-top: 48px;
+    font-family: var(--scifi);
+    font-size: clamp(14px, 2.2vw, 20px);
+    font-weight: 700;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    padding: 18px 44px 18px calc(44px + 0.25em);
+    border: none;
+    cursor: pointer;
+    color: #e6f6ff;
+    text-shadow: 0 0 8px #5fd4ff;
+    background: linear-gradient(180deg, rgba(95, 212, 255, 0.95), rgba(155, 92, 255, 0.95));
+    clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+    filter: drop-shadow(0 0 12px rgba(95, 212, 255, 0.55));
+    transition: filter 0.2s, transform 0.12s;
+}
+/* dark glass inside, leaving a thin glowing edge */
+.btn::before {
+    content: '';
+    position: absolute;
+    inset: 2px;
+    z-index: -1;
+    background: linear-gradient(180deg, rgba(10, 16, 40, 0.92), rgba(20, 10, 45, 0.92));
+    clip-path: polygon(calc(var(--cut) - 1px) 0, 100% 0, 100% calc(100% - var(--cut) + 1px), calc(100% - var(--cut) + 1px) 100%, 0 100%, 0 calc(var(--cut) - 1px));
+}
+/* light sweep across on hover */
+.btn::after {
+    content: '';
+    position: absolute;
+    top: 0; bottom: 0; left: -40%;
+    width: 30%;
+    background: linear-gradient(90deg, transparent, rgba(150, 230, 255, 0.35), transparent);
+    transform: skewX(-20deg);
+    opacity: 0;
+}
+.btn:hover { filter: drop-shadow(0 0 22px rgba(95, 212, 255, 0.9)); color: #fff; }
+.btn:hover::after { opacity: 1; animation: sweep 0.9s ease-out; }
+.btn:active { transform: scale(0.97); }
+
+#ship3d { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 4; }
+#fade {
+    position: fixed; inset: 0; z-index: 10;
+    background: #000;
+    opacity: 0;
+    pointer-events: none;
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px; text-align: center;
+    color: #d6e6ff; font-size: 18px;
+}
+
+.credit {
+    position: fixed;
+    bottom: 10px; right: 14px;
+    z-index: 2;
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.45);
+}
+
+@keyframes sweep { from { left: -40%; } to { left: 120%; } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-10px); }
+}
+</style>
+</head>
+<body>
+<canvas id="stars"></canvas>
+
+<div id="world">
+    <div class="sun" id="sun"><img src="starfall-sun.jpg" alt="The Sun"></div>
+</div>
+
+<canvas id="ship3d"></canvas>
+<div id="fade"></div>
+
+<main class="home" id="home">
+    <h1 class="title"><span class="main">Starfall:</span> <span class="sub">Rise of the Void</span></h1>
+    <button class="btn" id="playBtn">Start Adventure</button>
+</main>
+
+<div class="credit">Images: NASA / SDO, NASA Apollo 17</div>
+
+<script>
+// ============================================================
+//  Start Adventure: Sun → zoom out to the solar system → zoom in to Earth
+// ============================================================
+const world = document.getElementById('world');
+const sunEl = document.getElementById('sun');
+const home = document.getElementById('home');
+
+// Planets in order. size = diameter compared to Earth (not to real scale, so they all fit).
+// angle = where it sits on its ring (degrees, 0 = right, 90 = down), spread out so they don't line up.
+// extent = how much bigger than the ball its picture is (for rings).
+const PLANETS = [
+    { name: 'mercury', size: 0.38, angle: 215, extent: 1 },
+    { name: 'venus',   size: 0.95, angle: 40,  extent: 1 },
+    { name: 'earth',   size: 1.00, angle: 130, extent: 1 },
+    { name: 'mars',    size: 0.53, angle: 300, extent: 1 },
+    { name: 'jupiter', size: 2.60, angle: 235, extent: 1 },
+    { name: 'saturn',  size: 2.20, angle: 20,  extent: 2.25 },
+    { name: 'uranus',  size: 1.40, angle: 150, extent: 1.8 },
+    { name: 'neptune', size: 1.35, angle: 325, extent: 1 }
+];
+
+// Orbit rings are drawn on one canvas that sits in the world
+const sysCanvas = document.createElement('canvas');
+sysCanvas.className = 'system';
+world.appendChild(sysCanvas);
+
+const planetEls = PLANETS.map(() => {
+    const c = document.createElement('canvas');
+    c.className = 'planet';
+    world.appendChild(c);
+    return c;
+});
+
+const earthPhoto = document.createElement('div');
+earthPhoto.className = 'earth-photo';
+earthPhoto.innerHTML = '<img src="starfall-earth.jpg" alt="Earth">';
+world.after(earthPhoto);
+
+const SUN_DISK = 0.79;    // the Sun fills ~79% of its photo
+const EARTH_DISK = 0.9;   // Earth fills ~90% of its photo
+
+let L = null;             // layout (recomputed on resize)
+let cam = { x: 0, y: 0, z: 1 };
+let phase = 'home';
+
+// Same "random" every time, so planets don't change look on resize
+function rng(seed) {
+    return () => {
+        seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+        let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+}
+
+// ---------- Planet painting ----------
+// g = canvas context, (cx, cy) center, R radius, lx/ly = direction toward the Sun
+function ball(g, cx, cy, R, lx, ly, paint, atmo) {
+    g.save();
+    g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
+    paint();
+    // sunlight: bright on the side facing the Sun, dark on the far side
+    const sh = g.createLinearGradient(cx + lx * R, cy + ly * R, cx - lx * R, cy - ly * R);
+    sh.addColorStop(0, 'rgba(255,250,235,0.22)');
+    sh.addColorStop(0.42, 'rgba(0,0,0,0)');
+    sh.addColorStop(0.75, 'rgba(0,0,0,0.55)');
+    sh.addColorStop(1, 'rgba(0,0,0,0.85)');
+    g.fillStyle = sh; g.fillRect(cx - R, cy - R, R * 2, R * 2);
+    // round edge darkening
+    const rim = g.createRadialGradient(cx, cy, R * 0.6, cx, cy, R);
+    rim.addColorStop(0, 'rgba(0,0,0,0)'); rim.addColorStop(1, 'rgba(0,0,0,0.35)');
+    g.fillStyle = rim; g.fillRect(cx - R, cy - R, R * 2, R * 2);
+    g.restore();
+    if (atmo) {   // thin glowing atmosphere
+        g.strokeStyle = atmo; g.lineWidth = Math.max(1, R * 0.06);
+        g.beginPath(); g.arc(cx, cy, R * 1.01, 0, Math.PI * 2); g.stroke();
+    }
+}
+function blob(g, r, x, y, s, color) {   // lumpy patch made of circles
+    g.fillStyle = color;
+    for (let i = 0; i < 9; i++) {
+        g.beginPath();
+        g.arc(x + (r() - 0.5) * s * 1.6, y + (r() - 0.5) * s, s * (0.3 + r() * 0.45), 0, Math.PI * 2);
+        g.fill();
+    }
+}
+function bands(g, r, cx, cy, R, colors, wav) {   // wavy horizontal stripes
+    const n = colors.length * 2;
+    for (let i = 0; i < n; i++) {
+        const y0 = cy - R + (i / n) * 2 * R + (r() - 0.5) * R * 0.05;
+        const h = 2 * R / n + R * 0.06;
+        g.fillStyle = colors[i % colors.length];
+        g.beginPath();
+        g.moveTo(cx - R, y0);
+        for (let x = -R; x <= R; x += R / 10) g.lineTo(cx + x, y0 + Math.sin(x / R * 6 + i) * R * wav);
+        g.lineTo(cx + R, y0 + h); g.lineTo(cx - R, y0 + h);
+        g.fill();
+    }
+}
+function ring(g, cx, cy, R, tilt, half, bandsList) {   // half: 'back' or 'front'
+    g.save();
+    g.translate(cx, cy); g.rotate(tilt);
+    for (const [r0, w, color] of bandsList) {
+        g.strokeStyle = color; g.lineWidth = w * R;
+        g.beginPath();
+        if (half === 'back') g.ellipse(0, 0, r0 * R, r0 * R * 0.27, 0, Math.PI, Math.PI * 2);
+        else g.ellipse(0, 0, r0 * R, r0 * R * 0.27, 0, 0, Math.PI);
+        g.stroke();
+    }
+    g.restore();
+}
+
+const SATURN_RINGS = [
+    [1.28, 0.10, 'rgba(160,140,110,0.45)'],
+    [1.45, 0.22, 'rgba(226,205,160,0.85)'],
+    [1.66, 0.16, 'rgba(240,222,180,0.9)'],
+    [1.80, 0.04, 'rgba(20,15,10,0.6)'],        // the gap
+    [1.93, 0.17, 'rgba(205,185,145,0.8)'],
+    [2.10, 0.06, 'rgba(190,170,135,0.5)']
+];
+const URANUS_RINGS = [
+    [1.45, 0.03, 'rgba(200,235,245,0.45)'],
+    [1.6, 0.025, 'rgba(200,235,245,0.35)']
+];
+
+function paintPlanet(canvas, name, sizePx, extent, lx, ly, seed) {
+    const dpr = window.devicePixelRatio || 1;
+    const S = Math.max(48, Math.ceil(sizePx * extent * dpr * 2));
+    canvas.width = canvas.height = S;
+    const g = canvas.getContext('2d');
+    const cx = S / 2, cy = S / 2, R = S / 2 / extent * 0.98;
+    const r = rng(seed);
+    g.clearRect(0, 0, S, S);
+
+    switch (name) {
+    case 'mercury':
+        ball(g, cx, cy, R, lx, ly, () => {
+            g.fillStyle = '#9c9894'; g.fillRect(0, 0, S, S);
+            blob(g, r, cx - R * 0.3, cy - R * 0.2, R * 0.4, 'rgba(90,86,82,0.35)');
+            for (let i = 0; i < 28; i++) {
+                const a = r() * Math.PI * 2, d = Math.sqrt(r()) * R, cr = R * (0.04 + r() * 0.12);
+                const x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
+                g.fillStyle = 'rgba(60,56,52,0.35)'; g.beginPath(); g.arc(x, y, cr, 0, Math.PI * 2); g.fill();
+                g.strokeStyle = 'rgba(235,230,220,0.35)'; g.lineWidth = cr * 0.25;
+                g.beginPath(); g.arc(x, y, cr, Math.PI * 0.9, Math.PI * 1.6); g.stroke();
+            }
+        });
+        break;
+    case 'venus':
+        ball(g, cx, cy, R, lx, ly, () => {
+            g.fillStyle = '#e3bf7a'; g.fillRect(0, 0, S, S);
+            for (let i = 0; i < 26; i++) {
+                g.strokeStyle = r() < 0.5 ? 'rgba(255,240,205,0.28)' : 'rgba(160,110,45,0.22)';
+                g.lineWidth = R * (0.06 + r() * 0.12);
+                const y = cy + (r() - 0.5) * 2 * R;
+                g.beginPath(); g.moveTo(cx - R, y);
+                g.bezierCurveTo(cx - R * 0.3, y + (r() - 0.5) * R * 0.8, cx + R * 0.3, y + (r() - 0.5) * R * 0.8, cx + R, y);
+                g.stroke();
+            }
+        }, 'rgba(255,235,190,0.5)');
+        break;
+    case 'earth':
+        ball(g, cx, cy, R, lx, ly, () => {
+            g.fillStyle = '#2a72c9'; g.fillRect(0, 0, S, S);
+            blob(g, r, cx - R * 0.35, cy - R * 0.25, R * 0.45, '#3f8f46');
+            blob(g, r, cx - R * 0.25, cy + R * 0.3, R * 0.35, '#4d9a4a');
+            blob(g, r, cx + R * 0.4, cy - R * 0.1, R * 0.4, '#b39a62');
+            blob(g, r, cx + R * 0.35, cy + R * 0.15, R * 0.3, '#3f8f46');
+            g.fillStyle = '#f4f8ff';
+            g.beginPath(); g.ellipse(cx, cy - R * 0.95, R * 0.6, R * 0.16, 0, 0, Math.PI * 2); g.fill();
+            g.beginPath(); g.ellipse(cx, cy + R * 0.95, R * 0.7, R * 0.2, 0, 0, Math.PI * 2); g.fill();
+            for (let i = 0; i < 18; i++) {
+                g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = R * (0.04 + r() * 0.07);
+                const y = cy + (r() - 0.5) * 1.7 * R, x = cx + (r() - 0.5) * 1.6 * R;
+                g.beginPath(); g.arc(x, y, R * (0.15 + r() * 0.3), r() * 6, r() * 6 + 1.6); g.stroke();
+            }
+        }, 'rgba(130,190,255,0.7)');
+        break;
+    case 'mars':
+        ball(g, cx, cy, R, lx, ly, () => {
+            g.fillStyle = '#c9562c'; g.fillRect(0, 0, S, S);
+            blob(g, r, cx - R * 0.2, cy + R * 0.1, R * 0.5, 'rgba(110,40,15,0.35)');
+            blob(g, r, cx + R * 0.4, cy - R * 0.3, R * 0.35, 'rgba(110,40,15,0.3)');
+            blob(g, r, cx + R * 0.1, cy + R * 0.5, R * 0.3, 'rgba(235,140,90,0.35)');
+            g.fillStyle = 'rgba(255,250,245,0.9)';
+            g.beginPath(); g.ellipse(cx, cy - R * 0.92, R * 0.38, R * 0.14, 0, 0, Math.PI * 2); g.fill();
+        }, 'rgba(255,170,130,0.35)');
+        break;
+    case 'jupiter':
+        ball(g, cx, cy, R, lx, ly, () => {
+            bands(g, r, cx, cy, R, ['#eddcc0', '#c4936a', '#f4e7d1', '#b37b55', '#e6c9a0', '#a96f4a', '#efe0c8'], 0.03);
+            g.fillStyle = '#c4553a';
+            g.beginPath(); g.ellipse(cx + R * 0.3, cy + R * 0.38, R * 0.22, R * 0.12, 0, 0, Math.PI * 2); g.fill();
+            g.strokeStyle = 'rgba(245,215,190,0.8)'; g.lineWidth = R * 0.03; g.stroke();
+        });
+        break;
+    case 'saturn':
+        ring(g, cx, cy, R, -0.38, 'back', SATURN_RINGS);
+        ball(g, cx, cy, R, lx, ly, () => {
+            bands(g, r, cx, cy, R, ['#f2e2b8', '#dcc184', '#f6e9c6', '#cfb072', '#ead39c'], 0.015);
+        });
+        ring(g, cx, cy, R, -0.38, 'front', SATURN_RINGS);
+        break;
+    case 'uranus':
+        ring(g, cx, cy, R, -1.4, 'back', URANUS_RINGS);
+        ball(g, cx, cy, R, lx, ly, () => {
+            g.fillStyle = '#8fd9e5'; g.fillRect(0, 0, S, S);
+            bands(g, r, cx, cy, R, ['rgba(160,230,240,0.5)', 'rgba(120,200,215,0.4)'], 0.01);
+        }, 'rgba(200,245,255,0.5)');
+        ring(g, cx, cy, R, -1.4, 'front', URANUS_RINGS);
+        break;
+    case 'neptune':
+        ball(g, cx, cy, R, lx, ly, () => {
+            g.fillStyle = '#3f62dc'; g.fillRect(0, 0, S, S);
+            bands(g, r, cx, cy, R, ['rgba(90,130,240,0.45)', 'rgba(40,70,190,0.45)', 'rgba(110,150,250,0.35)'], 0.02);
+            g.fillStyle = '#1c2c86';
+            g.beginPath(); g.ellipse(cx - R * 0.2, cy + R * 0.2, R * 0.2, R * 0.11, 0, 0, Math.PI * 2); g.fill();
+            g.strokeStyle = 'rgba(255,255,255,0.7)'; g.lineWidth = R * 0.05;
+            g.beginPath(); g.arc(cx + R * 0.1, cy - R * 0.1, R * 0.3, 3.6, 4.4); g.stroke();
+        }, 'rgba(140,170,255,0.5)');
+        break;
+    }
+}
+
+// Orbit rings (drawn in screen pixels so lines stay thin and sharp)
+function paintSystem(rings, sizePx) {
+    const dpr = window.devicePixelRatio || 1;
+    const S = Math.ceil(sizePx * dpr);
+    sysCanvas.width = sysCanvas.height = S;
+    const g = sysCanvas.getContext('2d');
+    const c = S / 2, sc = S / sizePx;
+    g.clearRect(0, 0, S, S);
+    for (const rr of rings) {
+        g.strokeStyle = 'rgba(140,170,255,0.12)'; g.lineWidth = 4 * dpr;     // soft glow
+        g.beginPath(); g.arc(c, c, rr * sc, 0, Math.PI * 2); g.stroke();
+        g.strokeStyle = 'rgba(190,210,255,0.4)'; g.lineWidth = 1 * dpr;      // crisp line
+        g.beginPath(); g.arc(c, c, rr * sc, 0, Math.PI * 2); g.stroke();
+    }
+}
+
+// World units: the Sun sits at (0,0) at its title-screen size, so the title screen is camera zoom 1.
+function layout() {
+    const W = innerWidth, H = innerHeight, M = Math.min(W, H);
+    const S0 = Math.min(M * 0.92, 900);            // sun photo size on the title screen
+    const sunDisk = S0 * SUN_DISK;
+
+    // Solar-system view, in screen pixels: Sun in the middle, planets on rings around it
+    const ds = M * 0.13;                            // sun disk on screen
+    const outer = M * 0.46;                         // Neptune's ring radius on screen
+    const first = ds * 0.5 + M * 0.05;              // Mercury's ring radius on screen
+    const step = (outer - first) / (PLANETS.length - 1);
+    const unit = step * 0.85 / 2.6;                 // Earth's diameter on screen (Jupiter fits between rings)
+
+    const k = ds / sunDisk;                         // camera zoom for the solar-system view
+    const sysCam = { x: 0, y: 0, z: k };            // Sun stays centered
+
+    const planets = PLANETS.map((p, i) => {
+        const rs = first + step * i;                // ring radius on screen
+        const a = p.angle * Math.PI / 180;
+        return { rs, r: rs / k, a, x: Math.cos(a) * rs / k, y: Math.sin(a) * rs / k, ds: unit * p.size, d: unit * p.size / k };
+    });
+
+    const e = planets[2];
+
+    // Earth close-up: zoom until the Earth sphere matches the Earth photo
+    const earthSize = Math.min(M * 0.8, 800);
+    const earthCam = { x: e.x, y: e.y, z: earthSize * EARTH_DISK / e.d };
+
+    return { W, H, S0, k, sysCam, planets, earthCam, step, outer, sysSize: (outer + step) * 2, earthPhotoSize: earthSize };
+}
+
+function placeCanvas(el, x, y, d) {
+    el.style.width = el.style.height = d + 'px';
+    el.style.left = (x - d / 2) + 'px';
+    el.style.top = (y - d / 2) + 'px';
+}
+
+function applyLayout() {
+    L = layout();
+    sunEl.style.width = sunEl.style.height = L.S0 + 'px';
+    sunEl.style.left = sunEl.style.top = (-L.S0 / 2) + 'px';
+    earthPhoto.style.width = earthPhoto.style.height = L.earthPhotoSize + 'px';
+
+    L.planets.forEach((p, i) => {
+        const P = PLANETS[i];
+        paintPlanet(planetEls[i], P.name, p.ds, P.extent, -Math.cos(p.a), -Math.sin(p.a), i + 1);
+        placeCanvas(planetEls[i], p.x, p.y, p.d * P.extent);
+    });
+
+    const ringsScreen = L.planets.map(p => p.rs);
+    paintSystem(ringsScreen, L.sysSize);
+    placeCanvas(sysCanvas, 0, 0, L.sysSize / L.k);
+
+    if (phase === 'home') cam = { x: 0, y: 0, z: 1 };
+    else if (phase === 'system') cam = { ...L.sysCam };
+    else if (phase === 'earth') cam = { ...L.earthCam };
+    setCam(cam);
+}
+
+function setCam(c) {
+    cam = c;
+    const tx = L.W / 2 - c.x * c.z, ty = L.H / 2 - c.y * c.z;
+    world.style.transform = `translate(${tx}px, ${ty}px) scale(${c.z})`;
+
+    // keep the sharp Earth photo exactly over the Earth sphere.
+    // It's laid out at its final (biggest) size and only ever scaled down, so it stays crisp.
+    const e = L.planets[2];
+    const s = (e.d * c.z / EARTH_DISK) / L.earthPhotoSize;
+    const ex = L.W / 2 + (e.x - c.x) * c.z, ey = L.H / 2 + (e.y - c.y) * c.z;
+    earthPhoto.style.transform = `translate(${ex}px, ${ey}px) translate(-50%, -50%) scale(${s})`;
+}
+
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+function tween(ms, fn) {
+    return new Promise(done => {
+        const t0 = performance.now();
+        (function step(now) {
+            const t = Math.min(1, (now - t0) / ms);
+            fn(ease(t));
+            if (t < 1) requestAnimationFrame(step); else done();
+        })(t0);
+    });
+}
+
+// Smooth camera move: zoom changes exponentially, and the camera slides
+// in step with how much of the scene is visible, so it feels like one motion.
+function moveCam(from, to, p) {
+    const z = from.z * Math.pow(to.z / from.z, p);
+    const w = (1 / z - 1 / from.z) / (1 / to.z - 1 / from.z);
+    return { x: from.x + (to.x - from.x) * w, y: from.y + (to.y - from.y) * w, z };
+}
+
+const fadeIns = [...planetEls, sysCanvas];
+
+async function startAdventure() {
+    home.classList.add('gone');
+    await wait(300);
+
+    // 1. Zoom out from the Sun to the whole solar system
+    const a = { ...cam }, b = L.sysCam;
+    await tween(2600, p => {
+        setCam(moveCam(a, b, p));
+        const o = Math.max(0, Math.min(1, (p - 0.35) / 0.4));
+        fadeIns.forEach(el => el.style.opacity = o);
+    });
+    phase = 'system';
+
+    // 2. Look at it for a moment
+    await wait(1800);
+
+    // 3. Zoom in to Earth. Its real photo fades in smoothly the whole way,
+    //    so it gets more detailed the closer you get (no sudden swap).
+    const c = { ...cam }, d = L.earthCam;
+    await tween(3000, p => {
+        setCam(moveCam(c, d, p));
+        const po = Math.min(1, Math.pow(p, 0.8) * 1.05);
+        earthPhoto.style.opacity = po;
+        // fade the small painted Earth out underneath, so its glow doesn't get blown up and blocky
+        planetEls[2].style.opacity = 1 - po;
+        // the rings would get thick as we zoom, so fade them out early
+        sysCanvas.style.opacity = Math.max(0, 1 - p / 0.35);
+    });
+    phase = 'earth';
+
+    // 4. Fade to black, then fade in on your spaceship
+    toShip();
+}
+
+// ============================================================
+//  After Earth: fade to black, then fade in on your 3D spaceship
+// ============================================================
+const THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
+let threeLoading = null;
+function loadThree() {
+    if (!threeLoading) threeLoading = new Promise((ok, fail) => {
+        const sc = document.createElement('script');
+        sc.src = THREE_URL; sc.onload = ok; sc.onerror = fail;
+        document.head.appendChild(sc);
+    });
+    return threeLoading;
+}
+
+function buildShip() {
+    const ship = new THREE.Group();
+
+    const hull = new THREE.MeshStandardMaterial({ color: 0xd7dee8, metalness: 0.55, roughness: 0.32, flatShading: true });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2b3342, metalness: 0.6, roughness: 0.45, flatShading: true });
+    const orange = new THREE.MeshStandardMaterial({ color: 0xff8a3d, emissive: 0xff6a1a, emissiveIntensity: 0.6, metalness: 0.3, roughness: 0.4 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x5fd4ff, emissive: 0x0b4a6e, emissiveIntensity: 0.8, metalness: 0.1, roughness: 0.05, transparent: true, opacity: 0.88 });
+    const glow = new THREE.MeshBasicMaterial({ color: 0x7fe3ff });
+
+    // Body: faceted, tapering toward the nose
+    const bodyGeo = new THREE.CylinderGeometry(0.42, 0.56, 3.2, 8);
+    bodyGeo.rotateX(-Math.PI / 2);
+    const body = new THREE.Mesh(bodyGeo, hull);
+    body.scale.set(1, 0.72, 1);
+    ship.add(body);
+
+    const noseGeo = new THREE.ConeGeometry(0.42, 1.9, 8);
+    noseGeo.rotateX(-Math.PI / 2);
+    const nose = new THREE.Mesh(noseGeo, hull);
+    nose.position.z = -2.55;
+    nose.scale.set(1, 0.72, 1);
+    ship.add(nose);
+
+    // Cockpit canopy
+    const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.5, 24, 16), glass);
+    canopy.scale.set(0.55, 0.42, 1.35);
+    canopy.position.set(0, 0.24, -1.35);
+    ship.add(canopy);
+
+    // Spine and side stripes
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 2.2), dark);
+    spine.position.set(0, 0.36, 0.35);
+    ship.add(spine);
+    for (const s of [-1, 1]) {
+        const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.07, 2.7), orange);
+        stripe.position.set(s * 0.5, 0.02, -0.2);
+        ship.add(stripe);
+    }
+
+    // Swept-back wings with a slight downward angle
+    const wingShape = new THREE.Shape();
+    wingShape.moveTo(0.3, 0.9);
+    wingShape.lineTo(2.7, -0.9);
+    wingShape.lineTo(2.75, -1.35);
+    wingShape.lineTo(0.3, -1.5);
+    wingShape.closePath();
+    const wingGeo = new THREE.ExtrudeGeometry(wingShape, { depth: 0.07, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 1 });
+    wingGeo.rotateX(-Math.PI / 2);
+    const accentShape = new THREE.Shape();
+    accentShape.moveTo(1.9, -0.35);
+    accentShape.lineTo(2.72, -0.95);
+    accentShape.lineTo(2.74, -1.15);
+    accentShape.lineTo(1.9, -0.55);
+    accentShape.closePath();
+    const accentGeo = new THREE.ExtrudeGeometry(accentShape, { depth: 0.02, bevelEnabled: false });
+    accentGeo.rotateX(-Math.PI / 2);
+
+    const tipLights = [];
+    for (const s of [-1, 1]) {
+        const wing = new THREE.Group();
+        wing.add(new THREE.Mesh(wingGeo, dark));
+        const accent = new THREE.Mesh(accentGeo, orange);
+        accent.position.y = 0.11;
+        wing.add(accent);
+        // wingtip cannon
+        const gunGeo = new THREE.CylinderGeometry(0.07, 0.09, 1.4, 8);
+        gunGeo.rotateX(-Math.PI / 2);
+        const gun = new THREE.Mesh(gunGeo, hull);
+        gun.position.set(2.72, 0.04, -0.75);
+        wing.add(gun);
+        // blinking tip light (red on left, green on right)
+        const light = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), new THREE.MeshBasicMaterial({ color: s < 0 ? 0xff3b3b : 0x3bff7a }));
+        light.position.set(2.72, 0.04, 0);
+        wing.add(light);
+        tipLights.push(light);
+
+        wing.scale.x = s;
+        wing.position.set(0, -0.08, 0.35);
+        wing.rotation.z = s * -0.08;
+        ship.add(wing);
+    }
+
+    // Twin tail fins, leaning outward
+    const finShape = new THREE.Shape();
+    finShape.moveTo(-1.6, 0);
+    finShape.lineTo(-0.5, 0);
+    finShape.lineTo(-1.3, 0.95);
+    finShape.lineTo(-1.75, 0.95);
+    finShape.closePath();
+    const finGeo = new THREE.ExtrudeGeometry(finShape, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 1 });
+    finGeo.rotateY(Math.PI / 2);
+    for (const s of [-1, 1]) {
+        const fin = new THREE.Mesh(finGeo, hull);
+        fin.position.set(s * 0.42, 0.18, 0);
+        fin.rotation.z = s * -0.38;
+        ship.add(fin);
+    }
+
+    // Twin engines with glowing nozzles and flickering exhaust
+    const flames = [];
+    const engGeo = new THREE.CylinderGeometry(0.27, 0.33, 1.7, 14);
+    engGeo.rotateX(-Math.PI / 2);
+    const ringGeo = new THREE.TorusGeometry(0.3, 0.05, 8, 20);
+    const flameOuterGeo = new THREE.ConeGeometry(0.25, 1.6, 18, 1, true);
+    flameOuterGeo.rotateX(Math.PI / 2);
+    const flameInnerGeo = new THREE.ConeGeometry(0.13, 0.9, 14, 1, true);
+    flameInnerGeo.rotateX(Math.PI / 2);
+    const flameOuterMat = new THREE.MeshBasicMaterial({ color: 0x4fc8ff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const flameInnerMat = new THREE.MeshBasicMaterial({ color: 0xe8fbff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    for (const s of [-1, 1]) {
+        const eng = new THREE.Mesh(engGeo, dark);
+        eng.position.set(s * 0.78, -0.06, 1.05);
+        ship.add(eng);
+        const ring = new THREE.Mesh(ringGeo, orange);
+        ring.position.set(s * 0.78, -0.06, 0.25);
+        ship.add(ring);
+        const nozzle = new THREE.Mesh(new THREE.CircleGeometry(0.25, 20), glow);
+        nozzle.position.set(s * 0.78, -0.06, 1.91);
+        ship.add(nozzle);
+        const fo = new THREE.Mesh(flameOuterGeo, flameOuterMat);
+        fo.position.set(s * 0.78, -0.06, 1.91 + 0.8);
+        const fi = new THREE.Mesh(flameInnerGeo, flameInnerMat);
+        fi.position.set(s * 0.78, -0.06, 1.91 + 0.45);
+        ship.add(fo, fi);
+        flames.push(fo, fi);
+        const pl = new THREE.PointLight(0x5fd4ff, 1.2, 4);
+        pl.position.set(s * 0.78, -0.06, 2.3);
+        ship.add(pl);
+    }
+
+    ship.userData = { flames, tipLights };
+    return ship;
+}
+
+function earthBillboard() {
+    // Earth photo, cut into a circle so the stars show around it
+    const img = earthPhoto.querySelector('img');
+    const c = document.createElement('canvas');
+    c.width = c.height = 1024;
+    const g = c.getContext('2d');
+    g.beginPath(); g.arc(512, 512, 512 * EARTH_DISK, 0, Math.PI * 2); g.clip();
+    g.drawImage(img, 0, 0, 1024, 1024);
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+    return m;
+}
+
+function startShipScene() {
+    const canvas = document.getElementById('ship3d');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+    renderer.setClearColor(0x04030c);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 2000);
+
+    // Lights: warm sunlight, cool fill, blue rim from behind
+    scene.add(new THREE.HemisphereLight(0x9fb8ff, 0x1a1020, 0.6));
+    const sun = new THREE.DirectionalLight(0xfff0dc, 2.4);
+    sun.position.set(6, 5, -2);
+    scene.add(sun);
+    const rim = new THREE.DirectionalLight(0x6fa8ff, 1.2);
+    rim.position.set(-4, 2, 6);
+    scene.add(rim);
+
+    // Stars
+    const N = 3000, pos = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+        const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = 500 + Math.random() * 300;
+        const s = Math.sqrt(1 - u * u);
+        pos[i * 3] = Math.cos(a) * s * r; pos[i * 3 + 1] = u * r; pos[i * 3 + 2] = Math.sin(a) * s * r;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false })));
+
+    // Earth, big and far ahead
+    const earth = earthBillboard();
+    earth.scale.setScalar(150);
+    earth.position.set(-45, -32, -220);
+    scene.add(earth);
+
+    const ship = buildShip();
+    scene.add(ship);
+
+    function resize() {
+        renderer.setSize(innerWidth, innerHeight);
+        camera.aspect = innerWidth / innerHeight;
+        camera.updateProjectionMatrix();
+    }
+    addEventListener('resize', resize);
+
+    const look = new THREE.Vector3(0, 0.1, -1.2);
+    const camStart = new THREE.Vector3(5.5, 1.8, -6.5);   // starts beside the nose
+    const camEnd = new THREE.Vector3(0, 1.9, 7.2);        // ends behind the ship
+    const t0 = performance.now();
+
+    (function loop(now) {
+        const t = (now - t0) / 1000;
+
+        // gentle hover and banking
+        ship.position.y = Math.sin(t * 1.3) * 0.12;
+        ship.rotation.z = Math.sin(t * 0.8) * 0.05;
+        ship.rotation.x = Math.sin(t * 1.1) * 0.02;
+
+        // engine flicker + blinking tip lights
+        ship.userData.flames.forEach((f, i) => {
+            const k = 0.85 + Math.random() * 0.3;
+            f.scale.set(k, k, 0.8 + Math.random() * 0.45);
+        });
+        const blink = (t % 1.2) < 0.15;
+        ship.userData.tipLights.forEach(l => l.visible = blink);
+
+        // camera swoops around from the front to behind the ship, then drifts
+        const p = Math.min(1, t / 5), e = 1 - Math.pow(1 - p, 3);
+        const ang = (1 - e) * 2.2;
+        const r = 7.2;
+        const cp = new THREE.Vector3(Math.sin(ang) * r, 1.9 - (1 - e) * 0.1, Math.cos(ang) * r);
+        cp.lerpVectors(camStart, cp, Math.min(1, p * 4));
+        cp.x += Math.sin(t * 0.25) * 0.5 * e;
+        cp.y += Math.sin(t * 0.33) * 0.25 * e;
+        camera.position.copy(cp);
+        camera.lookAt(look);
+
+        renderer.render(scene, camera);
+        requestAnimationFrame(loop);
+    })(t0);
+}
+
+const fade = document.getElementById('fade');
+const fadeTo = (o, ms) => { fade.style.transition = `opacity ${ms}ms ease`; fade.style.opacity = o; return wait(ms); };
+
+async function toShip() {
+    await wait(700);
+    await fadeTo(1, 1200);
+    try {
+        await loadThree();
+    } catch (e) {
+        fade.textContent = 'Could not load the 3D ship. Check your internet connection and refresh.';
+        return;
+    }
+    world.style.display = 'none';
+    earthPhoto.style.display = 'none';
+    document.getElementById('stars').style.display = 'none';
+    startShipScene();
+    await wait(400);
+    await fadeTo(0, 1800);
+}
+
+applyLayout();
+addEventListener('resize', applyLayout);
+document.getElementById('playBtn').addEventListener('click', () => { loadThree().catch(() => {}); startAdventure(); }, { once: true });
+
+// ============================================================
+//  Dark space with twinkling stars
+// ============================================================
+const cv = document.getElementById('stars');
+const ctx = cv.getContext('2d');
+let SW, SH, stars = [];
+const shooting = [];
+
+function resizeStars() {
+    const dpr = window.devicePixelRatio || 1;
+    SW = innerWidth; SH = innerHeight;
+    cv.width = SW * dpr; cv.height = SH * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    stars = Array.from({ length: Math.round(SW * SH / 2500) }, () => ({
+        x: Math.random() * SW, y: Math.random() * SH,
+        r: Math.random() * 1.6 + 0.3,
+        tw: Math.random() * Math.PI * 2,
+        tint: ['255,255,255', '200,220,255', '255,230,200'][Math.floor(Math.random() * 3)]
+    }));
+}
+addEventListener('resize', resizeStars);
+resizeStars();
+
+let last = performance.now(), time = 0;
+function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now; time += dt;
+    ctx.fillStyle = '#04030c';
+    ctx.fillRect(0, 0, SW, SH);
+
+    for (const s of stars) {
+        const a = 0.45 + Math.sin(time * 1.5 + s.tw) * 0.4;
+        ctx.fillStyle = `rgba(${s.tint},${a})`;
+        ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+    }
+
+    if (Math.random() < 0.006) shooting.push({ x: Math.random() * SW, y: Math.random() * SH * 0.5, life: 1 });
+    for (const sh of shooting) {
+        sh.x += 9; sh.y += 4; sh.life -= dt * 1.4;
+        ctx.strokeStyle = `rgba(255,255,255,${Math.max(0, sh.life)})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(sh.x, sh.y); ctx.lineTo(sh.x - 60, sh.y - 26); ctx.stroke();
+    }
+    for (let i = shooting.length - 1; i >= 0; i--) if (shooting[i].life <= 0) shooting.splice(i, 1);
+
+    requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+<script>
+window.addEventListener('load', () => {
+  loadThree().then(() => {
+    home.style.display='none'; world.style.display='none';
+    document.getElementById('stars').style.display='none';
+    startShipScene();
+  });
+});
+</script></body>
+</html>
