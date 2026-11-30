@@ -42,7 +42,6 @@ body {
 .sun {
     position: absolute;
     animation: spin 240s linear infinite;
-    filter: drop-shadow(0 0 60px rgba(255, 110, 30, 0.45));
 }
 .sun img {
     width: 100%; height: 100%;
@@ -52,21 +51,10 @@ body {
     mask-image: radial-gradient(circle closest-side, #000 80%, transparent 93%);
 }
 
-/* Faint orbit rings around the Sun */
-.orbit {
+/* Orbit rings canvas, and the planet canvases */
+.system, .planet {
     position: absolute;
-    border-radius: 50%;
-    border-style: solid;
-    border-color: rgba(180, 200, 255, 0.28);
     opacity: 0;
-}
-
-/* Basic planet spheres */
-.planet {
-    position: absolute;
-    border-radius: 50%;
-    opacity: 0;
-    background: radial-gradient(circle at 32% 30%, var(--light) 0%, var(--base) 45%, var(--dark) 100%);
 }
 
 /* Earth's real photo (NASA, Apollo 17 "Blue Marble"). It is laid over the Earth sphere in
@@ -74,11 +62,22 @@ body {
    as the camera zooms in, so detail builds up smoothly */
 .earth-photo {
     position: fixed;
+    left: 0; top: 0;
+    transform-origin: 50% 50%;
     z-index: 1;
     pointer-events: none;
     opacity: 0;
-    -webkit-mask-image: radial-gradient(circle closest-side, #000 88%, transparent 91%);
-    mask-image: radial-gradient(circle closest-side, #000 88%, transparent 91%);
+    border-radius: 50%;
+    /* smooth blue atmosphere glow just outside the planet's edge */
+    background: radial-gradient(circle closest-side,
+        rgba(140, 195, 255, 0.55) 86%,
+        rgba(110, 170, 255, 0.22) 93%,
+        rgba(110, 170, 255, 0) 100%);
+}
+.earth-photo img {
+    width: 100%; height: 100%; display: block;
+    -webkit-mask-image: radial-gradient(circle closest-side, #000 88%, transparent 90.5%);
+    mask-image: radial-gradient(circle closest-side, #000 88%, transparent 90.5%);
 }
 
 /* ---------- Title screen ---------- */
@@ -198,38 +197,35 @@ const world = document.getElementById('world');
 const sunEl = document.getElementById('sun');
 const home = document.getElementById('home');
 
-// Planets in order. size = diameter compared to Earth (not to real scale, so they all fit)
+// Planets in order. size = diameter compared to Earth (not to real scale, so they all fit).
+// angle = where it sits on its ring (degrees, 0 = right, 90 = down), spread out so they don't line up.
+// extent = how much bigger than the ball its picture is (for rings).
 const PLANETS = [
-    { name: 'mercury', size: 0.38, light: '#d9d6d2', base: '#9c9894', dark: '#4a4744' },
-    { name: 'venus',   size: 0.95, light: '#fff1cf', base: '#e3bf7a', dark: '#7d5a24' },
-    { name: 'earth',   size: 1.00, light: '#bfe6ff', base: '#2f7fd6', dark: '#0d2c63' },
-    { name: 'mars',    size: 0.53, light: '#ffb08a', base: '#d0582c', dark: '#5e1f0b' },
-    { name: 'jupiter', size: 2.60, light: '#fbe8cf', base: '#d4a373', dark: '#6b4423' },
-    { name: 'saturn',  size: 2.20, light: '#fff3cf', base: '#e2c98a', dark: '#7a6230' },
-    { name: 'uranus',  size: 1.40, light: '#e2fbff', base: '#86d6e3', dark: '#2c6f7d' },
-    { name: 'neptune', size: 1.35, light: '#b9c9ff', base: '#4566e0', dark: '#16236e' }
+    { name: 'mercury', size: 0.38, angle: 215, extent: 1 },
+    { name: 'venus',   size: 0.95, angle: 40,  extent: 1 },
+    { name: 'earth',   size: 1.00, angle: 130, extent: 1 },
+    { name: 'mars',    size: 0.53, angle: 300, extent: 1 },
+    { name: 'jupiter', size: 2.60, angle: 235, extent: 1 },
+    { name: 'saturn',  size: 2.20, angle: 20,  extent: 2.25 },
+    { name: 'uranus',  size: 1.40, angle: 150, extent: 1.8 },
+    { name: 'neptune', size: 1.35, angle: 325, extent: 1 }
 ];
-// Where each planet sits on its ring (degrees, 0 = right, 90 = down), spread out so they don't line up
-const ANGLES = [215, 40, 130, 300, 235, 20, 150, 325];
-const orbitEls = PLANETS.map(() => {
-    const el = document.createElement('div');
-    el.className = 'orbit';
-    world.appendChild(el);
-    return el;
+
+// Orbit rings are drawn on one canvas that sits in the world
+const sysCanvas = document.createElement('canvas');
+sysCanvas.className = 'system';
+world.appendChild(sysCanvas);
+
+const planetEls = PLANETS.map(() => {
+    const c = document.createElement('canvas');
+    c.className = 'planet';
+    world.appendChild(c);
+    return c;
 });
-const planetEls = PLANETS.map(p => {
-    const el = document.createElement('div');
-    el.className = 'planet';
-    el.style.setProperty('--light', p.light);
-    el.style.setProperty('--base', p.base);
-    el.style.setProperty('--dark', p.dark);
-    world.appendChild(el);
-    return el;
-});
-const earthPhoto = document.createElement('img');
+
+const earthPhoto = document.createElement('div');
 earthPhoto.className = 'earth-photo';
-earthPhoto.src = 'starfall-earth.jpg';
-earthPhoto.alt = 'Earth';
+earthPhoto.innerHTML = '<img src="starfall-earth.jpg" alt="Earth">';
 world.after(earthPhoto);
 
 const SUN_DISK = 0.79;    // the Sun fills ~79% of its photo
@@ -238,6 +234,201 @@ const EARTH_DISK = 0.9;   // Earth fills ~90% of its photo
 let L = null;             // layout (recomputed on resize)
 let cam = { x: 0, y: 0, z: 1 };
 let phase = 'home';
+
+// Same "random" every time, so planets don't change look on resize
+function rng(seed) {
+    return () => {
+        seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+        let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+}
+
+// ---------- Planet painting ----------
+// g = canvas context, (cx, cy) center, R radius, lx/ly = direction toward the Sun
+function ball(g, cx, cy, R, lx, ly, paint, atmo) {
+    g.save();
+    g.beginPath(); g.arc(cx, cy, R, 0, Math.PI * 2); g.clip();
+    paint();
+    // sunlight: bright on the side facing the Sun, dark on the far side
+    const sh = g.createLinearGradient(cx + lx * R, cy + ly * R, cx - lx * R, cy - ly * R);
+    sh.addColorStop(0, 'rgba(255,250,235,0.22)');
+    sh.addColorStop(0.42, 'rgba(0,0,0,0)');
+    sh.addColorStop(0.75, 'rgba(0,0,0,0.55)');
+    sh.addColorStop(1, 'rgba(0,0,0,0.85)');
+    g.fillStyle = sh; g.fillRect(cx - R, cy - R, R * 2, R * 2);
+    // round edge darkening
+    const rim = g.createRadialGradient(cx, cy, R * 0.6, cx, cy, R);
+    rim.addColorStop(0, 'rgba(0,0,0,0)'); rim.addColorStop(1, 'rgba(0,0,0,0.35)');
+    g.fillStyle = rim; g.fillRect(cx - R, cy - R, R * 2, R * 2);
+    g.restore();
+    if (atmo) {   // thin glowing atmosphere
+        g.strokeStyle = atmo; g.lineWidth = Math.max(1, R * 0.06);
+        g.beginPath(); g.arc(cx, cy, R * 1.01, 0, Math.PI * 2); g.stroke();
+    }
+}
+function blob(g, r, x, y, s, color) {   // lumpy patch made of circles
+    g.fillStyle = color;
+    for (let i = 0; i < 9; i++) {
+        g.beginPath();
+        g.arc(x + (r() - 0.5) * s * 1.6, y + (r() - 0.5) * s, s * (0.3 + r() * 0.45), 0, Math.PI * 2);
+        g.fill();
+    }
+}
+function bands(g, r, cx, cy, R, colors, wav) {   // wavy horizontal stripes
+    const n = colors.length * 2;
+    for (let i = 0; i < n; i++) {
+        const y0 = cy - R + (i / n) * 2 * R + (r() - 0.5) * R * 0.05;
+        const h = 2 * R / n + R * 0.06;
+        g.fillStyle = colors[i % colors.length];
+        g.beginPath();
+        g.moveTo(cx - R, y0);
+        for (let x = -R; x <= R; x += R / 10) g.lineTo(cx + x, y0 + Math.sin(x / R * 6 + i) * R * wav);
+        g.lineTo(cx + R, y0 + h); g.lineTo(cx - R, y0 + h);
+        g.fill();
+    }
+}
+function ring(g, cx, cy, R, tilt, half, bandsList) {   // half: 'back' or 'front'
+    g.save();
+    g.translate(cx, cy); g.rotate(tilt);
+    for (const [r0, w, color] of bandsList) {
+        g.strokeStyle = color; g.lineWidth = w * R;
+        g.beginPath();
+        if (half === 'back') g.ellipse(0, 0, r0 * R, r0 * R * 0.27, 0, Math.PI, Math.PI * 2);
+        else g.ellipse(0, 0, r0 * R, r0 * R * 0.27, 0, 0, Math.PI);
+        g.stroke();
+    }
+    g.restore();
+}
+
+const SATURN_RINGS = [
+    [1.28, 0.10, 'rgba(160,140,110,0.45)'],
+    [1.45, 0.22, 'rgba(226,205,160,0.85)'],
+    [1.66, 0.16, 'rgba(240,222,180,0.9)'],
+    [1.80, 0.04, 'rgba(20,15,10,0.6)'],        // the gap
+    [1.93, 0.17, 'rgba(205,185,145,0.8)'],
+    [2.10, 0.06, 'rgba(190,170,135,0.5)']
+];
+const URANUS_RINGS = [
+    [1.45, 0.03, 'rgba(200,235,245,0.45)'],
+    [1.6, 0.025, 'rgba(200,235,245,0.35)']
+];
+
+function paintPlanet(canvas, name, sizePx, extent, lx, ly, seed) {
+    const dpr = window.devicePixelRatio || 1;
+    const S = Math.max(48, Math.ceil(sizePx * extent * dpr * 2));
+    canvas.width = canvas.height = S;
+    const g = canvas.getContext('2d');
+    const cx = S / 2, cy = S / 2, R = S / 2 / extent * 0.98;
+    const r = rng(seed);
+    g.clearRect(0, 0, S, S);
+
+    switch (name) {
+    case 'mercury':
+        ball(g, cx, cy, R, lx, ly, () => {
+            g.fillStyle = '#9c9894'; g.fillRect(0, 0, S, S);
+            blob(g, r, cx - R * 0.3, cy - R * 0.2, R * 0.4, 'rgba(90,86,82,0.35)');
+            for (let i = 0; i < 28; i++) {
+                const a = r() * Math.PI * 2, d = Math.sqrt(r()) * R, cr = R * (0.04 + r() * 0.12);
+                const x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
+                g.fillStyle = 'rgba(60,56,52,0.35)'; g.beginPath(); g.arc(x, y, cr, 0, Math.PI * 2); g.fill();
+                g.strokeStyle = 'rgba(235,230,220,0.35)'; g.lineWidth = cr * 0.25;
+                g.beginPath(); g.arc(x, y, cr, Math.PI * 0.9, Math.PI * 1.6); g.stroke();
+            }
+        });
+        break;
+    case 'venus':
+        ball(g, cx, cy, R, lx, ly, () => {
+            g.fillStyle = '#e3bf7a'; g.fillRect(0, 0, S, S);
+            for (let i = 0; i < 26; i++) {
+                g.strokeStyle = r() < 0.5 ? 'rgba(255,240,205,0.28)' : 'rgba(160,110,45,0.22)';
+                g.lineWidth = R * (0.06 + r() * 0.12);
+                const y = cy + (r() - 0.5) * 2 * R;
+                g.beginPath(); g.moveTo(cx - R, y);
+                g.bezierCurveTo(cx - R * 0.3, y + (r() - 0.5) * R * 0.8, cx + R * 0.3, y + (r() - 0.5) * R * 0.8, cx + R, y);
+                g.stroke();
+            }
+        }, 'rgba(255,235,190,0.5)');
+        break;
+    case 'earth':
+        ball(g, cx, cy, R, lx, ly, () => {
+            g.fillStyle = '#2a72c9'; g.fillRect(0, 0, S, S);
+            blob(g, r, cx - R * 0.35, cy - R * 0.25, R * 0.45, '#3f8f46');
+            blob(g, r, cx - R * 0.25, cy + R * 0.3, R * 0.35, '#4d9a4a');
+            blob(g, r, cx + R * 0.4, cy - R * 0.1, R * 0.4, '#b39a62');
+            blob(g, r, cx + R * 0.35, cy + R * 0.15, R * 0.3, '#3f8f46');
+            g.fillStyle = '#f4f8ff';
+            g.beginPath(); g.ellipse(cx, cy - R * 0.95, R * 0.6, R * 0.16, 0, 0, Math.PI * 2); g.fill();
+            g.beginPath(); g.ellipse(cx, cy + R * 0.95, R * 0.7, R * 0.2, 0, 0, Math.PI * 2); g.fill();
+            for (let i = 0; i < 18; i++) {
+                g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = R * (0.04 + r() * 0.07);
+                const y = cy + (r() - 0.5) * 1.7 * R, x = cx + (r() - 0.5) * 1.6 * R;
+                g.beginPath(); g.arc(x, y, R * (0.15 + r() * 0.3), r() * 6, r() * 6 + 1.6); g.stroke();
+            }
+        }, 'rgba(130,190,255,0.7)');
+        break;
+    case 'mars':
+        ball(g, cx, cy, R, lx, ly, () => {
+            g.fillStyle = '#c9562c'; g.fillRect(0, 0, S, S);
+            blob(g, r, cx - R * 0.2, cy + R * 0.1, R * 0.5, 'rgba(110,40,15,0.35)');
+            blob(g, r, cx + R * 0.4, cy - R * 0.3, R * 0.35, 'rgba(110,40,15,0.3)');
+            blob(g, r, cx + R * 0.1, cy + R * 0.5, R * 0.3, 'rgba(235,140,90,0.35)');
+            g.fillStyle = 'rgba(255,250,245,0.9)';
+            g.beginPath(); g.ellipse(cx, cy - R * 0.92, R * 0.38, R * 0.14, 0, 0, Math.PI * 2); g.fill();
+        }, 'rgba(255,170,130,0.35)');
+        break;
+    case 'jupiter':
+        ball(g, cx, cy, R, lx, ly, () => {
+            bands(g, r, cx, cy, R, ['#eddcc0', '#c4936a', '#f4e7d1', '#b37b55', '#e6c9a0', '#a96f4a', '#efe0c8'], 0.03);
+            g.fillStyle = '#c4553a';
+            g.beginPath(); g.ellipse(cx + R * 0.3, cy + R * 0.38, R * 0.22, R * 0.12, 0, 0, Math.PI * 2); g.fill();
+            g.strokeStyle = 'rgba(245,215,190,0.8)'; g.lineWidth = R * 0.03; g.stroke();
+        });
+        break;
+    case 'saturn':
+        ring(g, cx, cy, R, -0.38, 'back', SATURN_RINGS);
+        ball(g, cx, cy, R, lx, ly, () => {
+            bands(g, r, cx, cy, R, ['#f2e2b8', '#dcc184', '#f6e9c6', '#cfb072', '#ead39c'], 0.015);
+        });
+        ring(g, cx, cy, R, -0.38, 'front', SATURN_RINGS);
+        break;
+    case 'uranus':
+        ring(g, cx, cy, R, -1.4, 'back', URANUS_RINGS);
+        ball(g, cx, cy, R, lx, ly, () => {
+            g.fillStyle = '#8fd9e5'; g.fillRect(0, 0, S, S);
+            bands(g, r, cx, cy, R, ['rgba(160,230,240,0.5)', 'rgba(120,200,215,0.4)'], 0.01);
+        }, 'rgba(200,245,255,0.5)');
+        ring(g, cx, cy, R, -1.4, 'front', URANUS_RINGS);
+        break;
+    case 'neptune':
+        ball(g, cx, cy, R, lx, ly, () => {
+            g.fillStyle = '#3f62dc'; g.fillRect(0, 0, S, S);
+            bands(g, r, cx, cy, R, ['rgba(90,130,240,0.45)', 'rgba(40,70,190,0.45)', 'rgba(110,150,250,0.35)'], 0.02);
+            g.fillStyle = '#1c2c86';
+            g.beginPath(); g.ellipse(cx - R * 0.2, cy + R * 0.2, R * 0.2, R * 0.11, 0, 0, Math.PI * 2); g.fill();
+            g.strokeStyle = 'rgba(255,255,255,0.7)'; g.lineWidth = R * 0.05;
+            g.beginPath(); g.arc(cx + R * 0.1, cy - R * 0.1, R * 0.3, 3.6, 4.4); g.stroke();
+        }, 'rgba(140,170,255,0.5)');
+        break;
+    }
+}
+
+// Orbit rings (drawn in screen pixels so lines stay thin and sharp)
+function paintSystem(rings, sizePx) {
+    const dpr = window.devicePixelRatio || 1;
+    const S = Math.ceil(sizePx * dpr);
+    sysCanvas.width = sysCanvas.height = S;
+    const g = sysCanvas.getContext('2d');
+    const c = S / 2, sc = S / sizePx;
+    g.clearRect(0, 0, S, S);
+    for (const rr of rings) {
+        g.strokeStyle = 'rgba(140,170,255,0.12)'; g.lineWidth = 4 * dpr;     // soft glow
+        g.beginPath(); g.arc(c, c, rr * sc, 0, Math.PI * 2); g.stroke();
+        g.strokeStyle = 'rgba(190,210,255,0.4)'; g.lineWidth = 1 * dpr;      // crisp line
+        g.beginPath(); g.arc(c, c, rr * sc, 0, Math.PI * 2); g.stroke();
+    }
+}
 
 // World units: the Sun sits at (0,0) at its title-screen size, so the title screen is camera zoom 1.
 function layout() {
@@ -256,34 +447,42 @@ function layout() {
     const sysCam = { x: 0, y: 0, z: k };            // Sun stays centered
 
     const planets = PLANETS.map((p, i) => {
-        const r = (first + step * i) / k;           // ring radius in world units
-        const a = ANGLES[i] * Math.PI / 180;
-        return { r, x: Math.cos(a) * r, y: Math.sin(a) * r, d: unit * p.size / k };
+        const rs = first + step * i;                // ring radius on screen
+        const a = p.angle * Math.PI / 180;
+        return { rs, r: rs / k, a, x: Math.cos(a) * rs / k, y: Math.sin(a) * rs / k, ds: unit * p.size, d: unit * p.size / k };
     });
-    const ringWidth = 1.5 / k;                      // 1.5px on screen in the solar-system view
+
+    const e = planets[2];
 
     // Earth close-up: zoom until the Earth sphere matches the Earth photo
     const earthSize = Math.min(M * 0.8, 800);
-    const e = planets[2];
     const earthCam = { x: e.x, y: e.y, z: earthSize * EARTH_DISK / e.d };
 
-    return { W, H, S0, sysCam, planets, earthCam, ringWidth };
+    return { W, H, S0, k, sysCam, planets, earthCam, step, outer, sysSize: (outer + step) * 2, earthPhotoSize: earthSize };
+}
+
+function placeCanvas(el, x, y, d) {
+    el.style.width = el.style.height = d + 'px';
+    el.style.left = (x - d / 2) + 'px';
+    el.style.top = (y - d / 2) + 'px';
 }
 
 function applyLayout() {
     L = layout();
     sunEl.style.width = sunEl.style.height = L.S0 + 'px';
     sunEl.style.left = sunEl.style.top = (-L.S0 / 2) + 'px';
+    earthPhoto.style.width = earthPhoto.style.height = L.earthPhotoSize + 'px';
+
     L.planets.forEach((p, i) => {
-        const o = orbitEls[i];
-        o.style.width = o.style.height = (p.r * 2) + 'px';
-        o.style.left = o.style.top = (-p.r) + 'px';
-        o.style.borderWidth = L.ringWidth + 'px';
-        const el = planetEls[i];
-        el.style.width = el.style.height = p.d + 'px';
-        el.style.left = (p.x - p.d / 2) + 'px';
-        el.style.top = (p.y - p.d / 2) + 'px';
+        const P = PLANETS[i];
+        paintPlanet(planetEls[i], P.name, p.ds, P.extent, -Math.cos(p.a), -Math.sin(p.a), i + 1);
+        placeCanvas(planetEls[i], p.x, p.y, p.d * P.extent);
     });
+
+    const ringsScreen = L.planets.map(p => p.rs);
+    paintSystem(ringsScreen, L.sysSize);
+    placeCanvas(sysCanvas, 0, 0, L.sysSize / L.k);
+
     if (phase === 'home') cam = { x: 0, y: 0, z: 1 };
     else if (phase === 'system') cam = { ...L.sysCam };
     else if (phase === 'earth') cam = { ...L.earthCam };
@@ -295,12 +494,12 @@ function setCam(c) {
     const tx = L.W / 2 - c.x * c.z, ty = L.H / 2 - c.y * c.z;
     world.style.transform = `translate(${tx}px, ${ty}px) scale(${c.z})`;
 
-    // keep the sharp Earth photo exactly over the Earth sphere
+    // keep the sharp Earth photo exactly over the Earth sphere.
+    // It's laid out at its final (biggest) size and only ever scaled down, so it stays crisp.
     const e = L.planets[2];
-    const size = e.d * c.z / EARTH_DISK;
-    earthPhoto.style.width = earthPhoto.style.height = size + 'px';
-    earthPhoto.style.left = (L.W / 2 + (e.x - c.x) * c.z - size / 2) + 'px';
-    earthPhoto.style.top = (L.H / 2 + (e.y - c.y) * c.z - size / 2) + 'px';
+    const s = (e.d * c.z / EARTH_DISK) / L.earthPhotoSize;
+    const ex = L.W / 2 + (e.x - c.x) * c.z, ey = L.H / 2 + (e.y - c.y) * c.z;
+    earthPhoto.style.transform = `translate(${ex}px, ${ey}px) translate(-50%, -50%) scale(${s})`;
 }
 
 const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -324,32 +523,35 @@ function moveCam(from, to, p) {
     return { x: from.x + (to.x - from.x) * w, y: from.y + (to.y - from.y) * w, z };
 }
 
+const fadeIns = [...planetEls, sysCanvas];
+
 async function startAdventure() {
     home.classList.add('gone');
-    await wait(500);
+    await wait(300);
 
     // 1. Zoom out from the Sun to the whole solar system
     const a = { ...cam }, b = L.sysCam;
-    await tween(4000, p => {
+    await tween(2600, p => {
         setCam(moveCam(a, b, p));
         const o = Math.max(0, Math.min(1, (p - 0.35) / 0.4));
-        planetEls.forEach(el => el.style.opacity = o);
-        orbitEls.forEach(el => el.style.opacity = o);
+        fadeIns.forEach(el => el.style.opacity = o);
     });
     phase = 'system';
 
     // 2. Look at it for a moment
-    await wait(2500);
+    await wait(1800);
 
     // 3. Zoom in to Earth. Its real photo fades in smoothly the whole way,
     //    so it gets more detailed the closer you get (no sudden swap).
     const c = { ...cam }, d = L.earthCam;
-    await tween(5000, p => {
+    await tween(3000, p => {
         setCam(moveCam(c, d, p));
-        earthPhoto.style.opacity = Math.min(1, Math.pow(p, 0.8) * 1.05);
-        // rings would get thick as we zoom, so fade them out early
-        const ro = Math.max(0, 1 - p / 0.35);
-        orbitEls.forEach(el => el.style.opacity = ro);
+        const po = Math.min(1, Math.pow(p, 0.8) * 1.05);
+        earthPhoto.style.opacity = po;
+        // fade the small painted Earth out underneath, so its glow doesn't get blown up and blocky
+        planetEls[2].style.opacity = 1 - po;
+        // the rings would get thick as we zoom, so fade them out early
+        sysCanvas.style.opacity = Math.max(0, 1 - p / 0.35);
     });
     phase = 'earth';
 }
