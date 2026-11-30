@@ -293,8 +293,71 @@ body {
 }
 #tipBubble::before { top: -14px; border-bottom: 14px solid #5fd4ff; }
 #tipBubble::after { top: -10px; left: 24px; border-left-width: 10px; border-right-width: 10px; border-bottom: 11px solid #0d1430; }
+/* bubble on the right side of the screen: arrow near its right edge */
+#tipBubble.right::before { left: auto; right: 22px; }
+#tipBubble.right::after { left: auto; right: 24px; }
+#tipBubble.right.show { transform-origin: calc(100% - 24px) -12px; }
 #tipBubble .caret { display: inline-block; width: 0.55em; height: 1.1em; margin-left: 2px; vertical-align: -0.2em; background: #5fd4ff; animation: caretBlink 0.8s steps(1) infinite; }
 @keyframes caretBlink { 50% { opacity: 0; } }
+
+/* ---------- Challenge HUD: hearts ---------- */
+#hearts {
+    position: absolute; top: 16px; right: 16px;
+    display: none; gap: 8px;
+    padding: 8px 12px;
+    background: rgba(10, 16, 40, 0.65);
+    border: 1px solid rgba(255, 90, 120, 0.55); border-radius: 6px;
+}
+#sim.challenge #hearts { display: flex; }
+#sim.challenge #simBack, #sim.challenge #simHint { display: none; }
+#sim.challenge #simSpeed { top: auto; bottom: 16px; }
+.heart { position: relative; width: 34px; height: 32px; display: block; }
+.heart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.heart .empty path { fill: rgba(40, 30, 50, 0.6); stroke: rgba(214, 230, 255, 0.35); stroke-width: 1.5; }
+.heart .full { transition: opacity 0.3s ease; }
+.heart.lit { filter: drop-shadow(0 0 6px rgba(255, 60, 100, 0.75)); }
+.heart .full path { fill: #ff3d6e; stroke: #ffc2d1; stroke-width: 1.5; }
+/* quarter lines so you can read 1/4, 1/2, 3/4 */
+.heart .ticks line { stroke: rgba(10, 16, 40, 0.75); stroke-width: 1.2; }
+.heart.break { animation: heartBreak 0.6s ease-out; }
+@keyframes heartBreak {
+    0% { transform: scale(1); } 25% { transform: scale(1.45) rotate(-12deg); }
+    50% { transform: scale(0.8) rotate(10deg); } 100% { transform: scale(1); }
+}
+#hitFlash {
+    position: absolute; inset: 0; pointer-events: none; opacity: 0;
+    background: radial-gradient(ellipse at center, transparent 40%, rgba(255, 30, 70, 0.55));
+}
+#hitFlash.on { animation: hitFlash 0.5s ease-out; }
+@keyframes hitFlash { from { opacity: 1; } to { opacity: 0; } }
+
+/* ---------- Stage tag: a line comes in to the bottom-left corner, .1.1.1 on top, its meaning under ---------- */
+#stageTag { position: absolute; left: 22px; bottom: 22px; display: none; color: #e6f6ff; }
+#sim.challenge #stageTag { display: block; }
+#stageTag .num {
+    font-weight: 900; font-size: clamp(26px, 3.6vw, 38px); letter-spacing: 0.14em;
+    color: #fff4d0; text-shadow: 0 0 10px #ffcf4a, 0 0 24px #ff9a1f;
+    padding-bottom: 6px;
+}
+#stageTag .line {
+    width: clamp(200px, 26vw, 300px); height: 3px; border-radius: 2px;
+    background: linear-gradient(90deg, #5fd4ff, #9b5cff 70%, transparent);
+    box-shadow: 0 0 12px rgba(95, 212, 255, 0.8);
+    transform-origin: left center;
+}
+#stageTag .meaning {
+    padding-top: 8px;
+    font-weight: 700; font-size: clamp(11px, 1.3vw, 14px); letter-spacing: 0.18em; text-transform: uppercase;
+    color: #d6e6ff;
+}
+#stageTag.enter .line { animation: tagLine 0.7s cubic-bezier(.2, .8, .2, 1) both; }
+#stageTag.enter .num { animation: tagUp 0.5s ease-out 0.55s both; }
+#stageTag.enter .meaning { animation: tagDown 0.5s ease-out 0.75s both; }
+#stageTag.enter { animation: tagGone 0.8s ease-in 4.2s both; }   /* then they all disappear */
+@keyframes tagGone { to { opacity: 0; transform: translateY(6px); } }
+@keyframes tagLine { from { transform: translateX(-120%) scaleX(0.2); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes tagUp { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes tagDown { from { transform: translateY(-10px); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* ---------- TRY IT! space sim ---------- */
 #sim { position: fixed; inset: 0; z-index: 12; display: none; }
@@ -460,6 +523,10 @@ body {
         <div id="simMode">Angles mode</div>
         <div id="simHint"></div>
         <div id="simSpeed"><span class="lbl">Speed</span><span id="simSpeedNum">0</span><span class="unit">km/s</span></div>
+        <div id="hearts"></div>
+        <div id="stageTag"><div class="num">.1.1.1</div><div class="line"></div><div class="meaning">Asteroid Field: Stage 1</div></div>
+        <svg width="0" height="0" style="position:absolute"><defs><clipPath id="heartClip"><path d="M16 28 C 6 20, 1 14, 1 8.5 A 7.5 7.5 0 0 1 16 6 A 7.5 7.5 0 0 1 31 8.5 C 31 14, 26 20, 16 28 Z"/></clipPath></defs></svg>
+        <div id="hitFlash"></div>
     </div>
 </div>
 
@@ -1321,7 +1388,7 @@ function rockGeometry(radius, seed) {
 }
 
 function buildSim() {
-    _v = new THREE.Vector3(); _tail = new THREE.Vector3(); _q = new THREE.Quaternion();
+    _v = new THREE.Vector3(); _tail = new THREE.Vector3(); _q = new THREE.Quaternion(); _n = new THREE.Vector3();
     const canvas = document.getElementById('sim3d');
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -1394,7 +1461,7 @@ function setMode(m) {
 addEventListener('keydown', e => {
     if (!sim || !sim.running) return;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
-    if (e.key === 'Escape') { closeSim(); return; }
+    if (e.key === 'Escape') { if (!sim.challenge) closeSim(); return; }
     if (e.key === 'Shift' && !simKeys.Shift) { shiftDownAt = performance.now(); shiftUsed = false; }
     if (e.key.startsWith('Arrow') && simKeys.Shift) shiftUsed = true;
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -1425,21 +1492,30 @@ const TRY_HINTS = {
     speed:    { mode: 'position', text: 'Start moving with the arrows, then hold <b>A</b> to speed up that way. <b>B</b> brakes. Let go of everything and you slowly coast to a stop' }
 };
 
-function openSim(kind) {
-    if (!sim) sim = buildSim();
-    const h = TRY_HINTS[kind];
+function resetShip() {
     sim.ship.position.set(0, 0, 0);
     sim.ship.quaternion.identity();
     sim.vel.set(0, 0, 0);
     sim.cruise = 0; sim.cv.set(0, 0, 0);
     sim.spin.set(0, 0);
     sim.model.rotation.set(0, 0, 0);
+    sim.model.visible = true;
     for (const k in simKeys) simKeys[k] = false;
+}
+function openSim(kind) {
+    if (!sim) sim = buildSim();
+    const h = TRY_HINTS[kind];
+    resetShip();
     setMode(h.mode);
+    showField(false);
+    document.getElementById('sim').classList.remove('challenge');
     document.getElementById('simHint').innerHTML = h.text;
     document.getElementById('tutorial').classList.remove('show');
     document.getElementById('sim').classList.add('show');
     document.getElementById('tutOpen').style.visibility = 'hidden';
+    runSim();
+}
+function runSim() {
     sim.running = true;
     let last = performance.now();
     (function loop(now) {
@@ -1457,7 +1533,7 @@ function closeSim() {
     document.getElementById('tutorial').classList.add('show');
 }
 
-let _v, _tail, _q, _flameCols;   // scratch vectors, made once the 3D library has loaded
+let _v, _tail, _q, _n, _flameCols;   // scratch vectors, made once the 3D library has loaded
 const MOVE_SPEED = 160;
 const ACCEL = 90;        // how quickly A speeds you up (per second)
 const MAX_SPEED = 600;   // top speed with A
@@ -1538,8 +1614,14 @@ function stepSim(dt, t) {
         const k = 0.35 + Math.max(thrust * 0.9, Math.min(0.6, sim.cruise / MAX_SPEED)) + Math.random() * 0.2;
         f.scale.set(0.9 + Math.random() * 0.2, 0.9 + Math.random() * 0.2, k);
     });
+    if (sim.challenge && chal.invuln > 0) {   // just got hit: blink for a moment, can't be hit again yet
+        chal.invuln -= dt;
+        model.visible = chal.invuln <= 0 || (t * 10 % 1) < 0.5;
+    }
     const blink = (t % 1.2) < 0.15;
     model.userData.tipLights.forEach(l => l.visible = blink);
+
+    if (sim.challenge && sim.field) stepField(dt);
 
     // Camera is locked behind the ship, so you always see the ship the same way
     // and the stars and asteroids move around you instead.
@@ -1568,6 +1650,222 @@ document.querySelectorAll('[data-try]').forEach(b => b.addEventListener('click',
 }));
 document.getElementById('simBack').addEventListener('click', closeSim);
 
+// ============================================================
+//  Challenge 1.1.1: the asteroid field
+//  Hearts: you start with 3 in the top corner. Getting hit takes one.
+//  Lose them all and the challenge restarts.
+// ============================================================
+// Hearts are split into quarters by a plus sign in the middle: a heart can be 1/4, 1/2, 3/4 or full.
+// Quarters fill clockwise from the top-left (and empty the other way).
+const HEART_PATH = '<path d="M16 28 C 6 20, 1 14, 1 8.5 A 7.5 7.5 0 0 1 16 6 A 7.5 7.5 0 0 1 31 8.5 C 31 14, 26 20, 16 28 Z"/>';
+const PLUS_X = 16, PLUS_Y = 14.5;   // middle of the heart inside its 32x30 box
+const px = PLUS_X / 32 * 100, py = PLUS_Y / 30 * 100;
+const QUARTER_CLIPS = [   // top-left, top-right, bottom-right, bottom-left
+    `inset(0 ${100 - px}% ${100 - py}% 0)`, `inset(0 0 ${100 - py}% ${px}%)`,
+    `inset(${py}% 0 0 ${px}%)`, `inset(${py}% ${100 - px}% 0 0)`
+];
+const HEART_SVG = '<span class="heart">'
+    + '<svg class="empty" viewBox="0 0 32 30">' + HEART_PATH + '</svg>'
+    + QUARTER_CLIPS.map(c => `<svg class="full" viewBox="0 0 32 30" style="clip-path:${c}">` + HEART_PATH + '</svg>').join('')
+    + `<svg class="ticks" viewBox="0 0 32 30"><g clip-path="url(#heartClip)"><line x1="${PLUS_X}" x2="${PLUS_X}" y1="0" y2="30"/><line x1="0" x2="32" y1="${PLUS_Y}" y2="${PLUS_Y}"/></g></svg>`
+    + '</span>';
+// health counts quarter hearts: 3 hearts = 12 quarters
+const chal = { active: false, maxHearts: 3, health: 12, invuln: 0, paused: null };
+
+function drawHearts() {
+    const box = document.getElementById('hearts');
+    if (box.children.length !== chal.maxHearts) box.innerHTML = HEART_SVG.repeat(chal.maxHearts);
+    [...box.children].forEach((h, i) => {
+        const q = Math.max(0, Math.min(4, chal.health - i * 4)) / 4;   // 0, 1/4, 1/2, 3/4 or 1
+        h.classList.toggle('lit', q > 0);
+        h.querySelectorAll('.full').forEach((f, k) => f.style.opacity = k < q * 4 ? 1 : 0);
+    });
+}
+
+// ----- the asteroid field -----
+// Asteroids drift around in random directions. Three sizes; each size bigger does +1/4 heart
+// of regular damage and moves slower. The fastest go 100 km/s.
+const FIELD_BOX = 700;   // the field fills a box that moves with the ship (so it never ends)
+const FIELD_SIZES = {
+    small:  { count: 110, r: [3, 5],   speed: [65, 100], dmg: 1, color: 0x9a8e80 },
+    medium: { count: 60,  r: [8, 12],  speed: [35, 60],  dmg: 2, color: 0x857767 },
+    big:    { count: 26,  r: [18, 26], speed: [12, 30],  dmg: 3, color: 0x6e6255 }
+};
+const SHIP_R = 2.4;   // how big the ship counts as for bumping into things
+const rand = (a, b) => a + Math.random() * (b - a);
+
+function buildField() {
+    const group = new THREE.Group(), rocks = [];
+    let seed = 500;
+    for (const size in FIELD_SIZES) {
+        const S = FIELD_SIZES[size];
+        const mat = new THREE.MeshStandardMaterial({ color: S.color, roughness: 0.95, flatShading: true });
+        for (let i = 0; i < S.count; i++) {
+            const r = rand(S.r[0], S.r[1]);
+            const m = new THREE.Mesh(rockGeometry(r, seed++), mat);
+            m.userData = { size, r: r * 0.95, vel: new THREE.Vector3(), spin: new THREE.Vector3() };
+            group.add(m); rocks.push(m);
+        }
+    }
+    sim.scene.add(group);
+    sim.field = { group, rocks };
+}
+// scatter the asteroids and send each one drifting a random way (keeping clear of the start)
+function scatterField() {
+    for (const m of sim.field.rocks) {
+        const S = FIELD_SIZES[m.userData.size];
+        do {
+            m.position.set(rand(-0.5, 0.5) * FIELD_BOX, rand(-0.5, 0.5) * FIELD_BOX, rand(-0.5, 0.5) * FIELD_BOX);
+        } while (m.position.length() < 70 + m.userData.r);
+        const z = rand(-1, 1), t = rand(0, Math.PI * 2), q = Math.sqrt(1 - z * z);   // random direction
+        m.userData.vel.set(q * Math.cos(t), q * Math.sin(t), z).multiplyScalar(rand(S.speed[0], S.speed[1]));
+        m.userData.spin.set(rand(-0.6, 0.6), rand(-0.6, 0.6), rand(-0.6, 0.6));
+        m.rotation.set(rand(0, 6), rand(0, 6), rand(0, 6));
+    }
+}
+// which world (asteroid field or TRY IT! space) the 3D scene shows
+function showField(on) {
+    sim.challenge = on;
+    sim.rocks.forEach(r => r.visible = !on);
+    if (sim.field) sim.field.group.visible = on;
+    sim.scene.fog.near = on ? FIELD_BOX * 0.2 : ROCK_BOX * 0.3;
+    sim.scene.fog.far = on ? FIELD_BOX * 0.46 : ROCK_BOX * 0.5;
+}
+
+// move the asteroids and check if any hit the ship
+function stepField(dt) {
+    const ship = sim.ship, p = ship.position;
+    for (const m of sim.field.rocks) {
+        const u = m.userData;
+        m.position.addScaledVector(u.vel, dt);
+        m.rotation.x += u.spin.x * dt; m.rotation.y += u.spin.y * dt; m.rotation.z += u.spin.z * dt;
+        for (const a of ['x', 'y', 'z']) {   // endless field: wrap around the ship
+            const d = m.position[a] - p[a];
+            if (d > FIELD_BOX / 2) m.position[a] -= FIELD_BOX;
+            else if (d < -FIELD_BOX / 2) m.position[a] += FIELD_BOX;
+        }
+        _n.subVectors(p, m.position);
+        const dist = _n.length(), touch = u.r + SHIP_R;
+        if (dist >= touch || !chal.active) continue;
+        _n.multiplyScalar(1 / (dist || 1));   // points from the rock to the ship
+        _v.copy(sim.cv).applyQuaternion(ship.quaternion).add(sim.vel);   // how you're moving
+        // the kind of hit depends on how head-on it was: smash straight into each other = direct,
+        // come in at an angle = small hit, slide past the edge = graze
+        _tail.subVectors(_v, u.vel);   // how fast you're closing in on each other
+        const closing = -_tail.dot(_n), relSpeed = _tail.length();
+        if (closing > 0.5) {   // only count it when you're actually coming together
+            const headOn = closing / relSpeed;   // 1 = straight on, near 0 = sliding past
+            const hit = headOn > 0.8 ? 'direct' : headOn > 0.4 ? 'small' : 'graze';
+            const dmg = hitDamage(FIELD_SIZES[u.size].dmg, hit);
+            if (dmg > 0) hitShip(dmg);
+        }
+        // bounce off: push the ship out of the rock and stop it moving into it
+        p.copy(m.position).addScaledVector(_n, touch + 0.05);
+        const into = _v.dot(_n) - u.vel.dot(_n);
+        if (into < 0) {
+            _v.addScaledVector(_n, -into * 1.4).sub(sim.vel);   // bounce a bit, then keep only the kept-speed part
+            _q.copy(ship.quaternion).invert();
+            sim.cv.copy(_v.applyQuaternion(_q));
+        }
+    }
+}
+
+async function startChallenge() {
+    await loadThree();
+    if (!sim) sim = buildSim();
+    saveGame('challenge-1.1.1');
+    resetShip();
+    setMode('angles');
+    if (!sim.field) buildField();
+    scatterField();
+    showField(true);
+    chal.active = true; chal.health = chal.maxHearts * 4; chal.invuln = 0; chal.paused = null;
+    drawHearts();
+    if (!localStorage.getItem('starfall-hearts-tip')) {   // first time: explain the hearts
+        try { localStorage.setItem('starfall-hearts-tip', '1'); } catch (e) {}
+        heartsTip();
+    }
+    fade.textContent = '';
+    tipBubble.classList.remove('show');
+    const el = document.getElementById('sim');
+    el.classList.add('challenge');
+    el.classList.add('show');
+    const tag = document.getElementById('stageTag');   // the stage tag slides in
+    tag.classList.remove('enter'); tag.offsetWidth; tag.classList.add('enter');
+    tutOpen.classList.add('show');
+    tutOpen.style.visibility = '';
+    runSim();
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 600 });
+}
+
+// the speech bubble pointing at the hearts, the first time you see them
+async function heartsTip() {
+    await wait(900);
+    const hb = document.getElementById('hearts').getBoundingClientRect();
+    tipBubble.classList.add('right');
+    await typeTip('These are your hearts. You start with 3. Getting hit takes some away, so a heart can be 1/4, 1/2, 3/4 or full. A direct hit does full damage, a small hit does 1/4 heart less, and a graze does 1/2 heart less. Lose them all and you restart the challenge. Later you will learn how to make them stronger!',
+        { right: innerWidth - hb.right, top: hb.bottom + 18 });
+    await wait(4000);
+    tipBubble.classList.remove('show', 'right');
+}
+
+// damage in quarter hearts, for anything that can hit you: a direct hit does its regular damage,
+// a small hit does 1/4 heart less, a graze does 1/2 heart less
+const HIT_SOFTEN = { direct: 0, small: 1, graze: 2 };
+function hitDamage(regular, hit) { return Math.max(0, regular - HIT_SOFTEN[hit]); }
+
+// getting hit: lose some heart, counted in quarters (then a short moment where you can't be hit again)
+function hitShip(quarters = 1) {
+    if (!chal.active || !sim.running || chal.invuln > 0 || chal.health <= 0) return;
+    const before = chal.health;
+    chal.health = Math.max(0, chal.health - quarters);
+    drawHearts();
+    const lostHeart = document.getElementById('hearts').children[Math.floor((before - 1) / 4)];
+    lostHeart.classList.remove('break'); lostHeart.offsetWidth; lostHeart.classList.add('break');
+    const fl = document.getElementById('hitFlash');
+    fl.classList.remove('on'); fl.offsetWidth; fl.classList.add('on');
+    chal.invuln = 1.2;
+    if (chal.health <= 0) dieInChallenge();
+}
+
+// out of hearts: fade out and restart the challenge from the beginning
+async function dieInChallenge() {
+    chal.active = false;
+    await wait(500);
+    sim.running = false;
+    const el = document.getElementById('sim');
+    el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 500, fill: 'forwards' });
+    await wait(520);
+    el.classList.remove('show');
+    el.getAnimations().forEach(a => a.cancel());
+    fade.textContent = 'Out of hearts! Restarting the challenge...';
+    await wait(1600);
+    startChallenge();
+}
+
+// the Tutorials button during the challenge: pause and remember where you were
+function pauseChallenge() {
+    const { ship, cv, vel } = sim;
+    chal.paused = { pos: ship.position.clone(), quat: ship.quaternion.clone(), cv: cv.clone(), vel: vel.clone(), mode: sim.mode };
+    sim.running = false;
+    document.getElementById('sim').classList.remove('show', 'challenge');
+}
+function resumeChallenge() {
+    const p = chal.paused;
+    if (!p) return;
+    resetShip();
+    sim.ship.position.copy(p.pos); sim.ship.quaternion.copy(p.quat);
+    sim.cv.copy(p.cv); sim.vel.copy(p.vel);
+    setMode(p.mode);
+    showField(true);
+    chal.paused = null;
+    fade.textContent = '';
+    const el = document.getElementById('sim');
+    el.classList.add('challenge', 'show');
+    tutOpen.style.visibility = '';
+    runSim();
+}
+
 // Continue / Skip: a little Flight Controls button pops up, the tutorial zooms down into it,
 // and a speech bubble types out what the button is. (What comes after is still to be designed.)
 const tutOpen = document.getElementById('tutOpen');
@@ -1587,11 +1885,14 @@ function panelToButton() {
     return `translate(${dx}px, ${dy}px) scale(${b.width / p.width})`;
 }
 
-async function typeTip(text) {
+async function typeTip(text, at) {
     tipBubble.innerHTML = '<span class="txt"></span><span class="caret"></span>';
-    const b = btnBox();
-    tipBubble.style.left = b.left + 'px';
-    tipBubble.style.top = (b.bottom + 18) + 'px';
+    if (at) {
+        tipBubble.style.left = 'auto'; tipBubble.style.right = at.right + 'px'; tipBubble.style.top = at.top + 'px';
+    } else {
+        const b = btnBox();
+        tipBubble.style.right = 'auto'; tipBubble.style.left = b.left + 'px'; tipBubble.style.top = (b.bottom + 18) + 'px';
+    }
     tipBubble.classList.add('show');
     await wait(350);
     const out = tipBubble.querySelector('.txt');
@@ -1609,7 +1910,7 @@ async function skipTutorial() {
     document.getElementById('tutorial').classList.remove('show');
     tutOpen.classList.add('show');
     await wait(800);
-    fade.textContent = 'To be continued...';
+    if (chal.paused) resumeChallenge(); else startChallenge();
 }
 
 async function finishTutorial() {
@@ -1638,16 +1939,17 @@ async function finishTutorial() {
         tipShown = true;
         await wait(300);
         await typeTip('This is your Tutorials button. If you ever forget how to do something, click it to open the tutorials again!');
-        await wait(800);
+        await wait(2000);
     }
-    fade.textContent = 'To be continued...';
+    if (chal.paused) resumeChallenge(); else startChallenge();
 }
 
 // the little button: the tutorial zooms back out of it
 tutOpen.addEventListener('click', async () => {
     const tut = document.getElementById('tutorial');
     if (tut.classList.contains('show') || finishing) return;
-    tipBubble.classList.remove('show');
+    if (chal.active && sim && sim.running) pauseChallenge();
+    tipBubble.classList.remove('show', 'right');
     fade.textContent = '';
     tutPanel.style.transition = 'none';
     tutPanel.style.opacity = '0';
@@ -1673,7 +1975,7 @@ document.getElementById('playBtn').addEventListener('click', () => { loadThree()
 //  Saving: the game auto-saves at each checkpoint; Load Game jumps to the latest one
 // ============================================================
 const SAVE_KEY = 'starfall-save';
-const CHECKPOINT_NAMES = { 'tutorial': 'Flight Controls', 'after-tutorial': 'After the tutorial' };
+const CHECKPOINT_NAMES = { 'tutorial': 'Flight Controls', 'after-tutorial': 'Challenge 1.1.1', 'challenge-1.1.1': 'Challenge 1.1.1' };
 
 function saveGame(stage) {
     try { localStorage.setItem(SAVE_KEY, JSON.stringify({ stage, time: Date.now() })); } catch (e) { /* saving not allowed here */ }
@@ -1705,8 +2007,7 @@ loadBtn.addEventListener('click', async () => {
         document.getElementById('tutorial').classList.add('show');
     } else {
         tipShown = true;   // the bubble already explained the button the first time
-        tutOpen.classList.add('show');
-        fade.textContent = 'To be continued...';
+        startChallenge();
     }
 }, { once: true });
 
