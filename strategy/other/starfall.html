@@ -53,6 +53,57 @@ body {
     -webkit-mask-image: radial-gradient(circle closest-side, #000 80%, transparent 93%);
     mask-image: radial-gradient(circle closest-side, #000 80%, transparent 93%);
 }
+/* wrapper so the zoom-out scale doesn't fight the sun's spin */
+.sunwrap { position: fixed; inset: 0; z-index: 1; pointer-events: none; transform-origin: 50% 50%; }
+
+/* The Milky Way (NASA/JPL-Caltech). Sized and placed by JS so the Sun's spot sits on screen center */
+.galaxy {
+    position: fixed;
+    z-index: 1;
+    pointer-events: none;
+    opacity: 0;
+    transform-origin: 50% 73.3%;   /* where the Sun is in the picture */
+    will-change: transform, opacity;
+}
+.galaxy img {
+    width: 100%; height: 100%; display: block;
+    -webkit-mask-image: radial-gradient(circle closest-side, #000 86%, transparent 100%);
+    mask-image: radial-gradient(circle closest-side, #000 86%, transparent 100%);
+}
+.galaxy .here {
+    position: absolute;
+    left: 50%; top: 73.3%;
+    width: 10px; height: 10px;
+    margin: -5px 0 0 -5px;
+    border-radius: 50%;
+    background: #fff4d0;
+    box-shadow: 0 0 8px 3px #ffcf4a, 0 0 20px 6px rgba(255, 154, 31, 0.6);
+    opacity: 0;
+    transition: opacity 0.5s;
+}
+.galaxy .here.show { opacity: 1; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { transform: scale(1.6); } }
+
+/* Earth (NASA, Apollo 17 "Blue Marble") */
+.earth {
+    position: fixed;
+    left: 50%; top: 50%;
+    width: min(80vmin, 800px);
+    height: min(80vmin, 800px);
+    margin-left: calc(min(80vmin, 800px) / -2);
+    margin-top: calc(min(80vmin, 800px) / -2);
+    z-index: 1;
+    pointer-events: none;
+    opacity: 0;
+    filter: drop-shadow(0 0 40px rgba(110, 170, 255, 0.35));
+}
+.earth img {
+    width: 100%; height: 100%; display: block;
+    -webkit-mask-image: radial-gradient(circle closest-side, #000 88%, transparent 91%);
+    mask-image: radial-gradient(circle closest-side, #000 88%, transparent 91%);
+}
+.home { transition: opacity 0.7s; }
+.home.gone { opacity: 0; pointer-events: none; }
 
 .home {
     position: relative;
@@ -170,31 +221,83 @@ body {
 </head>
 <body>
 <canvas id="stars"></canvas>
-<div class="sun"><img src="starfall-sun.jpg" alt="The Sun"></div>
+<div class="galaxy" id="galaxy"><img src="starfall-galaxy.jpg" alt="The Milky Way"><div class="here" id="here"></div></div>
+<div class="earth" id="earth"><img src="starfall-earth.jpg" alt="Earth"></div>
+<div class="sunwrap" id="sunwrap"><div class="sun"><img src="starfall-sun.jpg" alt="The Sun"></div></div>
 
-<main class="home">
+<main class="home" id="home">
     <h1 class="title"><span class="main">Starfall:</span> <span class="sub">Rise of the Void</span></h1>
     <button class="btn" id="playBtn">Start Adventure</button>
 </main>
 
-<div class="credit">Sun image: NASA / SDO</div>
-
-<div class="overlay" id="playPop">
-    <div class="card">
-        <h2>Launching soon!</h2>
-        <p>The ship is still being built. Planets, aliens and the final boss are on the way.</p>
-        <button class="btn" data-close>OK</button>
-    </div>
-</div>
+<div class="credit">Images: NASA / SDO, NASA/JPL-Caltech, NASA Apollo 17</div>
 
 <script>
-// ---------- Popup ----------
-const pop = document.getElementById('playPop');
-document.getElementById('playBtn').addEventListener('click', () => pop.classList.add('show'));
-pop.addEventListener('click', e => {
-    if (e.target === pop || e.target.hasAttribute('data-close')) pop.classList.remove('show');
-});
-addEventListener('keydown', e => { if (e.key === 'Escape') pop.classList.remove('show'); });
+// ---------- Start Adventure: Sun → zoom out to the Milky Way → zoom back in to Earth ----------
+const galaxy = document.getElementById('galaxy');
+const here = document.getElementById('here');
+const earth = document.getElementById('earth');
+const sunwrap = document.getElementById('sunwrap');
+const home = document.getElementById('home');
+
+const SUN_Y = 0.733;   // the Sun's spot in the galaxy picture, as a fraction of its height
+const BIG = 60;        // how zoomed-in the galaxy starts (from the Sun's point of view)
+let G = 0;
+
+function placeGalaxy() {
+    G = Math.min(innerWidth, innerHeight) * 0.95;
+    galaxy.style.width = galaxy.style.height = G + 'px';
+    galaxy.style.left = (innerWidth / 2 - G / 2) + 'px';
+    galaxy.style.top = (innerHeight / 2 - SUN_Y * G) + 'px';   // Sun's spot on screen center
+}
+placeGalaxy();
+addEventListener('resize', placeGalaxy);
+
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+// Exponential zoom feels natural, so build many keyframes instead of one linear scale
+function frames(fn, n = 48) {
+    const out = [];
+    for (let i = 0; i <= n; i++) out.push({ offset: i / n, ...fn(ease(i / n)) });
+    return out;
+}
+
+async function startAdventure() {
+    home.classList.add('gone');
+    await wait(400);
+
+    // 1. Zoom out: the Sun shrinks away while the Milky Way comes into view and centers
+    const dy = (SUN_Y - 0.5) * G;
+    const OUT = 4200;
+    sunwrap.animate(frames(p => ({
+        transform: `scale(${Math.pow(0.004, p)})`,
+        opacity: p < 0.45 ? 1 : Math.max(0, 1 - (p - 0.45) / 0.3)
+    })), { duration: OUT, fill: 'forwards' });
+    await galaxy.animate(frames(p => ({
+        transform: `translateY(${dy * Math.pow(p, 2.5)}px) scale(${Math.pow(BIG, 1 - p)})`,
+        opacity: Math.min(1, p * 2.5)
+    })), { duration: OUT, fill: 'forwards' }).finished;
+
+    // 2. Hold on the galaxy and show where the Sun is
+    here.classList.add('show');
+    await wait(1800);
+    here.classList.remove('show');
+    await wait(300);
+
+    // 3. Zoom back in toward the Sun's spot, and Earth grows into view
+    const IN = 4200;
+    galaxy.animate(frames(p => ({
+        transform: `translateY(${dy * Math.pow(1 - p, 2.5)}px) scale(${Math.pow(BIG, p)})`,
+        opacity: p < 0.55 ? 1 : Math.max(0, 1 - (p - 0.55) / 0.3)
+    })), { duration: IN, fill: 'forwards' });
+    await earth.animate(frames(p => ({
+        transform: `scale(${Math.pow(0.003, 1 - p)})`,
+        opacity: p < 0.4 ? 0 : Math.min(1, (p - 0.4) / 0.35)
+    })), { duration: IN, fill: 'forwards' }).finished;
+}
+
+document.getElementById('playBtn').addEventListener('click', startAdventure, { once: true });
 
 // ---------- Dark space with twinkling stars ----------
 const cv = document.getElementById('stars');
