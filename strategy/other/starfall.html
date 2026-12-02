@@ -355,6 +355,7 @@ body {
     font-weight: 700; font-size: clamp(11px, 1.3vw, 14px); letter-spacing: 0.18em; text-transform: uppercase;
     color: #d6e6ff;
 }
+#stageTag.hold { animation-play-state: paused !important; }   /* stays on screen while its bubble shows */
 #stageTag.enter .line { animation: tagLine 0.7s cubic-bezier(.2, .8, .2, 1) both; }
 #stageTag.enter .num { animation: tagUp 0.5s ease-out 0.55s both; }
 #stageTag.enter .meaning { animation: tagDown 0.5s ease-out 0.75s both; }
@@ -363,6 +364,26 @@ body {
 @keyframes tagLine { from { transform: translateX(-120%) scaleX(0.2); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes tagUp { from { transform: translateY(14px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes tagDown { from { transform: translateY(-10px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* ---------- Paused (Gameplay open in the middle of a challenge) ---------- */
+#sim.paused #sim3d { filter: grayscale(1) brightness(0.5); }
+#sim.paused .sim-hud > :not(#pauseIcon) { filter: grayscale(1); opacity: 0.55; }
+#pauseIcon {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 110px; height: 110px; border-radius: 50%;
+    display: none; align-items: center; justify-content: center; gap: 16px;
+    background: rgba(10, 16, 40, 0.6); border: 3px solid rgba(230, 246, 255, 0.85);
+    box-shadow: 0 0 30px rgba(95, 212, 255, 0.5); cursor: pointer;
+}
+/* paused: a play triangle to carry on, with PAUSED under it */
+#pauseIcon .play { width: 0; height: 0; margin-left: 10px; border-top: 26px solid transparent; border-bottom: 26px solid transparent; border-left: 42px solid #e6f6ff; filter: drop-shadow(0 0 10px rgba(95, 212, 255, 0.8)); }
+#pauseIcon b {
+    position: absolute; top: calc(100% + 14px); left: 50%; transform: translateX(-50%);
+    font-family: var(--scifi); font-weight: 900; font-size: 18px; letter-spacing: 0.3em; text-transform: uppercase;
+    color: #e6f6ff; text-shadow: 0 0 12px rgba(95, 212, 255, 0.8); white-space: nowrap;
+}
+#sim.paused #pauseIcon { display: flex; animation: tutPop 0.3s ease-out; }
+#pauseIcon:hover { border-color: #5fd4ff; }
 
 /* ---------- Game over: ship destroyed ---------- */
 #gameOver {
@@ -445,6 +466,9 @@ body {
 #gpExpl.open .gp-fold { transform: none; opacity: 1; transition-delay: calc(var(--i) * 0.07s); }
 #gpExpl.open .gp-fold:hover { background: linear-gradient(180deg, #34508c, #1d2a52); transform: translateX(4px); transition-delay: 0s; }
 #gpMenu.far { left: 486px; }
+.gp-fold.current::after { content: '★'; margin-left: auto; padding-left: 10px; color: #ffcf4a; }
+.gp-explain .sv-lbl { display: block; font-size: 10px; letter-spacing: 0.2em; text-transform: uppercase; color: #5fd4ff; margin: 0 0 2px; }
+.gp-explain p + p { margin-top: 8px; }
 #gpTuts { position: fixed; top: 70px; left: 226px; z-index: 14; display: flex; flex-direction: column; gap: 8px; pointer-events: none; perspective: 600px; }
 #gpTuts .gp-fold { transform: rotateY(-90deg); transform-origin: left center; }
 #gpTuts.open .gp-fold { transform: none; opacity: 1; transition-delay: calc(var(--i) * 0.07s); }
@@ -715,6 +739,7 @@ body {
         <div id="stageTag"><div class="num" id="tagNum">.1.1.1</div><div class="line"></div><div class="meaning" id="tagMeaning">Asteroid Field: Stage 1</div></div>
         <svg width="0" height="0" style="position:absolute"><defs><clipPath id="heartClip"><path d="M16 28 C 6 20, 1 14, 1 8.5 A 7.5 7.5 0 0 1 16 6 A 7.5 7.5 0 0 1 31 8.5 C 31 14, 26 20, 16 28 Z"/></clipPath></defs></svg>
         <div id="hitFlash"></div>
+        <button id="pauseIcon" title="Resume"><i class="play"></i><b>Paused</b></button>
         <div id="chalTimer"><span class="lbl">Survive</span><span id="chalTimeNum">60</span></div>
         <div id="gameOver">
             <div class="go-title" data-text=""></div>
@@ -1708,6 +1733,7 @@ function openSim(kind) {
     resetShip();
     setMode(h.mode);
     showField(false);
+    document.getElementById('sim').classList.remove('paused');
     document.getElementById('sim').classList.remove('challenge');
     document.getElementById('simHint').innerHTML = h.text;
     document.getElementById('tutorial').classList.remove('show');
@@ -2040,16 +2066,34 @@ function stepField(dt) {
 }
 
 // click the text above or below the line for an explanation
-function stageTagTip() {
-    const t = document.getElementById('stageTag').getBoundingClientRect();
+// a bubble pointing down at the stage line; the line stays on screen while it shows
+async function lineBubble(text) {
+    const tag = document.getElementById('stageTag');
+    const t = tag.getBoundingClientRect();
+    tag.classList.add('hold');
     tipBubble.classList.remove('right'); tipBubble.classList.add('above');
-    typeTip(stageLineText(chal.stage),
-        { left: t.left, bottom: innerHeight - t.top + 18 }).then(async done => {
-            if (!done) return;
-            const my = tipToken;
-            await wait(5000);
-            if (my === tipToken) tipBubble.classList.remove('show', 'above');
-        });
+    const done = await typeTip(text, { left: t.left, bottom: innerHeight - t.top + 18 });
+    const my = tipToken;
+    if (done) await wait(5000);
+    if (my === tipToken) tipBubble.classList.remove('show', 'above');
+    if (my === tipToken || !tipBubble.classList.contains('above')) tag.classList.remove('hold');
+    return done;
+}
+// clicking the text above or below the line: what to do in this stage
+function stageTagTip() {
+    const m = MILESTONES.find(x => x.key === 'challenge-1.1.' + chal.stage);
+    lineBubble(`.1.1.${chal.stage}, Asteroid Field: Stage ${chal.stage}. ${m.what} ${m.todo}`);
+}
+// the first time you see the line, it explains itself
+const LINE_TIP_KEY = 'starfall-line-tip';
+async function introTips() {
+    if (!localStorage.getItem(LINE_TIP_KEY)) {
+        await wait(1300);   // let the line slide in first
+        if (!chal.active) return;
+        if (await lineBubble(stageLineText(chal.stage))) { try { localStorage.setItem(LINE_TIP_KEY, '1'); } catch (e) {} }
+        else return;
+    }
+    if (!localStorage.getItem(HEARTS_TIP_KEY)) heartsTip();   // then explain the hearts until you've seen it all
 }
 document.getElementById('tagNum').addEventListener('click', stageTagTip);
 document.getElementById('tagMeaning').addEventListener('click', stageTagTip);
@@ -2059,7 +2103,7 @@ function showStageTag() {
     document.getElementById('tagNum').textContent = '.1.1.' + chal.stage;
     document.getElementById('tagMeaning').textContent = 'Asteroid Field: Stage ' + chal.stage;
     const tag = document.getElementById('stageTag');
-    tag.classList.remove('enter'); tag.offsetWidth; tag.classList.add('enter');
+    tag.classList.remove('enter', 'hold'); tag.offsetWidth; tag.classList.add('enter');
 }
 
 async function startChallenge(stage = 1) {
@@ -2076,7 +2120,7 @@ async function startChallenge(stage = 1) {
     chal.active = true; chal.health = chal.maxHearts * 4; chal.invuln = 0; chal.paused = null; chal.time = 0;
     document.getElementById('chalTimeNum').textContent = SURVIVE_TIME;
     drawHearts();
-    if (!localStorage.getItem(HEARTS_TIP_KEY)) heartsTip();   // explain the hearts until you've seen it all
+    introTips();
     fade.textContent = '';
     tipBubble.classList.remove('show', 'right', 'above');
     const el = document.getElementById('sim');
@@ -2337,7 +2381,25 @@ function pauseChallenge() {
     const { ship, cv, vel } = sim;
     chal.paused = { pos: ship.position.clone(), quat: ship.quaternion.clone(), cv: cv.clone(), vel: vel.clone(), mode: sim.mode };
     sim.running = false;
-    document.getElementById('sim').classList.remove('show', 'challenge');
+    document.getElementById('sim').classList.add('paused');   // the game stays on screen, frozen and grayed out
+}
+// show the paused challenge again (frozen and grayed out) without starting it
+function showPausedChallenge() {
+    const p = chal.paused;
+    resetShip();
+    sim.ship.position.copy(p.pos); sim.ship.quaternion.copy(p.quat); sim.lastPos = null;
+    sim.cv.copy(p.cv); sim.vel.copy(p.vel);
+    setMode(p.mode);
+    showField(true);
+    document.getElementById('sim').classList.add('challenge', 'show', 'paused');
+    stepSim(0, 0);   // draw one frame
+}
+// back from a tutorial to the Gameplay screen, buttons folded out
+function backToGameplay() {
+    if (chal.paused && sim) showPausedChallenge();
+    tutOpen.classList.add('show'); tutOpen.style.visibility = '';
+    fade.textContent = '';
+    gpFold.classList.add('open');
 }
 function resumeChallenge() {
     const p = chal.paused;
@@ -2350,6 +2412,7 @@ function resumeChallenge() {
     chal.paused = null;
     fade.textContent = '';
     const el = document.getElementById('sim');
+    el.classList.remove('paused');
     el.classList.add('challenge', 'show');
     tutOpen.style.visibility = '';
     runSim();
@@ -2407,8 +2470,10 @@ function saveTutorialDone() {
 }
 
 // leaving the tutorials: go back to wherever you were
+let tutFromGameplay = false;   // opened through the Gameplay button: go back to it afterwards
 function afterTutorial() {
     const saved = readSave();
+    if (tutFromGameplay) { tutFromGameplay = false; backToGameplay(); return; }
     if (chal.paused) resumeChallenge();   // in the middle of a challenge: pick up where you left off
     else if (saved && saved.stage === 'challenge-1.1-clear') showChallengeCleared();   // already beat it
     else startChallenge();   // first time through: the challenge starts
@@ -2471,13 +2536,22 @@ function gpView(name) {
     gpMenu.classList.remove('show'); gpMenu.offsetWidth; gpMenu.classList.add('show');
 }
 const gpExpl = document.getElementById('gpExpl');
-// one explanation, shown next to the list
+// one explanation (or one save), shown next to the list
 gpExpl.addEventListener('click', e => {
-    const b = e.target.closest('[data-ex]');
+    const b = e.target.closest('[data-ex], [data-sv]');
     if (!b) return;
-    const x = EXPLANATIONS[b.dataset.ex];
-    document.getElementById('gpTitle').textContent = x.title;
-    document.getElementById('gpExplainList').innerHTML = `<div class="gp-explain"><p>${x.text}</p></div>`;
+    let title, html;
+    if (b.dataset.ex) {
+        const x = EXPLANATIONS[b.dataset.ex];
+        title = x.title; html = `<div class="gp-explain"><p>${x.text}</p></div>`;
+    } else {   // a save: where you are, what's happening, what to do, and a Load button
+        const key = b.dataset.sv, m = key === 'tutorial' ? TUTORIAL_SAVE : MILESTONES.find(x => x.key === key);
+        title = m.title;
+        html = `<div class="gp-explain"><p><b class="sv-lbl">Where</b>${m.where}</p><p><b class="sv-lbl">What's happening</b>${m.what}</p><p><b class="sv-lbl">To do</b>${m.todo}</p></div>`
+            + `<button class="gp-load" data-loadsave="${key}">Load this save</button>`;
+    }
+    document.getElementById('gpTitle').textContent = title;
+    document.getElementById('gpExplainList').innerHTML = html;
     for (const v of ['Explain', 'Saves', 'Story']) document.getElementById('gp' + v).hidden = v !== 'Explain';
     gpExpl.querySelectorAll('.gp-fold').forEach(y => y.classList.toggle('on', y === b));
     gpMenu.classList.add('far');
@@ -2501,10 +2575,11 @@ function closeGameplay() {
     if (chal.paused) resumeChallenge();
     else fade.textContent = gpFadeText;
 }
+document.getElementById('pauseIcon').addEventListener('click', closeGameplay);
 document.getElementById('gpClose').addEventListener('click', () => {
     gpMenu.classList.remove('show');
     gpExpl.querySelectorAll('.gp-fold').forEach(b => b.classList.remove('on'));
-    if (gpExpl.classList.contains('open')) return;   // keep the explanations list out
+    if (gpExpl.classList.contains('open')) return;   // keep the explanations / saves list out
     gpFold.querySelectorAll('.gp-fold').forEach(b => b.classList.remove('on'));
 });
 gpTuts.addEventListener('click', e => {
@@ -2513,6 +2588,7 @@ gpTuts.addEventListener('click', e => {
     if (b.dataset.gp === 'tut-flight') {
         gpTuts.classList.remove('open'); gpFold.classList.remove('open');
         gpFold.querySelectorAll('.gp-fold').forEach(x => x.classList.remove('on'));
+        tutFromGameplay = true;
         openTutorials();
     }
 });
@@ -2527,28 +2603,44 @@ gpFold.addEventListener('click', e => {
         gpFold.querySelectorAll('.gp-fold').forEach(x => x.classList.toggle('on', opening && x === b));
     }
     else if (what === 'story') gpView('story');
-    else if (what === 'explain') {   // fold out the list of explanations
+    else if (what === 'explain' || what === 'saves') {   // fold out the list of explanations, or of saves
         gpMenu.classList.remove('show'); gpTuts.classList.remove('open');
-        gpExpl.innerHTML = Object.entries(EXPLANATIONS)
-            .map(([k, x], i) => `<button class="gp-fold" data-ex="${k}" style="--i:${i}"><span class="gp-ico">💬</span>${x.title}</button>`).join('');
+        const opening = !(gpExpl.classList.contains('open') && gpExpl.dataset.kind === what);
+        gpExpl.classList.remove('open');
+        gpExpl.dataset.kind = what;
+        gpExpl.innerHTML = what === 'explain'
+            ? Object.entries(EXPLANATIONS).map(([k, x], i) => `<button class="gp-fold" data-ex="${k}" style="--i:${i}"><span class="gp-ico">💬</span>${x.title}</button>`).join('')
+            : saveButtons();
         gpExpl.offsetWidth;
-        const opening = !gpExpl.classList.contains('open');
         gpExpl.classList.toggle('open', opening);
         gpFold.querySelectorAll('.gp-fold').forEach(x => x.classList.toggle('on', opening && x === b));
-    } else if (what === 'saves') {
-        renderSaves(document.getElementById('gpSaveList'), key => {
-            gpMenu.classList.remove('show');
-            gpFold.classList.remove('open'); gpTuts.classList.remove('open'); gpExpl.classList.remove('open');
-            chal.paused = null;
-            goToSave({ stage: key });
-        });
-        gpView('saves');
     }
+});
+
+// the saves as fold-out buttons (current one marked)
+function saveButtons() {
+    const cur = readSave(), f = furthestMilestone();
+    const list = [];
+    if (cur && cur.stage === 'tutorial') list.push({ key: 'tutorial', m: TUTORIAL_SAVE });
+    MILESTONES.forEach((m, i) => { if (i <= f) list.push({ key: m.key, m }); });
+    if (!list.length) return '<button class="gp-fold" style="--i:0" disabled>No saves yet</button>';
+    return list.map(({ key, m }, i) => `<button class="gp-fold${cur && cur.stage === key ? ' current' : ''}" data-sv="${key}" style="--i:${i}"><span class="gp-ico">${m.ico}</span>${m.title}</button>`).join('');
+}
+// Load this save
+gpMenu.addEventListener('click', e => {
+    const b = e.target.closest('[data-loadsave]');
+    if (!b) return;
+    gpMenu.classList.remove('show');
+    gpFold.classList.remove('open'); gpTuts.classList.remove('open'); gpExpl.classList.remove('open');
+    gpFold.querySelectorAll('.gp-fold').forEach(x => x.classList.remove('on'));
+    chal.paused = null;
+    goToSave({ stage: b.dataset.loadsave });
 });
 
 // Tutorials: the tutorial zooms out of the Gameplay button
 async function openTutorials() {
     const tut = document.getElementById('tutorial');
+    document.getElementById('sim').classList.remove('show', 'paused');   // the tutorial screen goes over everything
     fade.textContent = '';
     tutPanel.style.transition = 'none';
     tutPanel.style.opacity = '0';
@@ -2662,7 +2754,7 @@ async function loadFromHome(key) {
 }
 
 function goToSave(s) {
-    if (sim) { sim.running = false; document.getElementById('sim').classList.remove('show', 'challenge'); }
+    if (sim) { sim.running = false; document.getElementById('sim').classList.remove('show', 'challenge', 'paused'); }
     chal.active = false;
     if (s.stage === 'tutorial') {
         document.getElementById('tutorial').classList.add('show');
