@@ -1684,28 +1684,31 @@ window.addEventListener('resize', () => {
 // ===================== Rebound: aim the ball so it bounces its way into the hole =====================
 (function () {
   // the world is 1000 wide × 620 tall and fills the screen; the floor is open, the sides and ceiling bounce
-  // the ball is bouncy, but your shot alone isn't strong enough to reach the hole: the first bounce off each platform gives you
-  // more power (stone more than grass). The sides and ceiling are plain bounces that lose a little
-  const RB = { W: 1000, H: 620, R: 10, WALL: 12, SPEED: 354, G: 200, LOSS: 0.95, GRASS: 1.3, STONE: 1.5, DT: 1 / 240 };
+  // the ball is bouncy, but your shot alone isn't strong enough to reach the hole. The first bounce off each platform springs
+  // the ball straight out of the platform's face with more power (GRASS / STONE = launch speed; stone is bouncier).
+  // Springing straight out means lots of nearby aims all go the same way, so every level has 20°+ of winning aim.
+  // The sides and ceiling are plain bounces that lose a little
+  const RB = { W: 1000, H: 620, R: 10, WALL: 12, SPEED: 354, G: 200, LOSS: 0.95, GRASS: 340, STONE: 420, DT: 1 / 240 };
   // fewest = the fewest wall hits any winning shot needs (found by trying every angle)
   // goal: [x, y, radius] — radius = goal size × 10 (GS5 = a hole 5 balls wide)
   // walls: [x1, y1, x2, y2, stone] platforms, each 4–6 balls long; stone = 1 for a stone platform, 0 for grass
-  // every level is checked by trying every angle: the hole is out of reach unless the ball gets the power from EVERY platform
+  // every level is checked by trying every angle: the hole is out of reach unless the ball gets the power from EVERY platform,
+  // and there are at least 20° of winning aim
   const LEVELS = [
     { name: 'Lift Off', fewest: 0, start: [278, 580], goal: [638, 393, 50], walls: [] },
-    { name: 'First Bounce', fewest: 1, start: [806, 580], goal: [645, 217, 50], walls: [[252, 511, 338, 561, 0]] },
-    { name: 'Stone Spring', fewest: 1, start: [260, 580], goal: [690, 91, 40], walls: [[772, 517, 842, 475, 1]] },
-    { name: 'Tilted', fewest: 2, start: [808, 580], goal: [649, 216, 30], walls: [[717, 400, 819, 438, 0]] },
-    { name: 'Stepping Stones', fewest: 2, start: [838, 580], goal: [106, 287, 60], walls: [[697, 410, 779, 434, 1], [401, 262, 481, 266, 0]] },
-    { name: 'Ricochet', fewest: 1, start: [325, 580], goal: [339, 192, 40], walls: [[83, 534, 183, 522, 1]] },
-    { name: 'Long Shot', fewest: 1, start: [833, 580], goal: [467, 215, 40], walls: [[470, 469, 576, 469, 0]] },
-    { name: 'Sky High', fewest: 1, start: [515, 580], goal: [71, 255, 30], walls: [[283, 402, 369, 394, 1]] },
-    { name: 'Squeeze Play', fewest: 1, start: [824, 580], goal: [384, 126, 30], walls: [[298, 449, 410, 481, 0]] },
-    { name: 'Two Step', fewest: 2, start: [136, 580], goal: [686, 168, 50], walls: [[429, 307, 537, 305, 1], [218, 435, 314, 383, 0]] },
-    { name: 'Pinball', fewest: 2, start: [469, 580], goal: [785, 235, 50], walls: [[499, 313, 591, 297, 0], [192, 364, 290, 410, 0]] },
-    { name: 'Pinball II', fewest: 2, start: [469, 580], goal: [785, 235, 40], walls: [[499, 313, 591, 297, 0], [192, 364, 290, 410, 0]] },
-    { name: 'Pinball III', fewest: 2, start: [469, 580], goal: [785, 235, 30], walls: [[499, 313, 591, 297, 0], [192, 364, 290, 410, 0]] },
-    { name: 'Pinball IV', fewest: 2, start: [469, 580], goal: [785, 235, 20], walls: [[499, 313, 591, 297, 0], [192, 364, 290, 410, 0]] },
+    { name: 'First Bounce', fewest: 1, start: [94, 580], goal: [79, 194, 50], walls: [[189, 444, 285, 392, 0]] },
+    { name: 'Stone Spring', fewest: 1, start: [78, 580], goal: [317, 145, 40], walls: [[305, 457, 409, 455, 1]] },
+    { name: 'Tilted', fewest: 1, start: [925, 580], goal: [923, 147, 30], walls: [[724, 381, 830, 421, 0]] },
+    { name: 'Stepping Stones', fewest: 2, start: [843, 580], goal: [545, 85, 60], walls: [[605, 499, 719, 471, 0], [415, 287, 515, 321, 0]] },
+    { name: 'Ricochet', fewest: 1, start: [658, 580], goal: [863, 69, 40], walls: [[812, 468, 902, 492, 1]] },
+    { name: 'Long Shot', fewest: 1, start: [876, 580], goal: [814, 155, 40], walls: [[592, 433, 702, 455, 0]] },
+    { name: 'Sky High', fewest: 1, start: [137, 580], goal: [369, 102, 30], walls: [[345, 507, 451, 507, 1]] },
+    { name: 'Squeeze Play', fewest: 1, start: [819, 580], goal: [730, 170, 30], walls: [[617, 473, 715, 477, 0]] },
+    { name: 'Two Step', fewest: 2, start: [629, 580], goal: [594, 159, 50], walls: [[787, 479, 865, 509, 1], [565, 375, 647, 370, 0]] },
+    { name: 'Pinball', fewest: 2, start: [90, 580], goal: [132, 143, 50], walls: [[328, 515, 412, 493, 0], [133, 260, 239, 241, 0]] },
+    { name: 'Pinball II', fewest: 3, start: [90, 580], goal: [132, 143, 40], walls: [[328, 515, 412, 493, 0], [133, 260, 239, 241, 0]] },
+    { name: 'Pinball III', fewest: 3, start: [90, 580], goal: [132, 143, 30], walls: [[328, 515, 412, 493, 0], [133, 260, 239, 241, 0]] },
+    { name: 'Pinball IV', fewest: 3, start: [90, 580], goal: [132, 143, 20], walls: [[328, 515, 412, 493, 0], [133, 260, 239, 241, 0]] },
   ];
   // points
   const PTS = { clear: 1000, firstTry: 500, perTry: 100, efficient: 500, perExtraHit: 100, bullseye: 500, nearMiss: 100, nearRange: 40 }; // nothing ever goes below +0; a near miss is within 2 ball widths of the hole
@@ -1731,11 +1734,13 @@ window.addEventListener('resize', () => {
       if (d < RR && d > 1e-6) {
         const nx = px / d, ny = py / d, vn = b.vx * nx + b.vy * ny;
         b.x = cx + nx * RR; b.y = cy + ny * RR;
-        // the first bounce off each platform gives a power boost; every other bounce loses a little speed
+        // the first bounce off each platform springs the ball straight out of it with more power; every other bounce loses a little speed
         if (vn < 0) {
-          let f = RB.LOSS;
-          if (i < nPlat && !(b.touch & 1 << i)) { f = walls[i][4] ? RB.STONE : RB.GRASS; b.touch |= 1 << i; b.litAt[i] = b.t; }
-          b.vx = (b.vx - 2 * vn * nx) * f; b.vy = (b.vy - 2 * vn * ny) * f; b.flash = 1; b.hits++;
+          if (i < nPlat && !(b.touch & 1 << i)) {
+            const kick = Math.max(walls[i][4] ? RB.STONE : RB.GRASS, -vn);
+            b.vx = nx * kick; b.vy = ny * kick; b.touch |= 1 << i; b.litAt[i] = b.t;
+          } else { b.vx = (b.vx - 2 * vn * nx) * RB.LOSS; b.vy = (b.vy - 2 * vn * ny) * RB.LOSS; }
+          b.flash = 1; b.hits++;
         }
       }
     }
@@ -2052,20 +2057,20 @@ window.addEventListener('resize', () => {
   // On top of the pivot sits a little container of red liquid that tilts with the beam. When the scale is perfectly level
   // the compartment above it opens and green liquid fills in, replacing the red: that scale is solved.
   // If the weights go uneven again, the red fills back in.
-  const W = 1000, H = 620, PX = 500, PY = 250, ARM = 300, HANG = 150, FLOOR = 580;
+  const W = 1000, H = 620, PX = 500, PY = 260, ARM = 300, HANG = 150, FLOOR = 590;
   // left / right: the bags on each pan, by weight in pounds
   const LEVELS = [
     { name: 'First Weigh-In', left: [1, 1], right: [] },
   ];
   const SAVE_KEY = 'brainstack.counterweight';
   const root = document.getElementById('counterweight'), cv = document.getElementById('cwCanvas'), g = cv.getContext('2d');
-  let level = 0, best = 0, state = 'play', bags = [], ang = 0, angV = 0, green = 0, hatch = 0, drag = null, moved = false;
+  let level = 0, best = 0, state = 'play', bags = [], ang = 0, angV = 0, green = 0, drag = null, gates = { gi: 0, go: 0, ri: 0, ro: 0 }, redOut = 0, greenOut = 0, moved = false;
   let raf = 0, prevT = 0, scale = 1, ox = 0, oy = 0, bits = [], winT = 0, fade = 0, pourCol = null, timers = [];
 
   function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } }
   function save(d) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(Object.assign(loadSave(), d))); } catch (e) {} }
 
-  const bagSize = w => { const s = 1 + (w - 1) * 0.12; return [58 * s, 64 * s]; };
+  const bagSize = w => { const s = 1 + (w - 1) * 0.12; return [54 * s, 62 * s]; };
   const weight = side => bags.reduce((a, b) => a + (b.side === side && b !== (drag && drag.bag) ? b.w : 0), 0);
   // where a pan's top surface is, given the beam's tilt
   function pan(side) {
@@ -2084,7 +2089,7 @@ window.addEventListener('resize', () => {
   }
 
   function startAt(i) {
-    level = i; best = Math.max(best, i); state = 'play'; drag = null; moved = false; bits = []; fade = 1; green = 0; hatch = 0; winT = 0;
+    level = i; best = Math.max(best, i); state = 'play'; drag = null; moved = false; bits = []; fade = 1; green = 0; winT = 0; gates = { gi: 0, go: 0, ri: 0, ro: 0 }; redOut = 0; greenOut = 0;
     timers.forEach(clearTimeout); timers = [];
     const lv = LEVELS[i];
     bags = [...lv.left.map(w => ({ w, side: 'L' })), ...lv.right.map(w => ({ w, side: 'R' }))].map(b => Object.assign(b, { dx: 0, dy: 0, at: null }));
@@ -2124,7 +2129,7 @@ window.addEventListener('resize', () => {
     const cols = ['#ff4757', '#ff8c1a', '#ffc312', '#2ed573', '#1eb6e8', '#4a69ff', '#a55eea', '#ff4fa3'];
     for (let i = 0; i < 110; i++) {
       const a = Math.random() * Math.PI * 2, s = 200 + Math.random() * 600;
-      bits.push({ x: PX, y: PY - 80, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 300, r: Math.random() * 6, vr: (Math.random() - 0.5) * 12,
+      bits.push({ x: PX, y: PY - 72, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 300, r: Math.random() * 6, vr: (Math.random() - 0.5) * 12,
         c: cols[i % cols.length], life: 1.6 + Math.random() * 0.8 });
     }
   }
@@ -2137,12 +2142,16 @@ window.addEventListener('resize', () => {
     const target = Math.max(-0.3, Math.min(0.3, (R - L) * 0.14));
     angV += ((target - ang) * 28 - angV * 4.5) * dt; ang += angV * dt;
     const level0 = !drag && L === R && Math.abs(ang) < 0.02 && Math.abs(angV) < 0.08;
-    // the compartment opens when balanced (and stays open while red flows back in)
-    hatch += ((level0 || green > 0 ? 1 : 0) - hatch) * Math.min(1, dt * 6);
+    // balanced: green falls in from the top while red pours out the left into its tank
+    // unbalanced again: red falls back in from the right while green drains out the bottom into its tank
+    const wantG = state === 'play' && level0 && green < 1, wantR = state === 'play' && !level0 && green > 0;
+    const k = Math.min(1, dt * 8);
+    gates.gi += ((wantG ? 1 : 0) - gates.gi) * k; gates.ro += ((wantG ? 1 : 0) - gates.ro) * k;
+    gates.ri += ((wantR ? 1 : 0) - gates.ri) * k; gates.go += ((wantR ? 1 : 0) - gates.go) * k;
     pourCol = null;
     if (state === 'play') {
-      if (level0 && hatch > 0.85) { green = Math.min(1, green + dt * 0.7); if (green < 1) pourCol = 'g'; }
-      else if (!level0 && green > 0) { green = Math.max(0, green - dt * 0.9); pourCol = 'r'; }
+      if (wantG && gates.gi > 0.8) { const d = Math.min(1 - green, dt * 0.7); green += d; redOut = Math.min(1, redOut + d); pourCol = 'g'; }
+      if (wantR && gates.ri > 0.8) { const d = Math.min(green, dt * 0.9); green -= d; greenOut = Math.min(1, greenOut + d); pourCol = 'r'; }
       if (green >= 1 && level0) { winT += dt; if (winT > 0.3) win(); } else winT = 0;
     }
     for (const b of bags) { const k = Math.exp(-dt * 12); b.dx *= k; b.dy *= k; }
@@ -2153,100 +2162,91 @@ window.addEventListener('resize', () => {
     raf = requestAnimationFrame(frame);
   }
 
-  // ----- drawing -----
+  // ----- drawing (kept simple: flat shapes, few colors) -----
+  const INK = '#4b5675', LIGHT = '#c9d0dd', COL = { r: '#ff5a5f', g: '#3ad16f' };
+  const rot = (x, y) => [x * Math.cos(ang) - y * Math.sin(ang), x * Math.sin(ang) + y * Math.cos(ang)];
   function bag(x, by, w, lift) {
     const [bw, bh] = bagSize(w);
     g.save(); g.translate(x, by);
-    g.fillStyle = 'rgba(27,33,54,' + (lift ? 0.12 : 0.18) + ')';
-    g.beginPath(); g.ellipse(0, lift ? 26 : 2, bw * 0.48, 6, 0, 0, Math.PI * 2); g.fill();      // shadow
-    // the sack
-    g.beginPath();
-    g.moveTo(-bw * 0.16, -bh * 0.78);
-    g.bezierCurveTo(-bw * 0.62, -bh * 0.6, -bw * 0.58, 0, -bw * 0.34, 0);
-    g.lineTo(bw * 0.34, 0);
-    g.bezierCurveTo(bw * 0.58, 0, bw * 0.62, -bh * 0.6, bw * 0.16, -bh * 0.78);
-    g.closePath();
-    g.fillStyle = '#ddb77c'; g.fill(); g.strokeStyle = '#a77d45'; g.lineWidth = 2.5; g.stroke();
-    // the top flap above the tie
-    g.beginPath(); g.moveTo(-bw * 0.13, -bh * 0.8); g.lineTo(-bw * 0.26, -bh); g.lineTo(bw * 0.26, -bh); g.lineTo(bw * 0.13, -bh * 0.8); g.closePath();
-    g.fillStyle = '#d0a86c'; g.fill(); g.stroke();
-    // sealed: a red band round the neck
-    g.fillStyle = '#e8424f'; g.beginPath(); g.roundRect(-bw * 0.19, -bh * 0.84, bw * 0.38, bh * 0.09, 3); g.fill();
-    // label
-    g.fillStyle = '#fff8ea'; g.beginPath(); g.roundRect(-bw * 0.3, -bh * 0.5, bw * 0.6, bh * 0.3, 6); g.fill();
-    g.fillStyle = '#5a3d1a'; g.font = `900 ${Math.round(15 + (w - 1) * 1.2)}px 'Arial Rounded MT Bold', system-ui, sans-serif`;
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(w + ' lb', 0, -bh * 0.35);
+    if (lift) { g.fillStyle = 'rgba(27,33,54,0.1)'; g.beginPath(); g.ellipse(0, 24, bw * 0.45, 5, 0, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = '#d9b27a';
+    g.beginPath(); g.roundRect(-bw / 2, -bh * 0.78, bw, bh * 0.78, bw * 0.3); g.fill();   // body
+    g.beginPath(); g.moveTo(-bw * 0.12, -bh * 0.76); g.lineTo(-bw * 0.24, -bh); g.lineTo(bw * 0.24, -bh); g.lineTo(bw * 0.12, -bh * 0.76); g.fill(); // tied top
+    g.fillStyle = '#6b4a22'; g.font = `800 ${Math.round(20 + (w - 1) * 1.2)}px 'Arial Rounded MT Bold', system-ui, sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(w, 0, -bh * 0.38);
     g.restore();
   }
   function panDraw(side) {
     const s = side === 'L' ? -1 : 1, ex = PX + s * ARM * Math.cos(ang), ey = PY + s * ARM * Math.sin(ang), [x, y] = pan(side);
-    g.strokeStyle = '#8a93a8'; g.lineWidth = 2.5;
-    g.beginPath(); g.moveTo(ex, ey); g.lineTo(x - 92, y); g.moveTo(ex, ey); g.lineTo(x + 92, y); g.stroke();
-    g.fillStyle = '#c9cfdc'; g.beginPath(); g.moveTo(x - 104, y); g.quadraticCurveTo(x, y + 44, x + 104, y); g.closePath(); g.fill();
-    g.fillStyle = '#e3e7ef'; g.beginPath(); g.roundRect(x - 106, y - 4, 212, 8, 4); g.fill();
-    // how much this pan holds
-    g.fillStyle = '#6b7894'; g.font = "800 17px 'Arial Rounded MT Bold', system-ui, sans-serif"; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(weight(side) + ' lb', x, y + 20);
+    g.strokeStyle = LIGHT; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(ex, ey); g.lineTo(x - 80, y); g.moveTo(ex, ey); g.lineTo(x + 80, y); g.stroke();
+    g.fillStyle = LIGHT; g.beginPath(); g.roundRect(x - 100, y, 200, 8, 4); g.fill();
   }
-  function jarPath() { g.beginPath(); g.roundRect(-38, -108, 76, 92, 16); }
+  // the container: one plain box that tilts with the beam; the liquid inside stays level.
+  // Small openings: green in at the top, green out at the bottom, red in on the right, red out on the left.
+  const BOX = { x: -34, y: -112, w: 68, h: 80 }, FILL = 0.7;
+  function liquidTop() { const [, cy] = rot(0, BOX.y + BOX.h / 2); return cy + BOX.h / 2 - FILL * BOX.h; }
+  function stream(x, y, toY, c, k, fadeOut) {   // liquid falling straight down
+    if (k < 0.05 || toY <= y) return;
+    const w = 6 * k;
+    if (fadeOut) { const gr = g.createLinearGradient(0, y, 0, toY); gr.addColorStop(0, c); gr.addColorStop(1, c + '00'); g.fillStyle = gr; }
+    else g.fillStyle = c;
+    g.fillRect(x - w / 2, y, w, toY - y);
+  }
   function container(t) {
-    const col = { r: ['#ff5a5f', '#e03a45'], g: ['#3ad16f', '#22a957'] };
-    g.save(); g.translate(PX, PY); g.rotate(ang);
-    // compartment on top, holding the liquid that pours in
-    const comp = !(green > 0 && pourCol === 'r') ? 'g' : 'r';
-    g.fillStyle = 'rgba(214,226,244,0.7)'; g.beginPath(); g.roundRect(-24, -140, 48, 34, 8); g.fill();
-    g.fillStyle = col[comp][0]; g.beginPath(); g.roundRect(-20, -132, 40, 22, 5); g.fill();
-    g.strokeStyle = '#9fb3d1'; g.lineWidth = 3; g.beginPath(); g.roundRect(-24, -140, 48, 34, 8); g.stroke();
-    // the glass
-    g.fillStyle = 'rgba(232,240,252,0.8)'; jarPath(); g.fill();
-    // the liquid stays level while the container tilts
-    g.save(); jarPath(); g.clip(); g.rotate(-ang);
-    const cy = -62 * Math.cos(ang), surf = cy - 16, bot = cy + 52, wave = Math.max(-8, Math.min(8, angV * 30));
-    const w2 = Math.sin(t * 5) * 1.5;
-    const layer = (top, c) => {
-      g.fillStyle = c; g.beginPath(); g.moveTo(-90, top + wave + w2); g.lineTo(90, top - wave - w2); g.lineTo(90, 80); g.lineTo(-90, 80); g.closePath(); g.fill();
-    };
-    layer(surf, col.r[0]);
-    if (green > 0) layer(bot - green * (bot - surf) - (green >= 1 ? 2 : 0), col.g[0]);
-    // the stream pouring in from the compartment
-    if (pourCol && hatch > 0.3) {
-      const gx = 106 * Math.sin(ang), gy = -106 * Math.cos(ang);
-      g.fillStyle = col[pourCol][1]; g.beginPath(); g.roundRect(gx - 4 * hatch, gy, 8 * hatch, surf - gy + 4, 4); g.fill();
-    }
+    g.save(); g.translate(PX, PY);
+    const bot = (() => { const [, cy] = rot(0, BOX.y + BOX.h / 2); return cy + BOX.h / 2; })(), surf = liquidTop();
+    const wave = Math.max(-8, Math.min(8, angV * 30)) + Math.sin(t * 5) * 1;
+    const inG = pourCol === 'g' ? gates.gi : 0, outR = pourCol === 'g' ? gates.ro : 0;
+    const inR = pourCol === 'r' ? gates.ri : 0, outG = pourCol === 'r' ? gates.go : 0;
+    // liquid falling out (behind the box): red out the left side, green out the bottom
+    const [lx, ly] = rot(BOX.x - 6, BOX.y + BOX.h - 14), [bx, by] = rot(0, BOX.y + BOX.h + 6);
+    stream(lx, ly, ly + 90, COL.r, outR, true);
+    stream(bx, by, by + 70, COL.g, outG, true);
+    // the box + liquid
+    g.save(); g.rotate(ang);
+    g.fillStyle = '#eef2f8'; g.beginPath(); g.roundRect(BOX.x, BOX.y, BOX.w, BOX.h, 12); g.fill();
+    g.save(); g.clip(); g.rotate(-ang);
+    const layer = (top, c, wv) => { g.fillStyle = c; g.beginPath(); g.moveTo(-150, top + wv); g.lineTo(150, top - wv); g.lineTo(150, 150); g.lineTo(-150, 150); g.closePath(); g.fill(); };
+    layer(surf, COL.r, wave);
+    if (green > 0) layer(green >= 1 ? surf : bot - green * (bot - surf), COL.g, green >= 1 ? wave : 0);
     g.restore();
-    // shine + outline
-    g.fillStyle = 'rgba(255,255,255,0.55)'; g.beginPath(); g.roundRect(-30, -100, 8, 62, 4); g.fill();
-    g.strokeStyle = '#9fb3d1'; g.lineWidth = 3.5; jarPath(); g.stroke();
-    // the gate between the compartment and the container slides open
-    g.fillStyle = '#6b7894';
-    g.beginPath(); g.roundRect(-24 - hatch * 18, -110, 24, 6, 3); g.fill();
-    g.beginPath(); g.roundRect(hatch * 18, -110, 24, 6, 3); g.fill();
+    g.strokeStyle = INK; g.lineWidth = 4; g.beginPath(); g.roundRect(BOX.x, BOX.y, BOX.w, BOX.h, 12); g.stroke();
+    // the four openings: little spouts that turn white when open
+    const spout = (x, y, w, h, k) => { g.fillStyle = INK; g.beginPath(); g.roundRect(x, y, w, h, 3); g.fill();
+      if (k > 0.05) { g.fillStyle = '#ffffff'; g.globalAlpha = k; g.beginPath(); g.roundRect(x + 2, y + 2, w - 4, h - 4, 2); g.fill(); g.globalAlpha = 1; } };
+    spout(-8, BOX.y - 14, 16, 14, inG);                      // top
+    spout(-8, BOX.y + BOX.h, 16, 10, outG);                  // bottom
+    spout(BOX.x + BOX.w, BOX.y + 6, 12, 16, inR);            // right
+    spout(BOX.x - 12, BOX.y + BOX.h - 22, 12, 16, outR);     // left
+    g.restore();
+    // liquid falling in (over the box): green from above the top, red from the right spout
+    const [tx, ty] = rot(0, BOX.y - 14), [rx, ry] = rot(BOX.x + BOX.w + 6, BOX.y + 22);
+    stream(tx, ty - 40, ty, COL.g, inG, false); stream(tx, ty, surf, COL.g, inG, false);
+    if (inR > 0.05) {   // red pours over the lip on the right and falls in
+      g.strokeStyle = COL.r; g.lineWidth = 6 * inR; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(rx + 30, ry - 40); g.quadraticCurveTo(rx + 20, ry - 10, rx - 8, ry); g.stroke();
+      g.beginPath(); g.moveTo(rx - 8, ry); g.quadraticCurveTo(rx - 24, ry + 2, rx - 26, surf); g.stroke();
+    }
     g.restore();
   }
   function draw(t) {
     const d = Math.min(devicePixelRatio || 1, 2);
     g.setTransform(d, 0, 0, d, 0, 0);
-    const sky = g.createLinearGradient(0, 0, 0, innerHeight);
-    sky.addColorStop(0, '#eaf4ff'); sky.addColorStop(1, '#ffffff');
-    g.fillStyle = sky; g.fillRect(0, 0, innerWidth, innerHeight);
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, innerWidth, innerHeight);
     g.setTransform(d * scale, 0, 0, d * scale, d * ox, d * oy);
-    // the table
-    g.fillStyle = '#e9dcc6'; g.beginPath(); g.roundRect(60, FLOOR, W - 120, 22, 8); g.fill();
-    g.fillStyle = '#d6c4a6'; g.fillRect(70, FLOOR + 22, W - 140, 6);
-    // base + post
-    g.fillStyle = '#4b5675'; g.beginPath(); g.moveTo(PX - 90, FLOOR); g.lineTo(PX - 60, FLOOR - 26); g.lineTo(PX + 60, FLOOR - 26); g.lineTo(PX + 90, FLOOR); g.closePath(); g.fill();
-    g.fillStyle = '#6b7894'; g.beginPath(); g.roundRect(PX - 11, PY, 22, FLOOR - 26 - PY, 6); g.fill();
-    // pans hang straight down from the beam ends
+    // stand: base + post
+    g.fillStyle = INK;
+    g.beginPath(); g.roundRect(PX - 70, FLOOR - 14, 140, 14, 7); g.fill();
+    g.beginPath(); g.roundRect(PX - 8, PY, 16, FLOOR - PY - 10, 6); g.fill();
+    // pans hang from the beam ends
     panDraw('L'); panDraw('R');
     // beam
     g.save(); g.translate(PX, PY); g.rotate(ang);
-    g.fillStyle = '#d9a032'; g.beginPath(); g.roundRect(-ARM - 12, -8, 2 * ARM + 24, 16, 8); g.fill();
-    g.fillStyle = '#f2c35a'; g.fillRect(-ARM, -6, 2 * ARM, 4);
-    for (const s of [-1, 1]) { g.fillStyle = '#a8761c'; g.beginPath(); g.arc(s * ARM, 0, 9, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = INK; g.beginPath(); g.roundRect(-ARM - 8, -6, 2 * ARM + 16, 12, 6); g.fill();
     g.restore();
-    g.fillStyle = '#4b5675'; g.beginPath(); g.arc(PX, PY, 14, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#9aa3b5'; g.beginPath(); g.arc(PX, PY, 6, 0, Math.PI * 2); g.fill();
     container(t);
+    g.fillStyle = INK; g.beginPath(); g.arc(PX, PY, 12, 0, Math.PI * 2); g.fill();
     // bags on the pans
     for (const b of bags) {
       if (drag && drag.bag === b) continue;
@@ -2257,8 +2257,8 @@ window.addEventListener('resize', () => {
     // a hint for the very first move
     if (!moved && level === 0 && state === 'play') {
       g.globalAlpha = 0.6 + Math.sin(t * 3) * 0.3;
-      g.fillStyle = '#4b5675'; g.font = "800 22px 'Arial Rounded MT Bold', system-ui, sans-serif"; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillText('Drag a bag to the other side to balance the scale', W / 2, 60);
+      g.fillStyle = '#9aa0ab'; g.font = "800 22px 'Arial Rounded MT Bold', system-ui, sans-serif"; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText('Drag a bag to the other side', W / 2, 40);
       g.globalAlpha = 1;
     }
     for (const b of bits) {
