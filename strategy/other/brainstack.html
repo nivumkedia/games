@@ -91,6 +91,19 @@
   #profileScreen .pform .pbtns { display: flex; gap: 10px; }
   #profileScreen .pform button { font: inherit; font-size: 17px; border: none; border-radius: 10px; padding: 9px 16px; cursor: pointer; background: #f1f3f8; color: #6b7894; }
   #profileScreen .pform button.ok { background: #2eb85c; color: #fff; box-shadow: 0 3px 0 #1d8c47; }
+  #profileScreen .pbak { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 40px; background: #2a3352; border-radius: 18px; padding: 18px 22px; }
+  #profileScreen .pbak div { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 4px; }
+  #profileScreen .pbak b { font-size: 20px; } #profileScreen .pbak span { color: #8f9bc0; font-size: 15px; }
+  #profileScreen .pbak button, #backupNag button { font: inherit; font-size: 18px; border: none; border-radius: 12px; padding: 11px 22px; cursor: pointer; }
+  #profileScreen .pbak .bk, #backupNag .bk { background: #2eb85c; color: #fff; box-shadow: 0 4px 0 #1d8c47; }
+  #profileScreen .pbak .rs { background: #f1f3f8; color: #4b5675; box-shadow: 0 4px 0 #b8c0d8; }
+  #profileScreen .pbak .rs.sure { background: #e5484d; color: #fff; box-shadow: 0 4px 0 #a81d29; }
+  /* the reminder on your homepage */
+  #backupNag { position: absolute; left: 290px; bottom: 44px; width: 320px; box-sizing: border-box; display: none; flex-direction: column; gap: 8px;
+    background: #2a3352; border: 3px solid #ffc312; border-radius: 16px; padding: 14px 16px; font-size: 15px; color: #e8ecf8; z-index: 2; }
+  #backupNag.show { display: flex; }
+  #backupNag .row { display: flex; gap: 8px; } #backupNag button { font-size: 16px; padding: 8px 16px; }
+  #backupNag .later { background: none; color: #8f9bc0; }
   /* a game's stats: a whole page of its own */
   #statsCard { position: fixed; inset: 0; z-index: 40; display: none; background: #1b2136; color: #e8ecf8; overflow-y: auto; }
   #statsCard.show { display: block; }
@@ -453,9 +466,12 @@
   <h2>Puzzles in progress</h2>
   <div id="inProgress"><div class="empty">No puzzles in progress yet</div></div>
   <button id="browse">BROWSE</button>
+  <div id="backupNag"><div><b>💾 Back up your progress</b><br>Save a copy to your Mac, so it can never get lost.</div>
+    <div class="row"><button class="bk">Back up now</button><button class="later">Later</button></div></div>
+  <input type="file" id="restoreFile" accept=".json,application/json" style="display:none">
   <div id="gemPanel">
     <div class="glabel">YOUR DIAMOND LEVEL</div>
-    <div id="gemWrap"><canvas id="gemCanvas"></canvas><div id="gemChars"></div></div>
+    <div id="gemWrap"><canvas id="gemCanvas"></canvas></div>
     <div class="gtier"></div>
     <div class="gpips"></div>
     <div class="gnext"></div>
@@ -1149,6 +1165,7 @@ window.addEventListener('resize', () => {
   // ----- progress bar: how far through the whole game you are; reach a star to rank up -----
   const RANKS = [[1, 'Counter', '123'], [7, 'Adder', '+'], [14, 'Multiplier', '×'], [23, 'Equation Solver', '='], [33, 'Algebra Ace', 'x²'],
     [39, 'Mathlete', '🏅'], [44, 'Math Wizard', '🧙'], [Infinity, 'Infinity', '∞']]; // the last one is for finishing every level
+  spreadRanks(RANKS, LEVELS.length);   // the characters are spread evenly through the game
   // each rank is a math object: abacus, calculator, times grid, balance scale, chalkboard, medal, wizard hat, crown
   const RANK_LOOK = [
     ['#2eb85c', 'abacus'], ['#1eb6e8', 'calc'], ['#ff8c1a', 'grid'], ['#8b5cf6', 'scale'], ['#e5484d', 'board'], ['#14b8a6', 'medal'], ['#4a69ff', 'wizard'], ['#ffc312', 'crown']];
@@ -1909,6 +1926,12 @@ function makeRankBar(host, ranks, pic, total, bottom) {
     shown = r;
   };
 }
+// spread a game's ranks evenly over its levels (the first at level 1, the last for finishing everything), so adding levels keeps them even
+function spreadRanks(ranks, total) {
+  const n = ranks.length - 1;
+  for (let k = 0; k < n; k++) ranks[k][0] = 1 + Math.round(k * total / n);
+  return ranks;
+}
 // which rank (0 = first) you're at after finishing p of total levels
 const rankIndex = (ranks, p, total) => { if (p >= total) return ranks.length - 1; let r = 0; ranks.forEach(([lv], k) => { if (p + 1 >= lv) r = k; }); return r; };
 const svgPic = (g, size) => `<svg viewBox="0 0 100 100" width="${size}" height="${size}" style="display:block;overflow:visible">${g}</svg>`;
@@ -2095,6 +2118,7 @@ function ttRankPic(k, size) {
   function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } }
   function save(d) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(Object.assign(loadSave(), d))); } catch (e) {} }
   // the rank bar along the bottom: levels finished so far, with a character at each rank
+  spreadRanks(RB_RANKS, LEVELS.length);   // the characters are spread evenly through the game
   const rankBar = makeRankBar(root, RB_RANKS, rbRankPic, LEVELS.length, 0);
   const finished = () => { const sv = loadSave(); return sv.done ? LEVELS.length : (sv.best || 0); };
   window.reboundRankFrac = () => rankIndex(RB_RANKS, finished(), LEVELS.length) / (RB_RANKS.length - 1);
@@ -2592,6 +2616,7 @@ function ttRankPic(k, size) {
   function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } }
   function save(d) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(Object.assign(loadSave(), d))); } catch (e) {} }
   // the rank bar along the bottom: levels finished so far, with a character at each rank
+  spreadRanks(CW_RANKS, LEVELS.length);   // the characters are spread evenly through the game
   const rankBar = makeRankBar(root, CW_RANKS, cwRankPic, LEVELS.length, 0);
   const finished = () => { const sv = loadSave(); return sv.done ? LEVELS.length : (sv.best || 0); };
   window.counterweightStats = () => { const sv = loadSave(); return { name: 'Counterweight', ranks: CW_RANKS, pic: cwRankPic, finished: finished(), total: LEVELS.length, done: !!sv.done, resume: window.counterweightResume, extra: [] }; };
@@ -3059,6 +3084,7 @@ function ttRankPic(k, size) {
   function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } }
   function save(d) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(Object.assign(loadSave(), d))); } catch (e) {} }
   // the rank bar along the bottom: levels finished so far, with a character at each rank
+  spreadRanks(TT_RANKS, LEVELS.length);   // the characters are spread evenly through the game
   const rankBar = makeRankBar(root, TT_RANKS, ttRankPic, LEVELS.length, 108);
   const finished = () => { const sv = loadSave(); return sv.done ? LEVELS.length : (sv.best || 0); };
   window.tiptopStats = () => { const sv = loadSave(); return { name: 'Tip Top', ranks: TT_RANKS, pic: ttRankPic, finished: finished(), total: LEVELS.length, done: !!sv.done, resume: window.tiptopResume, extra: [] }; };
@@ -3405,13 +3431,22 @@ document.getElementById('browseBack').addEventListener('click', () => {
 
 // ===================== your diamond level: the average of your ranks in every game =====================
 // Each game counts equally: how far through its ranks you are (first rank = 0%, last = 100%). Games you haven't played count as 0%.
-// 5 metals, 3 steps each, shown like "Gold (II)" = 15 levels in equal slices of the average.
+// 14 metals and gems, 3 steps each, shown like "Gold (II)" = 42 levels in equal slices of the average.
 const GEM_TIERS = [
+  { name: 'Stone',    c: ['#d4d4cf', '#9a9a92', '#5c5c55'] },
+  { name: 'Copper',   c: ['#f5b38a', '#c8693a', '#7a3415'] },
   { name: 'Bronze',   c: ['#f0a868', '#cd7f32', '#7a4314'] },
+  { name: 'Iron',     c: ['#c9d1da', '#7d8794', '#3e4550'] },
   { name: 'Silver',   c: ['#f4f7fb', '#b9c2cf', '#6c7685'] },
   { name: 'Gold',     c: ['#fff1a0', '#f2c230', '#a87a00'] },
+  { name: 'Jade',     c: ['#c8f5d8', '#4fc483', '#1d7a46'] },
+  { name: 'Amethyst', c: ['#e9d5ff', '#a55eea', '#5b2a96'] },
+  { name: 'Ruby',     c: ['#ffc2cc', '#e5304f', '#8a0f25'] },
+  { name: 'Sapphire', c: ['#c7d6ff', '#3d63e6', '#1a2f86'] },
+  { name: 'Emerald',  c: ['#b8f5e0', '#14b87a', '#076045'] },
   { name: 'Diamond',  c: ['#e6fbff', '#7fd6ff', '#2a8fd0'] },
   { name: 'Platinum', c: ['#ffffff', '#dcd6f7', '#8d84c0'] },
+  { name: 'Rainbow',  c: ['#ffe0f4', '#ff4fa3', '#7a2ad0'], rainbow: true },   // the very top: its colors keep shifting
 ];
 const GEM_STEPS = ['I', 'II', 'III'];
 const GEM_GAMES = [['Inequal', 'inequalRankFrac'], ['Rebound', 'reboundRankFrac'], ['Counterweight', 'counterweightRankFrac'], ['Tip Top', 'tiptopRankFrac']];
@@ -3435,6 +3470,8 @@ function updateGem() {
     `<div class="gg"><span>${name}</span><span class="bar"><b style="width:${Math.round(f * 100)}%;background:${T.c[1]}"></b></span></div>`).join('');
   if (!gemRaf) gemRaf = requestAnimationFrame(gemFrame);
 }
+const hsl = (h, sat, l) => { const f = n => { const k = (n + h / 30) % 12, a = sat * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0'); }; return '#' + f(0) + f(8) + f(4); };
+const rainbowCols = t => { const h = (t * 40) % 360; return [hsl(h, 1, 0.88), hsl((h + 40) % 360, 0.9, 0.6), hsl((h + 80) % 360, 0.8, 0.35)]; };
 const gemMix = (a, b, f) => { const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const A = p(a), B = p(b); return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * Math.max(0, Math.min(1, f)))).join(',')})`; };
 // a brilliant-cut gem: an 8-sided table and crown on top, a pointed pavilion below, spinning around its middle
 function gemFrame(now) {
@@ -3443,7 +3480,7 @@ function gemFrame(now) {
   const cv = document.getElementById('gemCanvas'), d = Math.min(devicePixelRatio || 1, 2), CW = cv.clientWidth, CH = cv.clientHeight, W = Math.min(CW, CH);
   if (cv.width !== Math.round(CW * d) || cv.height !== Math.round(CH * d)) { cv.width = Math.round(CW * d); cv.height = Math.round(CH * d); }
   const g = cv.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, CW, CH);
-  const t = now / 1000, T = GEM_TIERS[gemInfo.tier].c, R = Math.min(CW * 0.3, CH * 0.32), cx = CW / 2, cy = CH * 0.37 + Math.sin(t * 1.6) * R * 0.03;
+  const t = now / 1000, TT = GEM_TIERS[gemInfo.tier], T = TT.rainbow ? rainbowCols(t) : TT.c, R = Math.min(CW * 0.3, CH * 0.29), cx = CW / 2, cy = R * 1.5 + 4 + Math.sin(t * 1.6) * R * 0.03;
   // glow behind
   const glow = g.createRadialGradient(cx, cy + R * 0.35, R * 0.2, cx, cy + R * 0.35, Math.min(R * 1.5, CH - cy - R * 0.35));
   glow.addColorStop(0, T[1] + '55'); glow.addColorStop(1, T[1] + '00');
@@ -3456,11 +3493,12 @@ function gemFrame(now) {
   for (let k = 0; k < 16; k++) GT.push(add(1.45, 0, k / 16 * Math.PI * 2));
   for (let k = 0; k < 16; k++) GB.push(add(1.45, 0.06, k / 16 * Math.PI * 2));
   const CUL = add(0, 1.7, 0);   // a deep point, so it stays tall
-  const P = pts.map(([x, y, z]) => {
+  const proj = ([x, y, z]) => {
     const x1 = x * Math.cos(spin) - z * Math.sin(spin), z1 = x * Math.sin(spin) + z * Math.cos(spin);
     const y2 = y * Math.cos(tilt) - z1 * Math.sin(tilt), z2 = y * Math.sin(tilt) + z1 * Math.cos(tilt);
     return [cx + x1 * R, cy + y2 * R, z2];
-  });
+  };
+  const P = pts.map(proj);
   const faces = [{ f: TB.slice(), kind: 'table' }];
   for (let i = 0; i < 8; i++) {
     const j = (i + 1) % 8, m = (2 * i + 1) % 16, pm = (2 * i + 15) % 16;
@@ -3500,6 +3538,7 @@ function gemFrame(now) {
   }
   // a crisp bright rim along the girdle and a soft shadow under the point
   g.fillStyle = 'rgba(0,0,0,0.25)'; g.beginPath(); g.ellipse(cx, cy + R * 1.72, R * 0.5, R * 0.07, 0, 0, Math.PI * 2); g.fill();
+  drawGemChars(g, { spin, tilt, cx, cy, R }, -0.44);   // your characters standing on the flat top
   // twinkling sparkles
   for (let i = 0; i < 5; i++) {
     const ph = (t * 0.7 + i * 0.37) % 1, s = Math.sin(ph * Math.PI) * W * 0.035;
@@ -3511,25 +3550,147 @@ function gemFrame(now) {
   gemRaf = requestAnimationFrame(gemFrame);
 }
 
-// your character (current rank) from each game, sitting on the gem's big flat top
+// ===================== 3D character models (built from simple shapes) =====================
+// Each model is about 1 tall, standing on y = 0 (y goes up), facing -z. Parts: [shape, size..., position, color, options].
+const M3 = (() => {
+  const rotP = ([x, y, z], [rx, ry, rz]) => {
+    let c = Math.cos(rx), s = Math.sin(rx); [y, z] = [y * c - z * s, y * s + z * c];
+    c = Math.cos(ry); s = Math.sin(ry); [x, z] = [x * c + z * s, -x * s + z * c];
+    c = Math.cos(rz); s = Math.sin(rz); [x, y] = [x * c - y * s, x * s + y * c];
+    return [x, y, z];
+  };
+  const place = (faces, o) => faces.map(f => ({ col: o.col, pts: f.map(p => { const q = rotP([p[0] * (o.sx || 1), p[1] * (o.sy || 1), p[2] * (o.sz || 1)], [o.rx || 0, o.ry || 0, o.rz || 0]); return [q[0] + o.x, q[1] + o.y, q[2] + o.z]; }) }));
+  // shapes (centered on 0,0,0)
+  const box = (w, h, d) => { const X = w / 2, Y = h / 2, Z = d / 2, v = [[-X, -Y, -Z], [X, -Y, -Z], [X, Y, -Z], [-X, Y, -Z], [-X, -Y, Z], [X, -Y, Z], [X, Y, Z], [-X, Y, Z]];
+    return [[0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [3, 2, 6, 7], [4, 5, 1, 0]].map(f => f.map(i => v[i])); };
+  const cyl = (r, h, r2 = r, n = 14) => { const f = [], top = [], bot = [];
+    for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, b = (i + 1) / n * Math.PI * 2;
+      f.push([[Math.cos(a) * r, -h / 2, Math.sin(a) * r], [Math.cos(b) * r, -h / 2, Math.sin(b) * r], [Math.cos(b) * r2, h / 2, Math.sin(b) * r2], [Math.cos(a) * r2, h / 2, Math.sin(a) * r2]]);
+      bot.push([Math.cos(a) * r, -h / 2, Math.sin(a) * r]); top.push([Math.cos(a) * r2, h / 2, Math.sin(a) * r2]); }
+    f.push(bot); if (r2 > 0.001) f.push(top); return f; };
+  const sph = (r, la = 7, lo = 12) => { const f = [], P = (i, j) => { const t = i / la * Math.PI, p = j / lo * Math.PI * 2; return [Math.sin(t) * Math.cos(p) * r, Math.cos(t) * r, Math.sin(t) * Math.sin(p) * r]; };
+    for (let i = 0; i < la; i++) for (let j = 0; j < lo; j++) f.push([P(i, j), P(i + 1, j), P(i + 1, j + 1), P(i, j + 1)]); return f; };
+  const ext = (poly, d) => { const f = [], n = poly.length, cx = poly.reduce((a, p) => a + p[0], 0) / n, cy = poly.reduce((a, p) => a + p[1], 0) / n;
+    for (let i = 0; i < n; i++) { const [a, b] = [poly[i], poly[(i + 1) % n]];
+      f.push([[a[0], a[1], -d / 2], [b[0], b[1], -d / 2], [b[0], b[1], d / 2], [a[0], a[1], d / 2]]);
+      f.push([[cx, cy, -d / 2], [a[0], a[1], -d / 2], [b[0], b[1], -d / 2]]); f.push([[cx, cy, d / 2], [b[0], b[1], d / 2], [a[0], a[1], d / 2]]); }
+    return f; };
+  const starPts = (r, k = 0.45) => Array.from({ length: 10 }, (_, i) => { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * k : r; return [Math.cos(a) * q, -Math.sin(a) * q]; });
+  const B = (w, h, d, x, y, z, col, o = {}) => place(box(w, h, d), { x, y, z, col, ...o });
+  const C = (r, h, x, y, z, col, o = {}) => place(cyl(r, h, o.r2 ?? r, o.n || 14), { x, y, z, col, ...o });
+  const S = (r, x, y, z, col, o = {}) => place(sph(r), { x, y, z, col, ...o });
+  const X = (poly, d, x, y, z, col, o = {}) => place(ext(poly, d), { x, y, z, col, ...o });
+  const R90 = Math.PI / 2, GOLD = '#f2c230', D = '#2a3352', WOOD = '#a0662b';
+  const crate = (s, x, y, z, c = '#ffae5c', e = '#d9771f') => [...B(s, s, s, x, y, z, c), ...B(s * 1.02, s * 0.14, s * 1.02, x, y + s * 0.43, z, e), ...B(s * 1.02, s * 0.14, s * 1.02, x, y - s * 0.43, z, e)];
+  const goldBar = (x, y, z, ry = 0) => X([[-0.2, -0.06], [0.2, -0.06], [0.14, 0.06], [-0.14, 0.06]], 0.16, x, y, z, GOLD, { ry });
+  const scale = (pans) => [...B(0.5, 0.06, 0.3, 0, 0.03, 0, D), ...C(0.035, 0.78, 0, 0.45, 0, D), ...B(1.0, 0.05, 0.06, 0, 0.84, 0, pans.beam || '#8b5cf6'),
+    ...C(0.06, 0.06, 0, 0.86, 0, pans.beam || '#8b5cf6'), ...[-0.45, 0.45].flatMap(x => [...B(0.012, 0.32, 0.012, x, 0.67, 0, '#8a95a8'), ...C(0.17, 0.05, x, 0.5, 0, '#c9d0dd', { r2: 0.12 })]), ...pans.on];
+  const crown = (s, y, col = GOLD) => [...C(0.42 * s, 0.22 * s, 0, y + 0.11 * s, 0, col, { n: 10 }),
+    ...Array.from({ length: 5 }, (_, i) => { const a = i / 5 * Math.PI * 2; return C(0.08 * s, 0.24 * s, Math.cos(a) * 0.36 * s, y + 0.34 * s, Math.sin(a) * 0.36 * s, col, { r2: 0, n: 6 }); }).flat(),
+    ...['#e5484d', '#1eb6e8', '#3ad16f'].flatMap((c, i) => S(0.05 * s, Math.cos(i * 2.1) * 0.42 * s, y + 0.11 * s, Math.sin(i * 2.1) * 0.42 * s, c))];
+  const MODELS = {
+    inequal: [
+      () => [...B(0.08, 0.9, 0.1, -0.45, 0.45, 0, WOOD), ...B(0.08, 0.9, 0.1, 0.45, 0.45, 0, WOOD), ...B(1, 0.08, 0.12, 0, 0.88, 0, WOOD), ...B(1, 0.08, 0.12, 0, 0.04, 0, WOOD),
+        ...[0.25, 0.47, 0.69].flatMap((y, r) => [...B(0.84, 0.025, 0.025, 0, y, 0, '#8a95a8'), ...[0, 1, 2, 3].flatMap(i => S(0.075, -0.3 + i * 0.13 + (i > 1 ? 0.18 : 0), y, 0, ['#2eb85c', '#ff8c1a', '#e5484d'][r]))])],
+      () => [...B(0.6, 0.92, 0.16, 0, 0.46, 0, '#1eb6e8'), ...B(0.46, 0.18, 0.04, 0, 0.74, -0.08, '#e8fff1'),
+        ...[0, 1, 2].flatMap(r => [0, 1, 2].flatMap(c => B(0.11, 0.11, 0.05, -0.15 + c * 0.15, 0.48 - r * 0.15, -0.08, r === 2 && c === 2 ? '#ff8c1a' : '#ffffff')))],
+      () => [...B(0.9, 0.9, 0.08, 0, 0.47, 0, '#ffffff'), ...B(0.9, 0.2, 0.1, 0, 0.82, 0, '#ff8c1a'), ...B(0.2, 0.9, 0.1, -0.35, 0.47, 0, '#ff8c1a'), ...B(0.5, 0.06, 0.3, 0, 0.03, 0, D)],
+      () => scale({ on: [...B(0.14, 0.14, 0.14, -0.45, 0.6, 0, '#ffc312'), ...S(0.08, 0.45, 0.6, 0, '#2eb85c')] }),
+      () => [...B(1, 0.7, 0.06, 0, 0.62, 0, '#1f5c45'), ...B(1.08, 0.06, 0.1, 0, 0.98, 0, WOOD), ...B(1.08, 0.06, 0.1, 0, 0.26, 0, WOOD),
+        ...B(0.06, 0.32, 0.06, -0.4, 0.12, 0, WOOD, { rz: 0.15 }), ...B(0.06, 0.32, 0.06, 0.4, 0.12, 0, WOOD, { rz: -0.15 }),
+        ...B(0.32, 0.04, 0.02, 0, 0.62, -0.04, '#ffffff', { rz: 0.7 }), ...B(0.32, 0.04, 0.02, 0, 0.62, -0.04, '#ffffff', { rz: -0.7 })],
+      () => [...B(0.12, 0.45, 0.03, -0.1, 0.8, 0, '#e5484d', { rz: 0.35 }), ...B(0.12, 0.45, 0.03, 0.1, 0.8, 0, '#1eb6e8', { rz: -0.35 }),
+        ...C(0.3, 0.08, 0, 0.36, 0, GOLD, { rx: R90, n: 18 }), ...C(0.2, 0.1, 0, 0.36, 0, '#e6a800', { rx: R90, n: 18 })],
+      () => [...C(0.62, 0.07, 0, 0.04, 0, D, { n: 18 }), ...C(0.36, 0.95, 0, 0.55, 0, '#4a69ff', { r2: 0, n: 16 }), ...X(starPts(0.12), 0.04, 0, 0.42, -0.24, '#ffc312', { rx: -0.35 })],
+      () => crown(1.6, 0),
+    ],
+    rebound: [
+      () => [...S(0.4, 0, 0.4, 0, '#ff8c1a'), ...C(0.405, 0.03, 0, 0.4, 0, '#d96a00', { n: 18 })],
+      () => [...C(0.3, 0.06, 0, 0.03, 0, D), ...[0, 1, 2, 3, 4, 5].flatMap(i => C(0.22, 0.04, (i % 2 ? 0.03 : -0.03), 0.12 + i * 0.09, 0, '#8a95a8', { rz: i % 2 ? 0.2 : -0.2, r2: 0.22 })), ...S(0.2, 0, 0.88, 0, '#1eb6e8')],
+      () => [...B(0.06, 0.5, 0.06, -0.2, 0.22, 0.1, WOOD, { rz: 0.2 }), ...B(0.06, 0.5, 0.06, 0.2, 0.22, 0.1, WOOD, { rz: -0.2 }),
+        ...[[0.42, '#e5484d'], [0.31, '#ffffff'], [0.2, '#e5484d'], [0.09, '#ffffff']].flatMap(([r, c], i) => C(r, 0.06 + i * 0.012, 0, 0.55, -i * 0.006, c, { rx: R90, n: 20 })),
+        ...C(0.02, 0.6, 0.2, 0.8, -0.2, D, { rz: -0.9, rx: 0.3 }), ...C(0.05, 0.1, 0.43, 0.98, -0.3, '#ffc312', { rz: -0.9, r2: 0 })],
+      () => [...B(0.1, 0.8, 0.4, -0.45, 0.4, 0, '#9aa3b5'), ...B(0.1, 0.8, 0.4, 0.45, 0.4, 0, '#9aa3b5'), ...C(0.14, 0.04, 0.15, 0.02, 0, D), ...S(0.12, -0.12, 0.55, 0, '#ff8c1a')],
+      () => [...B(0.9, 0.12, 0.62, 0, 0.12, 0, '#4a69ff', { rx: -0.25 }), ...C(0.09, 0.14, -0.2, 0.25, 0.08, '#ffc312'), ...C(0.09, 0.14, 0.2, 0.28, 0.12, '#ff4fa3'),
+        ...B(0.3, 0.05, 0.06, -0.15, 0.2, -0.2, '#ffffff', { ry: 0.4 }), ...S(0.08, 0.05, 0.3, -0.05, '#dfe6f2')],
+      () => [...B(0.5, 0.14, 0.36, 0, 0.07, 0, D), ...C(0.07, 0.24, 0, 0.26, 0, '#e6a800'), ...C(0.2, 0.42, 0, 0.6, 0, GOLD, { r2: 0.36, n: 18 }),
+        ...B(0.08, 0.26, 0.06, -0.42, 0.66, 0, '#e6a800'), ...B(0.08, 0.26, 0.06, 0.42, 0.66, 0, '#e6a800'), ...S(0.1, 0, 0.92, 0, '#ff8c1a')],
+    ],
+    counterweight: [
+      () => [...S(0.3, 0, 0.24, 0, '#8f96a3', { sy: 0.75 }), ...S(0.18, -0.38, 0.13, 0.1, '#a3a9b4', { sy: 0.7 }), ...S(0.15, 0.36, 0.11, -0.05, '#7d8492', { sy: 0.7 })],
+      () => [...S(0.36, 0, 0.36, 0, '#ddb77c', { sy: 1.05 }), ...C(0.1, 0.12, 0, 0.76, 0, '#c9a56e'), ...C(0.12, 0.05, 0, 0.74, 0, '#e5484d'), ...C(0.2, 0.16, 0, 0.88, 0, '#c9a56e', { r2: 0.08 })],
+      () => [...B(0.72, 0.26, 0.5, 0, 0.42, 0, '#1eb6e8', { rz: 0.08 }), ...S(0.1, -0.16, 0.62, 0, '#8f96a3'), ...S(0.12, 0.05, 0.64, 0.05, '#a3a9b4'), ...S(0.09, 0.22, 0.6, -0.05, '#7d8492'),
+        ...C(0.16, 0.07, -0.45, 0.16, 0, D, { rx: R90 }), ...B(0.5, 0.04, 0.04, 0.5, 0.35, 0.18, D, { rz: -0.4 }), ...B(0.5, 0.04, 0.04, 0.5, 0.35, -0.18, D, { rz: -0.4 }), ...B(0.04, 0.3, 0.04, 0.2, 0.15, 0, D)],
+      () => scale({ beam: D, on: [...B(0.22, 0.12, 0.12, 0, 0.94, 0, '#3ad16f')] }),
+      () => [0, 1, 2].flatMap(r => [0, 1, 2].slice(0, 3 - (r === 2 ? 1 : 0)).flatMap(i => B(0.3, 0.15, 0.18, -0.32 + i * 0.32 + (r % 2 ? 0.16 : 0) - (r === 2 ? 0 : 0), 0.08 + r * 0.16, 0, '#c8553d'))),
+      () => [...goldBar(0.15, 0.06, 0), ...C(0.03, 0.85, -0.12, 0.42, 0, WOOD, { rz: 0.5 }), ...B(0.5, 0.07, 0.06, -0.33, 0.78, 0, '#8a95a8', { rz: 0.5 })],
+      () => scale({ beam: '#e6a800', on: [...goldBar(-0.45, 0.58, 0), ...goldBar(0.45, 0.58, 0)] }),
+      () => [...goldBar(-0.2, 0.06, 0.08), ...goldBar(0.2, 0.06, 0.08), ...goldBar(0, 0.06, -0.15, 0.4), ...goldBar(0, 0.18, 0.02), ...crown(1, 0.24)],
+    ],
+    tiptop: [
+      () => crate(0.6, 0, 0.3, 0),
+      () => [...B(1, 0.06, 0.3, 0, 0.03, 0, '#e8c48a'), ...crate(0.4, -0.15, 0.26, 0), ...C(0.03, 0.55, 0.3, 0.36, 0, WOOD, { rz: -0.5 }), ...B(0.22, 0.1, 0.1, 0.43, 0.6, 0, '#8a95a8', { rz: -0.5 })],
+      () => [...crate(0.34, 0, 0.17, 0), ...B(0.7, 0.06, 0.26, 0, 0.37, 0, '#e8c48a'), ...crate(0.3, 0.05, 0.55, 0, '#ef6b5b', '#b8402f'), ...X([[-0.14, 0], [0.14, 0], [0, 0.22]], 0.2, 0.05, 0.7, 0, '#ffd43b')],
+      () => [...B(0.08, 1.0, 0.08, -0.3, 0.5, 0, '#ffc312'), ...B(0.4, 0.08, 0.3, -0.3, 0.04, 0, D), ...B(0.9, 0.06, 0.06, 0.05, 0.98, 0, '#ffc312'), ...B(0.01, 0.4, 0.01, 0.35, 0.76, 0, D), ...crate(0.2, 0.35, 0.47, 0)],
+      () => [...crate(0.28, -0.18, 0.14, 0), ...crate(0.28, 0.18, 0.14, 0, '#9fb3d1', '#6b7f9e'), ...B(0.7, 0.06, 0.3, 0, 0.31, 0, '#c98d55'), ...crate(0.3, 0, 0.5, 0, '#b48cff', '#7a52d6'),
+        ...B(0.08, 0.3, 0.08, 0, 0.8, 0, '#9fb3d1'), ...X(starPts(0.1), 0.05, 0, 1.02, 0, '#ffc312')],
+      () => [...X(starPts(0.5), 0.18, 0, 0.5, 0, '#ffc312'), ...S(0.05, -0.14, 0.58, -0.1, D), ...S(0.05, 0.14, 0.58, -0.1, D), ...B(0.16, 0.03, 0.03, 0, 0.44, -0.1, D)],
+    ],
+  };
+  const cache = {};
+  return { get: (game, rank) => { const key = game + rank; if (!cache[key]) { const list = MODELS[game] || []; cache[key] = (list[Math.min(rank, list.length - 1)] || (() => []))(); } return cache[key]; } };
+})();
+
+// your character (current rank) from each game: a 3D model standing on the gem's flat top, riding round as it spins
 const STAT_GAMES = ['inequalStats', 'reboundStats', 'counterweightStats', 'tiptopStats'];
+let gemChars = [], gemHits = [];
 function placeGemChars() {
-  const box = document.getElementById('gemChars'), cv = document.getElementById('gemCanvas');
-  const W = cv.clientWidth, H = cv.clientHeight, gr = Math.min(W * 0.3, H * 0.32), cx = W / 2, cy = H * 0.37;   // the gem's middle and size (same as the drawing)
-  const games = STAT_GAMES.map(fn => window[fn] && window[fn]()).filter(Boolean);
-  box.innerHTML = '';
-  games.forEach((st, k) => {
-    const u = k - (games.length - 1) / 2;   // -1.5 .. 1.5
+  gemChars = STAT_GAMES.map(fn => [fn, window[fn] && window[fn]()]).filter(g => g[1]).map(([fn, st]) => {
     const r = rankIndex(st.ranks, st.finished, st.total);
-    const b = document.createElement('button');
-    b.style.left = (cx + u * gr * 0.6) + 'px'; b.style.top = (cy - gr * 0.36 - Math.abs(u) * gr * 0.05) + 'px';
-    b.style.setProperty('--sz', Math.round(Math.max(44, Math.min(68, gr * 0.34))) + 'px');
-    b.title = `${st.name}: ${st.ranks[r][1]}`;
-    b.innerHTML = st.pic(r, 46) + `<span>${st.name}</span>`;
-    b.onclick = () => showStats(STAT_GAMES[k]);
-    box.appendChild(b);
+    return { fn, name: st.name, rank: st.ranks[r][1], game: fn.replace('Stats', ''), r };
   });
 }
+const shadeCol = (hex, k) => { const v = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return `rgb(${v.map(c => Math.max(0, Math.min(255, Math.round(c * k)))).join(',')})`; };
+// draw the models on the gem (called from the gem's animation, after the gem itself), using the gem's own spin and tilt
+function drawGemChars(g, view, tableY) {
+  const { spin, tilt, cx, cy, R } = view, n = gemChars.length, size = 0.55;
+  gemHits = []; if (!n) return;
+  const cs = Math.cos(spin), sn = Math.sin(spin), ct = Math.cos(tilt), st = Math.sin(tilt);
+  const toView = (X, Y, Z) => { const x1 = X * cs - Z * sn, z1 = X * sn + Z * cs; return [x1, Y * ct - z1 * st, Y * st + z1 * ct]; };
+  const faces = [];
+  gemChars.forEach((c, k) => {
+    const a = k / n * Math.PI * 2 + Math.PI / 4, bx = Math.cos(a) * 0.74, bz = Math.sin(a) * 0.74;   // its spot on the table
+    const th = a + Math.PI / 2, tc = Math.cos(th), ts = Math.sin(th);                                   // facing outward
+    const base = toView(bx, tableY, bz), hit = { x0: 1e9, x1: -1e9, y0: 1e9, y1: -1e9, c, z: base[2] };
+    // a soft shadow where it stands
+    g.fillStyle = 'rgba(0,0,0,0.22)'; g.beginPath(); g.ellipse(cx + base[0] * R, cy + base[1] * R, R * 0.2, R * 0.07, 0, 0, Math.PI * 2); g.fill();
+    for (const f of M3.get(c.game, c.r)) {
+      const P = f.pts.map(([x, y, z]) => toView((x * tc - z * ts) * size + bx, tableY - y * size, (x * ts + z * tc) * size + bz));
+      P.forEach(([x, y]) => { const X = cx + x * R, Y = cy + y * R; hit.x0 = Math.min(hit.x0, X); hit.x1 = Math.max(hit.x1, X); hit.y0 = Math.min(hit.y0, Y); hit.y1 = Math.max(hit.y1, Y); });
+      faces.push({ P, col: f.col, z: P.reduce((s, p) => s + p[2], 0) / P.length });
+    }
+    gemHits.push(hit);
+  });
+  gemHits.sort((p, q) => q.z - p.z);   // front ones last, so they win when clicked
+  faces.sort((p, q) => q.z - p.z);     // far faces first
+  const L = [-0.4, -0.85, -0.45], Ll = Math.hypot(...L);
+  for (const f of faces) {
+    const [a, b, c] = f.P, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const nn = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], nl = Math.hypot(...nn) || 1;
+    const lit = Math.abs(nn[0] * L[0] + nn[1] * L[1] + nn[2] * L[2]) / nl / Ll;
+    g.beginPath(); f.P.forEach(([x, y], i) => i ? g.lineTo(cx + x * R, cy + y * R) : g.moveTo(cx + x * R, cy + y * R)); g.closePath();
+    g.fillStyle = shadeCol(f.col, 0.5 + lit * 0.7); g.fill();
+    g.strokeStyle = shadeCol(f.col, 0.42 + lit * 0.6); g.lineWidth = 0.8; g.lineJoin = 'round'; g.stroke();
+  }
+}
+// clicking a character on the gem opens that game's stats
+(() => {
+  const cv = document.getElementById('gemCanvas');
+  const hit = e => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    for (let i = gemHits.length - 1; i >= 0; i--) { const h = gemHits[i]; if (x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1) return h.c; } return null; };
+  cv.addEventListener('click', e => { const c = hit(e); if (c) showStats(c.fn); });
+  cv.addEventListener('mousemove', e => { const c = hit(e); cv.style.cursor = c ? 'pointer' : 'default'; cv.title = c ? `${c.name}: ${c.rank}` : ''; });
+})();
 function showStats(fn) {
   const st = window[fn](), r = rankIndex(st.ranks, st.finished, st.total), card = document.getElementById('statsCard');
   const nxt = st.ranks[r + 1], pct = Math.round(r / (st.ranks.length - 1) * 100);
@@ -3559,7 +3720,7 @@ function showStats(fn) {
 // ===================== profiles: everyone gets their own progress =====================
 // The games always read and write their usual 'brainstack.<game>' saves. Switching profiles tucks the current person's saves
 // away under 'brainstack.p.<id>' and puts the other person's back, so every game just sees "its" save.
-const PROFILES_KEY = 'brainstack.profiles';
+const PROFILES_KEY = 'brainstack.profiles', BACKUP_KEY = 'brainstack.backupInfo';
 const newProfileId = () => 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const PROF_COLORS = ['#e5484d', '#ff8c1a', '#e6a800', '#2eb85c', '#14b8a6', '#1eb6e8', '#4a69ff', '#a55eea', '#ff4fa3', '#6b7894'];
 function profiles() {
@@ -3573,7 +3734,7 @@ function saveProfiles(d) { try { localStorage.setItem(PROFILES_KEY, JSON.stringi
 const currentProfile = () => { const d = profiles(); return d.list.find(p => p.id === d.current) || d.list[0]; };
 function gameSaveKeys() {
   const ks = [];
-  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('brainstack.') && k !== PROFILES_KEY && !k.startsWith('brainstack.p.')) ks.push(k); }
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('brainstack.') && k !== PROFILES_KEY && k !== BACKUP_KEY && !k.startsWith('brainstack.p.')) ks.push(k); }
   return ks;
 }
 function switchProfile(id) {
@@ -3606,7 +3767,11 @@ function showProfiles(form) {
       <div class="pbtns"><button class="ok">${f.id ? 'Save' : 'Make profile'}</button><button class="cancel">Cancel</button></div></div>`
     : '<button class="pnew"><b>+</b>New profile</button>';
   box.innerHTML = `<button class="pback">◀ Home</button><h1>Profiles</h1><p class="sub">Everyone gets their own progress, ranks and diamond.</p>
-    <div class="plist">${cards}${formHtml}</div>`;
+    <div class="plist">${cards}${formHtml}</div>
+    <div class="pbak"><div><b>💾 Keep your progress safe</b><span>${backupNote()}</span></div>
+      <button class="bk">Back up</button><button class="rs">Restore…</button></div>`;
+  box.querySelector('.pbak .bk').onclick = () => { backupNow(); showProfiles(); };
+  box.querySelector('.pbak .rs').onclick = () => restorePick();
   scr.classList.add('show');
   box.querySelector('.pback').onclick = () => { scr.classList.remove('show'); showHome(); };
   box.querySelectorAll('.pcard').forEach(c => {
@@ -3643,6 +3808,69 @@ function showProfiles(form) {
 }
 document.getElementById('profileChip').addEventListener('click', () => showProfiles());
 
+// ----- back up & restore: every profile and all their progress, in one file on your computer -----
+function allSaves() {
+  const data = {};
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('brainstack.') && k !== BACKUP_KEY) data[k] = localStorage.getItem(k); }
+  return data;
+}
+const hashOf = str => { let h = 0; for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0; return h; };
+const savesHash = () => { const d = allSaves(); return hashOf(Object.keys(d).sort().map(k => k + '=' + d[k]).join('\n')); };
+function backupInfo() { try { return JSON.parse(localStorage.getItem(BACKUP_KEY)) || {}; } catch (e) { return {}; } }
+function backupNote() {
+  const b = backupInfo();
+  if (!b.at) return 'You haven’t backed up yet. Back up to save a copy to your Mac.';
+  const when = new Date(b.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return `Last backed up ${when}.` + (b.hash !== savesHash() ? ' You’ve made progress since then.' : ' Everything is backed up.');
+}
+function backupNow() {
+  const blob = new Blob([JSON.stringify({ app: 'brainstack', version: 1, savedAt: new Date().toISOString(), data: allSaves() }, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a'), d = new Date();
+  a.href = URL.createObjectURL(blob);
+  a.download = `brainstack-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  try { localStorage.setItem(BACKUP_KEY, JSON.stringify({ at: Date.now(), hash: savesHash() })); } catch (e) {}
+  document.getElementById('backupNag').classList.remove('show');
+}
+function restorePick() {
+  const btn = document.querySelector('#profileScreen .pbak .rs');
+  // restoring replaces what's here now, so tap twice to be sure
+  if (btn && !btn.classList.contains('sure')) {
+    btn.classList.add('sure'); btn.textContent = 'Replaces what’s here: tap again';
+    setTimeout(() => { if (btn.isConnected) { btn.classList.remove('sure'); btn.textContent = 'Restore…'; } }, 4000);
+    return;
+  }
+  document.getElementById('restoreFile').click();
+}
+document.getElementById('restoreFile').addEventListener('change', e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    let b = null; try { b = JSON.parse(r.result); } catch (err) {}
+    if (!b || b.app !== 'brainstack' || !b.data) { alert('That file isn’t a Brainstack backup.'); return; }
+    Object.keys(allSaves()).forEach(k => localStorage.removeItem(k));
+    Object.entries(b.data).forEach(([k, v]) => localStorage.setItem(k, v));
+    try { localStorage.setItem(BACKUP_KEY, JSON.stringify({ at: Date.parse(b.savedAt) || Date.now(), hash: savesHash() })); } catch (err) {}
+    if (window.inequalForget) window.inequalForget();
+    document.getElementById('profileScreen').classList.remove('show');
+    showHome();
+    alert('Your backup is back! All profiles and progress were restored.');
+  };
+  r.readAsText(f);
+});
+// the homepage reminder: shows when you've made progress that isn't backed up (never backed up, or a day since the last one)
+let nagSnoozed = false;
+function maybeNag() {
+  const b = backupInfo(), nag = document.getElementById('backupNag');
+  const hasProgress = gameSaveKeys().length > 0 || profiles().list.length > 1;
+  const show = !nagSnoozed && hasProgress && b.hash !== savesHash() && (!b.at || Date.now() - b.at > 24 * 3600 * 1000);
+  nag.classList.toggle('show', show);
+}
+document.querySelector('#backupNag .bk').addEventListener('click', backupNow);
+document.querySelector('#backupNag .later').addEventListener('click', () => { nagSnoozed = true; document.getElementById('backupNag').classList.remove('show'); });
+
 function showHome() {
   drawProfileChip();
   const box = document.getElementById('inProgress');
@@ -3658,6 +3886,7 @@ function showHome() {
   if (logoPiece) document.getElementById('logo').style.display = 'block';
   updateGem();
   placeGemChars();
+  maybeNag();
 }
 addEventListener('resize', () => { if (document.getElementById('home').style.display === 'block') placeGemChars(); });
 
