@@ -108,6 +108,29 @@
         background:linear-gradient(#9b5de5, #6a1b9a); border:3px solid #fff; border-radius:999px; padding:12px 26px;
         box-shadow:0 5px 0 #3f0f5c, 0 10px 22px rgba(20,30,40,.25);
     }
+    #tutBtn {
+        position:fixed; left:50%; bottom:22px; transform:translateX(-50%); pointer-events:auto; cursor:pointer; transition:transform .12s, filter .12s;
+        font:900 18px 'Segoe UI', sans-serif; letter-spacing:.1em; color:#fff;
+        background:linear-gradient(#4cb85a, #2e7d32); border:3px solid #fff; border-radius:999px; padding:12px 26px;
+        box-shadow:0 5px 0 #17521b, 0 10px 22px rgba(20,30,40,.25);
+    }
+    #tutBtn:hover { transform:translateX(-50%) translateY(-3px); filter:brightness(1.08); }
+    /* tutorial: a see-through cover over the whole game, a glowing hole, and one message at a time */
+    #tut { position:fixed; inset:0; z-index:50; overflow:hidden; }
+    #tut.hidden { display:none; }
+    #tutHole { position:absolute; border-radius:18px; border:4px solid #ffd54f; box-shadow:0 0 0 9999px rgba(20,40,60,.5), 0 0 24px 6px rgba(255,213,79,.8);
+               transition:left .25s, top .25s, width .25s, height .25s; }
+    #tutBox { position:absolute; width:min(420px, calc(100vw - 24px)); max-height:calc(100vh - 24px); overflow-y:auto; background:#fff; border:4px solid #2e7d32; border-radius:20px; padding:16px 20px;
+              box-shadow:0 10px 30px rgba(20,40,60,.4); transition:left .25s, top .25s; }
+    #tutBox .where { font-size:12px; font-weight:900; letter-spacing:.12em; color:#2e7d32; display:flex; justify-content:space-between; }
+    #tutBox h3 { margin-top:6px; font-size:23px; font-weight:900; color:#1f2a36; }
+    #tutBox .msg { margin-top:6px; font-size:16px; line-height:1.45; color:#33506b; }
+    #tutBox .msg ul { margin:6px 0 0 20px; }
+    #tutBox .btns { margin-top:14px; display:flex; gap:8px; align-items:center; }
+    #tutBox button { font:800 15px 'Segoe UI', sans-serif; border-radius:999px; padding:8px 20px; cursor:pointer; border:2px solid #c3d0da; background:#fff; color:#33506b; }
+    #tutBox button:disabled { opacity:.4; cursor:default; }
+    #tutBox #tutNext { margin-left:auto; color:#fff; background:#2e7d32; border-color:#2e7d32; }
+    #tutBox #tutSkip { border-color:transparent; color:#7d93a5; padding:8px 10px; }
     #libraryBtn:hover { transform:translateY(-3px); filter:brightness(1.08); }
 
     /* MOVE LIBRARY: the whole category tree on one page */
@@ -531,6 +554,7 @@
     <button id="resetBtn">↺ Restart progress</button>
     <button id="myMovesBtn">MY MOVES</button>
     <button id="libraryBtn">MOVE LIBRARY</button>
+    <button id="tutBtn">TUTORIAL</button>
 </div>
 
 <div id="buyScreen" class="screen hidden">
@@ -659,6 +683,16 @@
     <div class="cur" id="cur-ruby" title="Ruby (rarest)" style="--c:#d61e3c;--d:#7d0c1f"><svg class="gem" viewBox="0 0 32 32"><polygon points="16,2 28,10 28,22 16,30 4,22 4,10" fill="#d61e3c" stroke="#7d0c1f" stroke-width="2"/><polygon points="16,7 23,11.5 23,20.5 16,25 9,20.5 9,11.5" fill="#f0506b"/><polygon points="16,7 23,11.5 16,14 9,11.5" fill="#ffc7d1"/><circle cx="12" cy="11" r="1.6" fill="#fff"/></svg><span>0</span></div>
 </div>
 <div id="help" class="hidden"><b>Space</b> jump &nbsp;·&nbsp; <span id="helpKeys"></span><b>Esc</b> quit</div>
+
+<div id="tut" class="hidden">
+    <div id="tutHole"></div>
+    <div id="tutBox">
+        <div class="where"><span id="tutWhere"></span><span id="tutCount"></span></div>
+        <h3 id="tutTitle"></h3>
+        <div class="msg" id="tutMsg"></div>
+        <div class="btns"><button id="tutSkip">Skip</button><button id="tutPrev">← Back</button><button id="tutNext">Next →</button></div>
+    </div>
+</div>
 
 <script>
 // ---------- Profiles ----------
@@ -1011,6 +1045,7 @@ function draw() {
     if (homeT >= 0) {
         homeT++; camX = 0;
         if (homeT === 50 && !match) homeScreen.classList.remove('hidden');
+        if (homeT === 75 && store.getItem('stickFighterNewPlayer')) startTutorial();   // a brand new profile gets shown around
     }
     else {
         stepIntro(ground, s, L);
@@ -3205,7 +3240,7 @@ function stepKO(f, s, ground) {
 
 function updateMatch(ground, s) {
     const m = match;
-    if (m.phase === 'result') return;
+    if (m.phase === 'result' || m.demo) return;         // the tutorial's fight is a still picture
     if (m.freeze > 0) { m.freeze--; return; }
     m.phaseT++;
     if (held.Escape) { quitMatch(); return; }
@@ -3540,6 +3575,7 @@ document.getElementById('profNew').addEventListener('click', () => {
         if (profiles.some(p => p.name.toLowerCase() === name.toLowerCase())) { profMsg.textContent = 'That name is taken.'; return; }
         if (pw.length < 3) { profMsg.textContent = 'Password needs at least 3 characters.'; return; }
         if (pw !== pw2) { profMsg.textContent = 'The passwords don\'t match.'; return; }
+        if (profiles.length || !localStorage.getItem('stickFighterGems')) localStorage.setItem(`sf:${name}:stickFighterNewPlayer`, '1');
         // the very first profile takes over any progress saved before profiles existed
         if (!profiles.length) for (const k of Object.keys(localStorage))
             if (k.startsWith('stickFighter') && k !== PROFILES_KEY) { localStorage.setItem(`sf:${name}:${k}`, localStorage.getItem(k)); localStorage.removeItem(k); }
@@ -4507,6 +4543,175 @@ document.getElementById('collBack').addEventListener('click', () => {
     collScreen.classList.add('hidden');
     homeScreen.classList.remove('hidden');
 });
+// ---------- Tutorial ----------
+// A tour of the Homepage, Fight, Move Library and My Moves, one message per feature. Each step:
+// [stop, title, message, what to light up (an element, a { left, top, width, height } box, or nothing), setup for the fight picture]
+const $id = id => document.getElementById(id);
+const tutCircles = () => moveCircles(H * 0.82, fightScale());
+const tutAround = list => {                              // one box around several
+    const l = Math.min(...list.map(b => b.left)), t = Math.min(...list.map(b => b.top));
+    return { left: l, top: t, width: Math.max(...list.map(b => b.left + b.width)) - l, height: Math.max(...list.map(b => b.top + b.height)) - t };
+};
+const tutCircleBox = c => ({ left: c.x - c.r, top: c.y - c.r, width: c.r * 2, height: c.r * 2 });
+const tutChangeBox = c => { const b = changeRect(c); return { left: b.x, top: b.y, width: b.w, height: b.h }; };
+const tutMode = k => () => document.querySelector(`.mode[data-mode="${k}"]`);
+const tutFighters = () => {
+    const s = fightScale(), g = H * 0.82;
+    return { left: match.p.x - 80 * s, top: g - 270 * s, width: match.b.x - match.p.x + 160 * s, height: 285 * s };
+};
+const tutColl = sel => () => document.querySelector('#collMoves ' + sel) || document.querySelector('#collCombos ' + sel) || $id('collMoves');
+const tutLib = sel => () => [...document.querySelectorAll('#libTrees ' + sel)].find(e => e.offsetParent);
+const TUT_STEPS = [
+    ['Homepage', 'Your fighter', 'This is you! The circles around your fighter are the moves you have equipped.',
+        () => { const s = fightScale() * 1.45, g = H * 0.82; return { left: W / 2 - 70 * s, top: g - 185 * s, width: 140 * s, height: 205 * s }; }],
+    ['Homepage', 'Move circles', 'Click a circle to watch your fighter do that move.',
+        () => tutCircleBox(tutCircles()[0])],
+    ['Homepage', 'CHANGE button', 'This opens the move\'s page. There you can:<ul><li>read what it does</li><li>see its advantages and weaknesses</li><li>see its combos</li><li>change its key</li><li>upgrade it</li><li>replace it with another move</li></ul>',
+        () => tutChangeBox(tutCircles()[0])],
+    ['Homepage', 'Move slots', 'You start with 4 move slots and can buy up to 10. More slots means more moves in a fight!',
+        () => { const c = tutCircles().find(c => c.buy); return c && tutAround([tutCircleBox(c), tutChangeBox(c)]); }],
+    ['Homepage', 'Gems', 'You win gems by fighting and spend them on moves, slots and upgrades. 10 Jade = 1 Sapphire, and 10 Sapphires = 1 Ruby.',
+        () => walletEl],
+    ['Homepage', 'Profile button', 'Click here to switch players. Every profile keeps its own progress.',
+        () => profileChip],
+    ['Homepage', 'Restart progress', 'This erases your progress and starts you over. Be careful, it can\'t be undone!',
+        () => $id('resetBtn')],
+
+    ['Fight', 'Tournament', '32 fighters in a bracket. Win every fight to take the crown, gems and new moves!', tutMode('tournament')],
+    ['Fight', '1v1', 'Fight a rival near your level. Win to level up and earn gems. If you lose, you drop a level.', tutMode('1v1')],
+    ['Fight', 'Adaptive Matchup', '10 rounds. The bots get harder when you win and easier when you lose. Beat your record to earn gems.', tutMode('adaptive')],
+    ['Fight', 'Impossible Bot', 'You can\'t beat it, so just do as much damage as you can! Beat your record to earn gems.', tutMode('impossible')],
+    ['Fight', 'Controls', 'Press <b>Space</b> to jump, your move keys to attack or defend, and <b>Esc</b> to quit. There\'s no walking: your moves move you!',
+        () => help, m => {}],
+    ['Fight', 'Health and timer', 'Knock them out, or have more health when the 45 seconds run out. The Impossible Bot has no timer.',
+        () => ({ left: 16, top: 14, width: W - 32, height: 86 }), m => { m.p.hp = 80; m.b.hp = 45; m.timer = 28 * 60; }],
+    ['Fight', 'Dodging', 'Low attacks pass right under you if you jump over them.',
+        tutFighters, m => { m.p.h = 95 * fightScale(); startAttack(m.b, 'lowKick'); m.b.st = 9; m.b.vx = 0; }],
+    ['Fight', 'ADVANTAGE! and WEAK!', 'When you both attack at once, the move with the better matchup does more damage. Here, the kick beats the punch!',
+        tutFighters, m => {
+            for (const [f, id] of [[m.p, 'lowKick'], [m.b, 'highPunch']]) { f.state = 'attack'; f.atk = id; f.st = ATK[id].start + 1; }
+            m.freeze = 1; popText((m.p.x + m.b.x) / 2, H * 0.82 - 150 * fightScale(), 'ADVANTAGE!', '#2e7d32');
+        }],
+    ['Fight', 'Finding combos', 'Do the right moves back to back and you unlock a secret combo! Then you can put the whole combo on one key.',
+        tutFighters, m => { m.p.state = 'attack'; m.p.atk = 'highKick'; m.p.st = ATK.highKick.start + 1; m.b.state = 'hurt'; m.b.stun = 8; }],
+    ['Fight', 'Bonus gems', 'In 1v1, a KO in under 15 seconds and having health left both pay extra. Adaptive Matchup pays extra for quick KOs too.',
+        () => ({ left: 16, top: 14, width: W - 32, height: 86 }), m => { m.p.hp = 90; m.b.hp = 5; m.timer = 33 * 60; }],
+
+    ['Move Library', 'Attack and defense moves', 'Every move in the game, sorted into categories. Click a category to open or close it.', () => tutAround([...document.querySelectorAll('#libTrees > .tree')].slice(0, 2).map(e => e.getBoundingClientRect()))],
+    ['Move Library', 'Defense types', '<b>Dodges</b> make attacks miss, <b>guards</b> take less damage, and <b>parries</b> knock attacks aside and stun. <b>Escapes</b> and <b>recoveries</b> break you out when you\'re stunned.',
+        () => document.querySelector('#libTrees .tnode[data-path="Defense"]')],
+    ['Move Library', 'Combos', 'Don\'t want to find a combo in a fight? Buy it here.',
+        () => { const l = document.querySelectorAll('#libTrees > *'); return l[l.length - 1]; }],
+    ['Move Library', 'Finding things', 'Search for a move or combo, filter by price, or jump straight to a category.', () => $id('libNav')],
+    ['Move Library', 'Move cards', 'Each card is one move. Buy it here, or if you own it, sell it or upgrade it.', tutLib('.mcard')],
+
+    ['My Moves', 'Equipped', 'These are the moves on your keys right now.', () => $id('collEquipped')],
+    ['My Moves', 'All Moves', 'Every move you own, equipped or not.', () => $id('collMoves')],
+    ['My Moves', 'Combos', 'The combos you\'ve found, and how many are still left to find.', () => $id('collCombos')],
+    ['My Moves', 'Dragging', 'Drag a move or combo onto a slot to equip it, or drag one slot onto another to swap them.', () => $id('collEquipped')],
+    ['My Moves', 'Changing keys', 'Click a key badge, then press the key you want instead.', () => document.querySelector('#collEquipped .st kbd')],
+    ['My Moves', 'Upgrades', '<ul><li><b>Power:</b> more damage, or better blocking</li><li><b>Speed:</b> comes out faster</li><li><b>Efficiency:</b> you\'re ready again sooner</li><li><b>Form:</b> more stun and knockback, or a longer defense</li></ul>Each one goes up to level 5.', tutColl('.csell .upbtn')],
+    ['My Moves', 'Selling', 'Trade a move or combo back for gems. That\'s everything. Have fun!', tutColl('.csell .sell')]
+];
+let tutStep = -1, tutShown = '', tutLibState = null;
+// puts the right page up behind the message
+function tutPage(page) {
+    if (page === 'picture') return;
+    for (const el of [homeScreen, fightScreen, libScreen, collScreen, moveScreen, resultScreen]) el.classList.add('hidden');
+    if (match) { match = null; help.classList.add('hidden'); }
+    if (page === 'Homepage') homeScreen.classList.remove('hidden');
+    if (page === 'Fight') fightScreen.classList.remove('hidden');
+    if (page === 'My Moves') openCollection();
+    if (page === 'Move Library') {
+        if (!tutLibState) tutLibState = [libFoldLevel, libPriceRange, libSearch, libSearchKind, libSearchExact];
+        libFoldLevel = 5; libPriceRange = 0; libSearch = ''; libSearchKind = 'all'; libSearchExact = null;   // show everything
+        renderLib();
+        libScreen.scrollTop = 0;
+        libScreen.classList.remove('hidden');
+    }
+}
+function tutGo(i) {
+    const [stop, title, msg, , setup] = TUT_STEPS[i];
+    tutStep = i;
+    const page = setup ? 'picture' : stop;
+    if (page !== tutShown) tutPage(page);
+    tutShown = page;
+    if (setup) {                                         // a fresh, frozen fight
+        for (const el of [fightScreen, libScreen]) el.classList.add('hidden');
+        startMatch('1v1');
+        const s = fightScale();
+        Object.assign(match, { demo: true, phase: 'fight', banner: '' });
+        match.p.x = W / 2 - 42 * s; match.b.x = W / 2 + 42 * s;
+        setup(match);
+    }
+    $id('tutWhere').textContent = stop.toUpperCase();
+    $id('tutCount').textContent = `${i + 1} / ${TUT_STEPS.length}`;
+    $id('tutTitle').textContent = title;
+    $id('tutMsg').innerHTML = msg;
+    $id('tutPrev').disabled = i === 0;
+    $id('tutNext').textContent = i === TUT_STEPS.length - 1 ? 'Done ✓' : 'Next →';
+    if (stop === 'Move Library') foldLibTo(title === 'Move cards' ? 5 : title === 'Defense types' ? 2 : 1);   // folded up small, until it's time to see a card
+    const el = tutTarget();
+    if (el instanceof Element && (libScreen.contains(el) || collScreen.contains(el)))
+        el.style.scrollMarginTop = '150px',                 // clear of the library's top bar
+        el.scrollIntoView({ block: el.offsetHeight > innerHeight * 0.5 ? 'start' : 'center', inline: 'nearest' });
+    tutPlace();
+}
+const tutTarget = () => TUT_STEPS[tutStep][3]();
+// lights up the target and puts the message beside it, wherever there's room
+function tutPlace() {
+    if (tutStep < 0) return;
+    const tg = tutTarget(), hole = $id('tutHole'), box = $id('tutBox');
+    const r = tg instanceof Element ? tg.getBoundingClientRect() : tg;
+    const bw = box.offsetWidth, bh = box.offsetHeight, vw = innerWidth, vh = innerHeight;
+    const fit = (v, size, max) => Math.max(12, Math.min(max - size - 12, v));
+    if (!r || !r.width) {
+        Object.assign(hole.style, { left: vw / 2 + 'px', top: '-40px', width: '0px', height: '0px' });
+        Object.assign(box.style, { left: (vw - bw) / 2 + 'px', top: (vh - bh) / 2 + 'px' });
+        return;
+    }
+    const x0 = Math.max(4, r.left - 8), y0 = Math.max(4, r.top - 8);
+    const x1 = Math.min(vw - 4, r.left + r.width + 8), y1 = Math.min(vh - 4, r.top + r.height + 8);
+    Object.assign(hole.style, { left: x0 + 'px', top: y0 + 'px', width: Math.max(0, x1 - x0) + 'px', height: Math.max(0, y1 - y0) + 'px' });
+    const midX = fit((x0 + x1 - bw) / 2, bw, vw), midY = fit((y0 + y1 - bh) / 2, bh, vh), gap = 16;
+    const [left, top] = vh - y1 > bh + gap + 12 ? [midX, y1 + gap]
+                      : y0 > bh + gap + 12 ? [midX, y0 - bh - gap]
+                      : vw - x1 > bw + gap + 12 ? [x1 + gap, midY]
+                      : x0 > bw + gap + 12 ? [x0 - bw - gap, midY]
+                      : [vw - bw - 24, fit(vh, bh, vh)];    // target fills the screen: bottom corner
+    Object.assign(box.style, { left: left + 'px', top: top + 'px' });
+}
+function startTutorial() {
+    store.removeItem('stickFighterNewPlayer');
+    document.activeElement?.blur();
+    mouse = { x: -1, y: -1 };
+    $id('tut').classList.remove('hidden');
+    tutShown = '';
+    tutGo(0);
+}
+function endTutorial() {
+    tutStep = -1;
+    $id('tut').classList.add('hidden');
+    if (tutLibState) { [libFoldLevel, libPriceRange, libSearch, libSearchKind, libSearchExact] = tutLibState; tutLibState = null; }
+    tutPage('Homepage');
+    for (const k in held) held[k] = false;
+}
+const tutNext = () => tutStep >= TUT_STEPS.length - 1 ? endTutorial() : tutGo(tutStep + 1);
+const tutPrev = () => { if (tutStep > 0) tutGo(tutStep - 1); };
+$id('tutBtn').addEventListener('click', startTutorial);
+$id('tutNext').addEventListener('click', tutNext);
+$id('tutPrev').addEventListener('click', tutPrev);
+$id('tutSkip').addEventListener('click', endTutorial);
+// keyboard: Enter / right arrow = next, left arrow = back, Esc = skip; nothing reaches the game underneath
+addEventListener('keydown', e => {
+    if (tutStep < 0 || e.metaKey || e.ctrlKey) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.repeat) return;
+    if (['Enter', 'ArrowRight', 'Space'].includes(e.code)) tutNext();
+    else if (e.code === 'ArrowLeft') tutPrev();
+    else if (e.code === 'Escape') endTutorial();
+}, true);
+addEventListener('resize', () => { if (tutStep >= 0) tutGo(tutStep); });
 </script>
 </body>
 </html>
