@@ -980,6 +980,182 @@
         ]
     }));
 
+    // ================= neon district: 20 rule-breaker enemies =================
+    // Each one adds a rule of its own, read by neonRuleFail / neonLabel below.
+    {
+        const neon = (type, i, tint, extra) =>
+            enemies.push(streetBot(type, buildings[i], 0.5, Object.assign({ tint }, extra)));
+        // 42. firewall — every key can only be used once
+        neon('firewall', 42, '#ff6a2b', { blocks: ['zx', 'as', 'xs'], killLength: 5, onceOnly: true });
+        // 43. palindrome — the combo has to read the same backwards
+        neon('palindrome', 43, '#c77dff', { blocks: ['zx', 'as'], killLength: 5, palindrome: true });
+        // 44. skyhook — keys only land while you're in the air
+        neon('skyhook', 44, '#5ad1ff', { blocks: ['zxa'], airOnly: true });
+        // 45. bomber — your first key lights one fuse for the whole combo
+        neon('bomber', 45, '#ff3b3b', { blocks: ['zxas'], totalFuse: 2.5 });
+        // 46. cloaker — its tag can only be read from a distance
+        neon('cloaker', 46, '#8fa3b8', { blocks: ['xsa', 'zas'], cloakTag: true });
+        // 47. simon — flashes a sequence; play it back exactly
+        neon('simon', 47, '#3dff7a', { blocks: [], killLength: 5, simon: 'xaszx' });
+        // 48. climber — two keys in a row can't share a keyboard row
+        neon('climber', 48, '#ffb020', { blocks: ['az', 'sx'], killLength: 5, rowRule: true });
+        // 49. backguard — its shield swaps sides; strike the open side
+        neon('backguard', 49, '#4f8cff', { blocks: ['sxz'], shieldDir: -1, shieldTimer: 2.2 });
+        // 50. pickpocket — can't reuse either of your last two keys
+        neon('pickpocket', 50, '#e0e04a', { blocks: ['zxa', 'sxz'], killLength: 6, cooldown2: true });
+        // 51. mainframe (boss) — everything the neon district taught so far
+        neon('mainframe', 51, null, { bossPhase: 0, bossPhases: [
+            { blocks: ['za', 'xs'], killLength: 4, onceOnly: true },
+            { blocks: ['sz', 'ax'], killLength: 5, palindrome: true },
+            { blocks: ['asx'], airOnly: true },
+            { blocks: ['xzas'], totalFuse: 2.2 }
+        ] });
+        // 52. marathon — keys only land while you're running
+        neon('marathon', 52, '#7dff5a', { blocks: ['azs'], moveOnly: true });
+        // 53. gale — wind shoves you across the roof, switching sides
+        neon('gale', 53, '#a8f0ff', { blocks: ['xza'], windDir: 1, windTimer: 2.4 });
+        // 54. roulette — one key is deadly at any moment, and it keeps changing
+        neon('roulette', 54, '#ff2f6e', { blocks: ['sz', 'ax'], killLength: 4, rouletteClock: 0, roulette: 'zxas' });
+        // 55. learner — never use the same pair of neighbours twice
+        neon('learner', 55, '#b0ff3d', { blocks: ['zx'], killLength: 6, learnPairs: true });
+        // 56. stomper — the roof flashes, then it stomps: be in the air
+        neon('stomper', 56, '#ff8a1f', { blocks: ['zsa'], quake: true });
+        // 57. calculator — keys are worth points; hit the exact total
+        neon('calculator', 57, '#3df2ff', { blocks: ['zx', 'as'], killLength: 5, total: 14 });
+        // 58. password — the combo has to contain a certain word
+        neon('password', 58, '#ff7de3', { blocks: ['sz', 'az'], killLength: 5, mustContain: 'sxa' });
+        // 59. coolant — not too fast, not too slow
+        neon('coolant', 59, '#6bb8ff', { blocks: ['sza'], minGap: 0.6, keyGap: 1.4 });
+        // 60. liar — every letter on its tag really means that letter's partner
+        neon('liar', 60, '#d04bff', { blocks: ['xsz', 'ax'], liar: true });
+        // 61. singularity (final boss) — six phases
+        neon('singularity', 61, null, { bossPhase: 0, bossPhases: [
+            { blocks: ['za', 'xs'], killLength: 5, cooldown2: true },
+            { blocks: ['sz', 'xa'], liar: true },
+            { blocks: ['ax', 'sz'], killLength: 5, rowRule: true },
+            { blocks: [], killLength: 6, simon: 'saxzas' },
+            { blocks: ['xas'], quake: true },
+            { blocks: ['zsax'], totalFuse: 2, roofGlow: true }
+        ] });
+    }
+
+    // does this key break the target's neon-district rule?
+    const KEY_ROWS = { q: 0, w: 0, a: 1, s: 1, z: 2, x: 2, c: 2 };
+    const KEY_POINTS = { z: 1, x: 2, a: 3, s: 4 };
+    function neonRuleFail(e, k){
+        const p = e.pressedKeys, n = p.length, last = p[n - 1];
+        if (e.onceOnly && p.includes(k)) return true;
+        if (e.palindrome && n >= e.killLength / 2 && n < e.killLength && k !== p[e.killLength - 1 - n]) return true;
+        if (e.airOnly && player.onGround) return true;
+        if (e.moveOnly && player.vx === 0) return true;
+        if (e.simon && k !== e.simon[n]) return true;
+        if (e.rowRule && n && KEY_ROWS[k] === KEY_ROWS[last]) return true;
+        if (e.shieldDir && (player.x + player.w / 2 - e.x - e.w / 2) * e.shieldDir >= 0) return true;
+        if (e.cooldown2 && p.slice(-2).includes(k)) return true;
+        if (e.roulette && k === rouletteKey(e)) return true;
+        if (e.learnPairs){
+            for (let i = 1; i < n; i++){
+                if ((p[i - 1] === last && p[i] === k) || (p[i - 1] === k && p[i] === last)) return true;
+            }
+        }
+        if (e.total){
+            if (!KEY_POINTS[k]) return true;
+            const sum = p.concat(k).reduce((t, c) => t + KEY_POINTS[c], 0);
+            if (n + 1 === e.killLength && sum !== e.total) return true;
+        }
+        if (e.mustContain && n + 1 === e.killLength && !p.concat(k).join('').includes(e.mustContain)) return true;
+        if (e.minGap && n && gameTime - e.lastLand < e.minGap) return true;
+        return false;
+    }
+    function rouletteKey(e){ return e.roulette[Math.floor(e.rouletteClock / 1.2) % e.roulette.length]; }
+
+    function neonLabel(e, text){
+        if (e.simon){
+            // one letter at a time with a blink between, then a pause
+            const step = Math.floor(gameTime / 0.8) % (e.simon.length + 2);
+            const lit = step < e.simon.length && gameTime % 0.8 < 0.6;
+            return 'COPY ME (' + e.simon.length + ' KEYS) · ' + (step >= e.simon.length ? '— — —' : lit ? (step + 1) + ': ' + e.simon[step].toUpperCase() : '·');
+        }
+        if (e.cloakTag && Math.hypot(e.x - player.x, e.y - player.y) < 150) return 'TOO CLOSE TO READ';
+        if (e.liar) return 'LIAR Z↔X A↔S · BLOCKS ' + e.blocks.map(b => b.split('').map(c => KEY_PAIRS[c]).join('').toUpperCase()).join(', ');
+        if (e.onceOnly) text += ' · EACH KEY ONCE';
+        if (e.palindrome) text += ' · SAME BACKWARDS';
+        if (e.airOnly) text += ' · ONLY IN THE AIR';
+        if (e.moveOnly) text += ' · ONLY WHILE RUNNING';
+        if (e.totalFuse) text += ' · ' + e.totalFuse + 's TOTAL';
+        if (e.rowRule) text += ' · CHANGE ROWS (QW / AS / ZXC)';
+        if (e.shieldDir) text += ' · DODGE THE SHIELD';
+        if (e.cooldown2) text += " · CAN'T REUSE LAST 2 KEYS";
+        if (e.roulette) text += ' · DEADLY: ' + rouletteKey(e).toUpperCase();
+        if (e.learnPairs) text += ' · NO PAIR TWICE';
+        if (e.quake) text += ' · JUMP THE STOMP';
+        if (e.windDir) text += e.windDir > 0 ? ' · WIND >>>' : ' · <<< WIND';
+        if (e.total) text += ' · Z1 X2 A3 S4 · TOTAL ' + e.total;
+        if (e.mustContain) text += ' · MUST CONTAIN ' + e.mustContain.toUpperCase();
+        if (e.minGap) text += ' · WAIT ' + e.minGap + 's BETWEEN KEYS';
+        return text;
+    }
+
+    // per-frame behaviour: shields, wind, roulette, stomps
+    function updateNeon(e, dt){
+        if (!e.alive) return;
+        const frozen = deathSequence && deathSequence.phase;
+        if (e.shieldDir){
+            e.shieldTimer -= dt;
+            if (e.shieldTimer <= 0){ e.shieldDir *= -1; e.shieldTimer = 2.2; }
+        }
+        if (e.roulette) e.rouletteClock += dt;
+        const here = !frozen && buildingAt(player.x + player.w / 2) === buildingAt(e.x + e.w / 2);
+        if (e.windDir){
+            e.windTimer -= dt;
+            if (e.windTimer <= 0){ e.windDir *= -1; e.windTimer = 2.4; }
+            if (here) player.x += e.windDir * 130 * dt;
+        }
+        if (e.quake){
+            if (!here){ e.quakeTimer = 2.2; return; }
+            e.quakeTimer = (e.quakeTimer == null ? 2.2 : e.quakeTimer) - dt;
+            if (e.quakeTimer <= 0){
+                e.quakeTimer = 2.2;
+                spawnEffect(e.x + e.w / 2, e.y + e.h, '#ff8a1f', 0.4);
+                if (player.onGround){
+                    spawnEffect(player.x + player.w / 2, player.y + player.h * 0.8, '#ff3030', 0.35);
+                    respawnPlayer();
+                }
+            }
+        }
+    }
+
+    function drawNeon(e, sx, sy){
+        if (!e.alive) return;
+        const cx = sx + e.w / 2, b = buildingAt(e.x + e.w / 2);
+        ctx.save();
+        if (e.shieldDir){
+            ctx.strokeStyle = e.shieldTimer < 0.5 && gameTime % 0.16 < 0.08 ? '#ffffff' : '#4f8cff';
+            ctx.shadowColor = '#4f8cff';
+            ctx.shadowBlur = 12;
+            ctx.lineWidth = 5;
+            const mid = e.shieldDir > 0 ? 0 : Math.PI;
+            ctx.beginPath();
+            ctx.arc(cx, sy + e.h / 2, 38, mid - 0.95, mid + 0.95);
+            ctx.stroke();
+        }
+        if (e.quake && b && e.quakeTimer < 0.65){
+            ctx.fillStyle = gameTime % 0.14 < 0.07 ? '#ff3b3b' : '#ffcf3d';
+            ctx.fillRect(b.x - camera.x, b.y - camera.y - 3, b.width, 6);
+        }
+        if (e.windDir && b){
+            ctx.strokeStyle = 'rgba(200,245,255,0.65)';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 7; i++){
+                let t = (gameTime * 1.2 + i * 0.37) % 1;
+                if (e.windDir < 0) t = 1 - t;
+                const wx = b.x - camera.x + t * b.width, wy = b.y - camera.y - 12 - i * 14;
+                ctx.beginPath(); ctx.moveTo(wx - 12, wy); ctx.lineTo(wx + 12, wy); ctx.stroke();
+            }
+        }
+        ctx.restore();
+    }
+
     // ---------- enemy looks: shiny towers get cooler bots ----------
     // Bots standing on suburban houses stay plain grey scrap metal
     // (urban 0). Bots on any tower get the upgraded look, and it climbs
@@ -997,7 +1173,7 @@
         return '#ff3fd2';               // neon: magenta
     }
     for (const e of enemies){
-        if (e.type === 'kingpin' || e.type === 'architect') setBossPhase(e, 0);
+        if (['kingpin', 'architect', 'mainframe', 'singularity'].includes(e.type)) setBossPhase(e, 0);
         const b = e.lookBuilding || buildingAt(e.x + e.w / 2);
         const base = b ? (SHINY_STYLE_BASE[b.style] || (b.neon ? 0.55 : 0)) : 0;
         // every bot on a brown brick tower gets the exact same look as the
@@ -1005,7 +1181,7 @@
         e.urban = !base ? 0 : b.style === 'brickTower' ? 0.35 : Math.min(1, base + 0.3 * b.density + b.cyber);
     }
     for (const e of enemies){
-        e.accent = e.bossPhases ? '#ffcf3d' : urbanAccent(e.urban);
+        e.accent = e.bossPhases ? '#ffcf3d' : e.tint || urbanAccent(e.urban);
         // bots on the silver glass / stepped / spire towers are elites: a
         // whole different, much flashier chassis (see drawEnemy)
         const b = e.lookBuilding || buildingAt(e.x + e.w / 2);
@@ -1104,7 +1280,19 @@
                     <li><b>Lasers:</b> when the dot flares, get low or get airborne.</li>
                     <li><b>EXACTLY</b> means your combo must be exactly that long.</li>
                     <li><b>In the dark</b>, your keys still work. Remember what you saw.</li>
-                    <li><b>The last boss</b> never forgets a block. Every phase adds one more.</li>
+                    <li><b>The skyline boss</b> never forgets a block. Every phase adds one more.</li>
+                </ul>`
+        },
+        {
+            title: 'Neon District',
+            body: `<p>Past the skyline, every bot has a rule of its own. Read the whole tag.</p>
+                <ul>
+                    <li><b>How you move matters:</b> some bots can only be hit in the air, on the run, or from the side without a shield.</li>
+                    <li><b>The roof fights back:</b> lean into the wind, and jump when the roof flashes.</li>
+                    <li><b>Timing:</b> one fuse can cover your whole combo, and some bots punish going too fast.</li>
+                    <li><b>COPY ME</b> bots flash a sequence. Play it back exactly.</li>
+                    <li><b>Liars</b> swap partners on their tag: Z means X, and A means S.</li>
+                    <li><b>Can't read a tag?</b> Try backing away.</li>
                 </ul>`
         },
         {
@@ -1207,6 +1395,7 @@
                 e.echoSeq = [];
                 if (e.shaftRoofY != null){ e.floorLift = 0; e.sinkTimer = 0; }
                 if (e.sniper){ e.aimTimer = 1.4; e.charging = false; }
+                if (e.quake) e.quakeTimer = 2.2;
             }
             if (e.alive && e.hopStops){
                 e.hopping = false;
@@ -1249,7 +1438,8 @@
     function setBossPhase(e, idx){
         e.bossPhase = idx;
         const phase = e.bossPhases[idx];
-        for (const f of ['blocks', 'resist', 'keyGap', 'tagHide', 'swap', 'traffic', 'roofGlow']){
+        for (const f of ['blocks', 'resist', 'keyGap', 'tagHide', 'swap', 'traffic', 'roofGlow',
+            'killLength', 'onceOnly', 'palindrome', 'airOnly', 'totalFuse', 'cooldown2', 'liar', 'rowRule', 'simon', 'quake']){
             e[f] = phase[f] || null;
         }
         e.pressedKeys = [];
@@ -1312,6 +1502,8 @@
                     if (!(deathSequence && deathSequence.phase)) startPunishSequence(e);
                 }
             }
+
+            updateNeon(e, dt);
 
             // glitch: just the clock its scrambled tag runs off
             if (e.anyOrder && e.alive) e.glitchClock += dt;
@@ -1737,9 +1929,10 @@
         // bouncer: one key isn't allowed in at all
         const bannedFail = target.banned && k === target.banned;
 
-        const correct = !repeatFail && !blockFail && !firstKeyFail && !bannedFail && !pairFail;
+        const correct = !neonRuleFail(target, k) && !repeatFail && !blockFail && !firstKeyFail && !bannedFail && !pairFail;
         if (correct){
             target.pressedKeys.push(k);
+            target.lastLand = gameTime;
             if (target.mirror) target.echoSeq = tentative.split('');
             if (target.shaftRoofY != null) target.sinkTimer = 0;
         }
@@ -1781,7 +1974,7 @@
             } else if (k === 'c'){
                 // then you've got 1 second to finish the combo from there
                 flipBehind(target);
-                target.comboWindowTimer = 1.0;
+                if (!target.totalFuse) target.comboWindowTimer = 1.0;
                 spawnEffect(target.x + target.w / 2, target.y + target.h * 0.3, '#b060ff', 0.35);
             } else { // 'a'
                 player.combatPose = 'kill';
@@ -1806,6 +1999,8 @@
                     next.hitFlash = 0.25;
                 }
             } else {
+                // bomber: one fuse for the whole combo, lit by the first key
+                if (target.totalFuse && target.pressedKeys.length === 1) target.comboWindowTimer = target.totalFuse;
                 if (target.keyGap && k !== 'c'){
                     // clocker fuse: the next key has to land before this runs out
                     target.comboWindowTimer = target.keyGap;
@@ -3167,6 +3362,7 @@
             ctx.restore();
         }
 
+        drawNeon(e, sx, sy);
         if (e.alive) drawBlockLabel(e, sx, sy);
     }
 
@@ -3205,6 +3401,7 @@
         if (e.keyGap) text += ' · ' + e.keyGap + 's';
         if (e.beat) text += ' · ON THE BEAT';
         if (e.traffic) text += ' · GO ON GREEN';
+        text = neonLabel(e, text);
         return phase ? phase + ' · ' + text : text;
     }
 
@@ -3233,8 +3430,9 @@
         ctx.fillText(text, cx2, topY - boxH / 2 + 4);
         // ...and drains a little bar until the next change
         // a clocker's fuse burns down between keys
-        if (e.keyGap && e.comboWindowTimer > 0){
-            const frac = e.comboWindowTimer / e.keyGap;
+        const fuse = e.totalFuse || e.keyGap;
+        if (fuse && e.comboWindowTimer > 0){
+            const frac = Math.min(1, e.comboWindowTimer / fuse);
             ctx.fillStyle = 'rgba(20,10,10,0.35)';
             ctx.fillRect(cx2 - boxW / 2 + 4, topY + 3, boxW - 8, 3);
             ctx.fillStyle = '#ffcf3d';
@@ -3542,6 +3740,15 @@
 
     let last = performance.now();
     let gameTime = 0;
+    // tech-fighter.html#roof=42 starts you on that rooftop
+    const roofLink = /roof=(\d+)/.exec(location.hash);
+    if (roofLink && buildings[+roofLink[1]]){
+        lastRespawnBuildingIdx = +roofLink[1];
+        respawnPlayer();
+        player.x = buildings[lastRespawnBuildingIdx].x + 5; // left edge, clear of the enemy
+        deathFlash = 0;
+        camera.x = player.x - W / 2;
+    }
     function loop(now){
         const dt = Math.min(0.033, (now - last) / 1000);
         last = now;
