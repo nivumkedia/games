@@ -22,6 +22,7 @@
     }
     canvas {
         display:block;
+        border-radius:6px;
         image-rendering:auto;
         box-shadow:0 0 0 2px rgba(0,0,0,0.05);
     }
@@ -209,9 +210,15 @@
     const W = canvas.width, H = canvas.height;
 
     function fitCanvas(){
-        const scale = Math.min(window.innerWidth / W, window.innerHeight / H, 1.4);
+        const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
         canvas.style.width = (W * scale) + 'px';
         canvas.style.height = (H * scale) + 'px';
+        // draw at the screen's real resolution so everything stays crisp
+        // (W x H stays the game's coordinate space)
+        const res = Math.max(1, Math.min(2.5, scale * (window.devicePixelRatio || 1)));
+        canvas.width = Math.round(W * res);
+        canvas.height = Math.round(H * res);
+        ctx.setTransform(res, 0, 0, res, 0, 0);
     }
     window.addEventListener('resize', fitCanvas);
     fitCanvas();
@@ -306,7 +313,9 @@
             const density = densityForT(t);
             const cyber = cyberForT(t);
 
-            const width = randRange(lerp(150, 95, density), lerp(230, 190, density));
+            const rolledWidth = randRange(lerp(150, 95, density), lerp(230, 190, density));
+            // squads of three need room
+            const width = i === 99 || (i >= 62 && i % 2 === 0) ? 330 : rolledWidth;
             const minH = lerp(50, 160, density);
             const maxH = lerp(110, 980, Math.pow(density, 1.2));
 
@@ -990,9 +999,9 @@
         // 43. palindrome — the combo has to read the same backwards
         neon('palindrome', 43, '#c77dff', { blocks: ['zx', 'as'], killLength: 5, palindrome: true });
         // 44. skyhook — keys only land while you're in the air
-        neon('skyhook', 44, '#5ad1ff', { blocks: ['zxa'], airOnly: true });
+        neon('skyhook', 44, '#5ad1ff', { blocks: ['zxa'], airOnly: true, requiredKey: 'r' });
         // 45. bomber — your first key lights one fuse for the whole combo
-        neon('bomber', 45, '#ff3b3b', { blocks: ['zxas'], totalFuse: 2.5 });
+        neon('bomber', 45, '#ff3b3b', { blocks: ['zxas'], totalFuse: 2.5, requiredKey: 'e' });
         // 46. cloaker — its tag can only be read from a distance
         neon('cloaker', 46, '#8fa3b8', { blocks: ['xsa', 'zas'], cloakTag: true });
         // 47. simon — flashes a sequence; play it back exactly
@@ -1000,7 +1009,7 @@
         // 48. climber — two keys in a row can't share a keyboard row
         neon('climber', 48, '#ffb020', { blocks: ['az', 'sx'], killLength: 5, rowRule: true });
         // 49. backguard — its shield swaps sides; strike the open side
-        neon('backguard', 49, '#4f8cff', { blocks: ['sxz'], shieldDir: -1, shieldTimer: 2.2 });
+        neon('backguard', 49, '#4f8cff', { blocks: ['sxz'], requiredKey: 'd', shieldDir: -1, shieldTimer: 2.2 });
         // 50. pickpocket — can't reuse either of your last two keys
         neon('pickpocket', 50, '#e0e04a', { blocks: ['zxa', 'sxz'], killLength: 6, cooldown2: true });
         // 51. mainframe (boss) — everything the neon district taught so far
@@ -1013,13 +1022,13 @@
         // 52. marathon — keys only land while you're running
         neon('marathon', 52, '#7dff5a', { blocks: ['azs'], moveOnly: true });
         // 53. gale — wind shoves you across the roof, switching sides
-        neon('gale', 53, '#a8f0ff', { blocks: ['xza'], windDir: 1, windTimer: 2.4 });
+        neon('gale', 53, '#a8f0ff', { blocks: ['xza'], requiredKey: 'f', windDir: 1, windTimer: 2.4 });
         // 54. roulette — one key is deadly at any moment, and it keeps changing
         neon('roulette', 54, '#ff2f6e', { blocks: ['sz', 'ax'], killLength: 4, rouletteClock: 0, roulette: 'zxas' });
         // 55. learner — never use the same pair of neighbours twice
         neon('learner', 55, '#b0ff3d', { blocks: ['zx'], killLength: 6, learnPairs: true });
         // 56. stomper — the roof flashes, then it stomps: be in the air
-        neon('stomper', 56, '#ff8a1f', { blocks: ['zsa'], quake: true });
+        neon('stomper', 56, '#ff8a1f', { blocks: ['zsa'], quake: true, requiredKey: 'g' });
         // 57. calculator — keys are worth points; hit the exact total
         neon('calculator', 57, '#3df2ff', { blocks: ['zx', 'as'], killLength: 5, total: 14 });
         // 58. password — the combo has to contain a certain word
@@ -1039,18 +1048,259 @@
         ] });
     }
 
+    // ================= the last stretch: roofs 62-99 =================
+    // Mostly squads of three sharing a roof. Squad modes:
+    //   order   take them down in order; hitting one out of turn gets you struck
+    //   totem   order, but standing on each other's shoulders
+    //   revive  first one down starts a clock; when it ends, they all get up
+    //   absorb  every bot that falls hands its blocks to the survivors
+    //   gang    three separate fights at once
+    //   link    every key hits all three; one combo has to beat every tag
+    //   spot    shared combo; only the spotlit bot can be hit, by its own block
+    //   relay   shared combo; never hit the same bot twice in a row
+    // Lose while any of a squad is standing and the fallen ones get back up.
+    const squads = [];
+    const SHARED_MODES = ['link', 'spot', 'relay'];
+    let victoryTimer = 0;
+    {
+        // opts.shared = rules for the one shared combo (shared modes only)
+        const squad = (roof, look, tint, mode, specs, opts = {}) => {
+            const b = buildings[roof];
+            const fr = specs.length === 1 ? [0.5] : [0.2, 0.5, 0.8];
+            const sq = Object.assign({ mode, roof, b, timer: 0, lit: 0, slots: [0, 1, 2], members: [] }, opts);
+            sq.members = specs.map((sp, i) => streetBot(sp.type || look, b, mode === 'totem' ? 0.5 : fr[i], Object.assign({
+                look, tint, squad: sq, squadIndex: i, lookBuilding: b,
+                allow: 'zxas' + (opts.extraKeys || ''),
+                baseBlocks: sp.blocks, labelLift: 34 + i * 27
+            }, sp)));
+            if (mode === 'totem') sq.members.forEach((m, i) => { m.y = b.y - 66 * (i + 1); m.labelLift = [-70, -20, 34][i]; m.labelSide = [1, -1, 1][i]; });
+            if (SHARED_MODES.includes(mode)){
+                const lead = sq.leader = sq.members[1];
+                lead.magicGroup = sq.members;
+                Object.assign(lead, opts.shared);
+                if (mode === 'link') lead.blocks = [].concat(...sq.members.map(m => m.baseBlocks));
+                if (mode === 'relay') lead.blocks = [].concat(...sq.members.map(m => m.baseBlocks));
+                if (mode === 'spot') lead.tailOnly = true;
+            }
+            squads.push(sq);
+            enemies.push(...sq.members);
+        };
+        const B = (...blocks) => ({ blocks });
+        const R = (rules, ...blocks) => Object.assign({ blocks }, rules);
+
+        squad(62, 'samurai', '#ff3b4e', 'order', [B('zxa'), B('sxz'), B('asx')]);
+        squad(64, 'wraith', '#8dff6a', 'link', [B('zx'), B('as'), B('za')], { shared: { killLength: 5 } });
+        squad(66, 'mech', '#ffa51f', 'totem', [R({ cooldown2: true }, 'zxa'), R({ onceOnly: true }, 'azs'), R({ killLength: 5 }, 'xs', 'za')]);
+        squad(68, 'knight', '#5fd0ff', 'spot', [B('zx'), B('as'), B('xa')], { shared: { killLength: 6 } });
+        squad(70, 'spider', '#c84bff', 'revive', [B('xs', 'za'), B('zx', 'as'), B('ax', 'sz')], { reviveTime: 7 });
+        // dragon mini-boss
+        squad(72, 'dragon', '#ff5a1f', 'gang', [{ bossPhase: 0, big: 1.5, bossPhases: [
+            { blocks: ['za', 'xs'], killLength: 5, cooldown2: true },
+            { blocks: ['sxz'], airOnly: true },
+            { blocks: ['sz', 'xa'], killLength: 4, liar: true },
+            { blocks: ['xas'], quake: true },
+            { blocks: ['zsax'], totalFuse: 1.8, roofGlow: true }
+        ] }]);
+        squad(74, 'crystal', '#4dfff0', 'relay', [B('zx'), B('sa'), B('xzs')], { shared: { killLength: 6 } });
+        squad(76, 'mech', '#7dff3d', 'absorb', [R({ killLength: 5 }, 'zx'), R({ killLength: 5 }, 'as'), R({ killLength: 5 }, 'xa')]);
+        squad(78, 'samurai', '#4f9bff', 'gang', [R({ quake: true }, 'zsa'), R({ killLength: 6, learnPairs: true }, 'zx'), R({ windDir: 1, windTimer: 2.4 }, 'xza')]);
+        squad(80, 'wraith', '#ff4fd8', 'order', [B('axz', 'sz'), B('zsx', 'ax'), B('xas', 'zx')], { shuffle: 2.6 });
+        squad(82, 'knight', '#ffd84f', 'gang', [
+            R({ shieldDir: -1, shieldTimer: 2.2 }, 'sxz'), R({ shieldDir: 1, shieldTimer: 1.4 }, 'azx'), R({ shieldDir: -1, shieldTimer: 0.7 }, 'xsa')
+        ], { extraKeys: 'd' });
+        squad(84, 'spider', '#ff3b3b', 'revive', [R({ totalFuse: 2 }, 'zxas'), R({ totalFuse: 2 }, 'sxza'), R({ totalFuse: 2 }, 'xasz')], { reviveTime: 12 });
+        squad(86, 'wraith', '#b06bff', 'link', [B('xs'), B('za'), B('zsz')], { liars: true, shared: { killLength: 5 } });
+        squad(88, 'crystal', '#ff7de3', 'order', [R({ simon: 'xzas', killLength: 4 }), R({ simon: 'sazx', killLength: 4 }), R({ simon: 'zsxas', killLength: 5 })]);
+        squad(90, 'dragon', '#3dffb0', 'gang', [R({ airOnly: true }, 'zxa'), R({ moveOnly: true }, 'azs'), R({ minGap: 0.6, keyGap: 1.4 }, 'sza')], { extraKeys: 'r' });
+        squad(92, 'samurai', '#ffb020', 'spot', [R({ quake: true }, 'za'), B('xs'), B('zx')], { shared: { killLength: 6 } });
+        squad(94, 'spider', '#4dfff0', 'relay', [R({ windDir: 1, windTimer: 2.4 }, 'sz'), B('ax'), B('zxz')], { shared: { killLength: 7 } });
+        squad(96, 'mech', '#ff2f6e', 'absorb', [R({ killLength: 4, cooldown2: true }, 'zx'), R({ killLength: 4, cooldown2: true }, 'as'), R({ killLength: 4, cooldown2: true }, 'za')]);
+        squad(98, 'knight', '#6fa8ff', 'link', [R({ quake: true }, 'zx'), B('as'), R({ windDir: -1, windTimer: 2.4 }, 'xa')],
+            { note: 'SAME BACKWARDS · ALL 3', shared: { killLength: 7, palindrome: true } });
+        // the Emperor and his two guards
+        squad(99, 'knight', '#ff3b4e', 'order', [
+            R({ killLength: 5 }, 'za', 'xs'),
+            R({ type: 'emperor', look: 'emperor', tint: '#ffcf3d', big: 1.7, bossPhase: 0, order: 2, bossPhases: [
+                { blocks: ['zx', 'sa'], killLength: 6, cooldown2: false },
+                { blocks: ['za', 'xs'], killLength: 5, palindrome: true },
+                { blocks: ['xa', 'zs'], killLength: 5, rowRule: true },
+                { blocks: ['zxa'], airOnly: true },
+                { blocks: [], killLength: 7, simon: 'xazsaxz' },
+                { blocks: ['sxa'], quake: true },
+                { blocks: ['azxs', 'xsz'], totalFuse: 1.8, roofGlow: true }
+            ] }),
+            R({ killLength: 5, order: 1 }, 'zx', 'as')
+        ]);
+        const last = squads[squads.length - 1];
+        for (const m of last.members) m.labelLift += 95; // clear of the Emperor's crown
+        last.sequence = [last.members[0], last.members[2], last.members[1]];
+    }
+    function squadNext(sq){ return (sq.sequence || sq.members).find(m => m.alive); }
+
+    function updateSquad(sq, dt){
+        const m = sq.members;
+        if (!m.some(e => e.alive)) return;
+        if (sq.mode === 'totem'){
+            let i = 0;
+            for (const e of m) if (e.alive){
+                e.y += (sq.b.y - 66 * (i + 1) - e.y) * Math.min(1, dt * 9);
+                i++;
+            }
+        }
+        if (sq.mode === 'revive' && m.some(e => !e.alive)){
+            sq.timer -= dt;
+            if (sq.timer <= 0) reviveSquad(sq);
+        }
+        if (sq.mode === 'spot'){
+            sq.timer += dt;
+            sq.lit = Math.floor(sq.timer / 2) % 3;
+            sq.leader.blocks = m[sq.lit].baseBlocks;
+        }
+        if (sq.shuffle){
+            sq.timer += dt;
+            if (sq.timer >= sq.shuffle){
+                sq.timer = 0;
+                const i = Math.floor(rand() * 3), j = (i + 1 + Math.floor(rand() * 2)) % 3;
+                [sq.slots[i], sq.slots[j]] = [sq.slots[j], sq.slots[i]];
+            }
+            m.forEach((e, i) => {
+                const tx = sq.b.x + sq.b.width * [0.2, 0.5, 0.8][sq.slots[i]] - 18;
+                e.x += (tx - e.x) * Math.min(1, dt * 5);
+            });
+        }
+    }
+    function reviveSquad(sq){
+        for (const e of sq.members){
+            if (!e.alive) spawnEffect(e.x + e.w / 2, e.y + e.h * 0.4, e.tint, 0.5);
+            e.alive = true;
+            e.deathTimer = 0;
+            e.pressedKeys = [];
+            e.comboStep = 0;
+            e.comboWindowTimer = 0;
+            if (!SHARED_MODES.includes(sq.mode) && !e.bossPhases) e.blocks = e.baseBlocks;
+        }
+    }
+    function squadKill(e){
+        const sq = e.squad;
+        if (e.type === 'emperor') victoryTimer = 12;
+        const left = sq.members.filter(m => m.alive);
+        if (sq.mode === 'revive' && left.length === sq.members.length - 1) sq.timer = sq.reviveTime;
+        if (sq.mode === 'absorb'){
+            for (const m of left){
+                m.blocks = [...new Set(m.blocks.concat(e.blocks))];
+                m.pressedKeys = [];
+                m.comboStep = 0;
+                spawnEffect(m.x + m.w / 2, m.y, e.tint, 0.5);
+            }
+        }
+    }
+    // who a key aimed at this squad member really lands on (null = struck)
+    function squadTarget(e){
+        const sq = e.squad;
+        if ((sq.mode === 'order' || sq.mode === 'totem') && e !== squadNext(sq)) return null;
+        if (sq.mode === 'spot' && e.squadIndex !== sq.lit) return null;
+        if (sq.mode === 'relay'){
+            if (!(sq.leader.pressedKeys || []).length) sq.lastHit = null;
+            if (sq.lastHit === e) return null;
+            sq.lastHit = e;
+        }
+        return sq.leader || e;
+    }
+    // a shared-combo member's whole tag
+    function sharedTag(e){
+        const sq = e.squad;
+        const flip = t => sq.liars ? t.split('').map(c => KEY_PAIRS[c]).join('') : t;
+        let t = (sq.liars ? 'LIAR BLOCKS ' : 'BLOCKS ') + e.baseBlocks.map(b => flip(b).toUpperCase()).join(', ');
+        if (sq.mode === 'spot' && sq.lit === e.squadIndex) t = '★ ' + t;
+        if (e === sq.leader){
+            t += ' · ' + (sq.note || (sq.mode === 'link' ? 'BEAT ALL 3 AT ONCE' : sq.mode === 'spot' ? 'HIT THE LIT ONE' : 'SWITCH BOTS EVERY KEY'));
+            t += ' · ' + (e.pressedKeys || []).length + '/' + e.killLength;
+        }
+        return t;
+    }
+    function squadPrefix(e){
+        const sq = e.squad;
+        if (!sq) return '';
+        if (sq.mode === 'order' || sq.mode === 'totem') return e === squadNext(sq) ? '▶ NOW · ' : 'WAIT · ';
+        if (sq.mode === 'revive' && sq.members.some(m => !m.alive)) return 'REVIVE IN ' + Math.ceil(sq.timer) + ' · ';
+        return '';
+    }
+
+    // six late moves, each unlocked on reaching the rooftop that introduces it
+    const THROW_REACH = 190;
+    const NEW_MOVES = {
+        r: { roof: 44, name: 'ROCKET', text: 'strike and launch into the air' },
+        e: { roof: 45, name: 'EMP', text: 'adds 1s to a fuse, freezes roof tricks' },
+        d: { roof: 49, name: 'DASH', text: 'cut straight through, even shields' },
+        f: { roof: 53, name: 'FLING', text: 'throw your sword from far away' },
+        g: { roof: 56, name: 'GROUND SLAM', text: 'slam down and cancel a stomp' },
+        v: { roof: 57, name: 'REWIND', text: 'undo your last key' }
+    };
+    const moveToasts = [];
+    let moveToastTimer = 0;
+    function updateMoves(dt){
+        for (const k in NEW_MOVES){
+            const m = NEW_MOVES[k];
+            if (!m.unlocked && player.x >= buildings[m.roof].x - 40){
+                m.unlocked = true;
+                moveToasts.push('NEW MOVE  ' + k.toUpperCase() + '  ' + m.name + ': ' + m.text);
+                if (moveToasts.length === 1) moveToastTimer = 3.5;
+            }
+        }
+        if (moveToasts.length){
+            moveToastTimer -= dt;
+            if (moveToastTimer <= 0){ moveToasts.shift(); moveToastTimer = 3.5; }
+        }
+    }
+    function drawMoveToast(){
+        if (!moveToasts.length) return;
+        ctx.save();
+        ctx.font = 'bold 18px sans-serif';
+        ctx.textAlign = 'center';
+        const w = ctx.measureText(moveToasts[0]).width + 40;
+        roundRect(W / 2 - w / 2, H * 0.2, w, 42, 10);
+        ctx.fillStyle = 'rgba(255,255,255,0.94)';
+        ctx.fill();
+        ctx.fillStyle = '#1565c0';
+        ctx.fillText(moveToasts[0], W / 2, H * 0.2 + 27);
+        ctx.restore();
+    }
+    // what a new move does on top of landing as a combo key
+    function newMoveEffect(k, e){
+        if (k === 'r'){
+            player.vy = -480;
+            player.onGround = false;
+            player.coyote = 0;
+        } else if (k === 'e'){
+            e.emp = 2;
+            if (e.comboWindowTimer > 0) e.comboWindowTimer += 1;
+        } else if (k === 'd'){
+            const cx = e.x + e.w / 2;
+            const left = player.x + player.w / 2 < cx;
+            player.x = left ? cx + 25 : cx - 25 - player.w;
+            player.facing = left ? -1 : 1;
+        } else if (k === 'f'){
+            spawnEffect(e.x + e.w / 2, e.y + e.h * 0.3, '#ffcf3d', 0.4);
+        } else if (k === 'g'){
+            if (!player.onGround) player.vy = 700;
+            e.quakeTimer = 2.2;
+            spawnEffect(player.x + player.w / 2, player.y + player.h, '#ff8a1f', 0.4);
+        }
+    }
+
     // does this key break the target's neon-district rule?
-    const KEY_ROWS = { q: 0, w: 0, a: 1, s: 1, z: 2, x: 2, c: 2 };
+    const KEY_ROWS = { q: 0, w: 0, e: 0, r: 0, a: 1, s: 1, d: 1, f: 1, g: 1, z: 2, x: 2, c: 2 };
     const KEY_POINTS = { z: 1, x: 2, a: 3, s: 4 };
     function neonRuleFail(e, k){
         const p = e.pressedKeys, n = p.length, last = p[n - 1];
+        if (e.allow && !e.allow.includes(k)) return true;
         if (e.onceOnly && p.includes(k)) return true;
         if (e.palindrome && n >= e.killLength / 2 && n < e.killLength && k !== p[e.killLength - 1 - n]) return true;
-        if (e.airOnly && player.onGround) return true;
+        if (e.airOnly && player.onGround && k !== 'r') return true;
         if (e.moveOnly && player.vx === 0) return true;
         if (e.simon && k !== e.simon[n]) return true;
         if (e.rowRule && n && KEY_ROWS[k] === KEY_ROWS[last]) return true;
-        if (e.shieldDir && (player.x + player.w / 2 - e.x - e.w / 2) * e.shieldDir >= 0) return true;
+        if (e.shieldDir && k !== 'd' && (player.x + player.w / 2 - e.x - e.w / 2) * e.shieldDir >= 0) return true;
         if (e.cooldown2 && p.slice(-2).includes(k)) return true;
         if (e.roulette && k === rouletteKey(e)) return true;
         if (e.learnPairs){
@@ -1078,12 +1328,13 @@
         }
         if (e.cloakTag && Math.hypot(e.x - player.x, e.y - player.y) < 150) return 'TOO CLOSE TO READ';
         if (e.liar) return 'LIAR Z↔X A↔S · BLOCKS ' + e.blocks.map(b => b.split('').map(c => KEY_PAIRS[c]).join('').toUpperCase()).join(', ');
+        if (e.tint && e.requiredKey) text += ' · NEEDS ' + e.requiredKey.toUpperCase();
         if (e.onceOnly) text += ' · EACH KEY ONCE';
         if (e.palindrome) text += ' · SAME BACKWARDS';
         if (e.airOnly) text += ' · ONLY IN THE AIR';
         if (e.moveOnly) text += ' · ONLY WHILE RUNNING';
         if (e.totalFuse) text += ' · ' + e.totalFuse + 's TOTAL';
-        if (e.rowRule) text += ' · CHANGE ROWS (QW / AS / ZXC)';
+        if (e.rowRule) text += ' · CHANGE KEYBOARD ROWS';
         if (e.shieldDir) text += ' · DODGE THE SHIELD';
         if (e.cooldown2) text += " · CAN'T REUSE LAST 2 KEYS";
         if (e.roulette) text += ' · DEADLY: ' + rouletteKey(e).toUpperCase();
@@ -1100,6 +1351,7 @@
     function updateNeon(e, dt){
         if (!e.alive) return;
         const frozen = deathSequence && deathSequence.phase;
+        if (e.emp > 0){ e.emp -= dt; return; } // shorted out by E
         if (e.shieldDir){
             e.shieldTimer -= dt;
             if (e.shieldTimer <= 0){ e.shieldDir *= -1; e.shieldTimer = 2.2; }
@@ -1173,7 +1425,7 @@
         return '#ff3fd2';               // neon: magenta
     }
     for (const e of enemies){
-        if (['kingpin', 'architect', 'mainframe', 'singularity'].includes(e.type)) setBossPhase(e, 0);
+        if (e.bossPhases && e.type !== 'overseer') setBossPhase(e, 0);
         const b = e.lookBuilding || buildingAt(e.x + e.w / 2);
         const base = b ? (SHINY_STYLE_BASE[b.style] || (b.neon ? 0.55 : 0)) : 0;
         // every bot on a brown brick tower gets the exact same look as the
@@ -1181,7 +1433,7 @@
         e.urban = !base ? 0 : b.style === 'brickTower' ? 0.35 : Math.min(1, base + 0.3 * b.density + b.cyber);
     }
     for (const e of enemies){
-        e.accent = e.bossPhases ? '#ffcf3d' : e.tint || urbanAccent(e.urban);
+        e.accent = e.bossPhases && !e.look ? '#ffcf3d' : e.tint || urbanAccent(e.urban);
         // bots on the silver glass / stepped / spire towers are elites: a
         // whole different, much flashier chassis (see drawEnemy)
         const b = e.lookBuilding || buildingAt(e.x + e.w / 2);
@@ -1237,6 +1489,7 @@
                     <li><kbd>S</kbd> flank: strike from the side.</li>
                     <li><kbd>C</kbd> flip: leap over to the enemy's other side. Once you land, you have <b>1 second</b> to finish the combo.</li>
                     <li><kbd>Q</kbd> and <kbd>W</kbd> are ducks. More on those next.</li>
+                    <li>Six more moves unlock in the Neon District: <kbd>R</kbd> <kbd>E</kbd> <kbd>D</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>V</kbd>.</li>
                 </ul>`
         },
         {
@@ -1293,6 +1546,19 @@
                     <li><b>COPY ME</b> bots flash a sequence. Play it back exactly.</li>
                     <li><b>Liars</b> swap partners on their tag: Z means X, and A means S.</li>
                     <li><b>Can't read a tag?</b> Try backing away.</li>
+                    <li><b>New moves:</b> <kbd>R</kbd> rocket up, <kbd>E</kbd> EMP, <kbd>D</kbd> dash through, <kbd>F</kbd> fling from afar, <kbd>G</kbd> ground slam, <kbd>V</kbd> undo a key.</li>
+                </ul>`
+        },
+        {
+            title: 'The Last Stretch',
+            body: `<p>The Emperor's elite. They fight in threes, and only <kbd>Z</kbd> <kbd>X</kbd> <kbd>A</kbd> <kbd>S</kbd> work on them, unless the fight needs more.</p>
+                <ul>
+                    <li><b>NOW / WAIT:</b> take them down in order.</li>
+                    <li><b>ALL 3:</b> every key hits all of them, so beat every tag with one combo.</li>
+                    <li><b>The lit one:</b> chase the spotlight. <b>Switch bots:</b> never hit the same one twice in a row.</li>
+                    <li><b>REVIVE:</b> finish the rest before the clock runs out.</li>
+                    <li><b>Absorbers</b> pass their blocks on when they fall. Choose who goes first.</li>
+                    <li>Lose, and the whole squad gets back up.</li>
                 </ul>`
         },
         {
@@ -1363,7 +1629,8 @@
         if (k === 'h'){ openTutorial(); return; }
         keys[k] = true;
         if ([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k)) e.preventDefault();
-        if (k === 'z' || k === 'x' || k === 'a' || k === 's' || k === 'q' || k === 'c' || k === 'w') handleCombatKey(k);
+        if (k === 'z' || k === 'x' || k === 'a' || k === 's' || k === 'q' || k === 'c' || k === 'w'
+            || (NEW_MOVES[k] && !e.metaKey && !e.ctrlKey)) handleCombatKey(k);
     });
     window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
 
@@ -1371,11 +1638,16 @@
 
     function respawnPlayer(){
         const rb = buildings[lastRespawnBuildingIdx];
-        player.x = rb.x + rb.width / 2 - player.w / 2;
+        // squads: come back between the first two, not inside the middle one
+        const spot = squads.some(q => q.roof === lastRespawnBuildingIdx) ? 0.35 : 0.5;
+        player.x = rb.x + rb.width * spot - player.w / 2;
         player.y = rb.y - player.h;
         player.vx = 0; player.vy = 0;
         player.combatPose = 'idle';
         player.combatTimer = 0;
+        for (const sq of squads){
+            if (sq.members.some(m => m.alive) && sq.members.some(m => !m.alive)) reviveSquad(sq);
+        }
         // give any nearby enemy a fresh start rather than an unfair reset mid-attempt
         for (const e of enemies){
             if (e.alive){
@@ -1489,6 +1761,8 @@
     }
 
     function updateEnemies(dt){
+        for (const sq of squads) updateSquad(sq, dt);
+        if (victoryTimer > 0) victoryTimer -= dt;
         for (const e of enemies){
             if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
             if (!e.alive && e.deathTimer > 0) e.deathTimer = Math.max(0, e.deathTimer - dt);
@@ -1569,7 +1843,9 @@
             // blackout: lights on 2s, dark 2.6s with the odd lightning flash
             if (e.blackout && e.alive){
                 e.darkClock = (e.darkClock + dt) % 4.6;
-                e.dark = e.darkClock > 2.0;
+                // only while you're on (or jumping onto / off) its roof
+                const px = player.x + player.w / 2;
+                e.dark = e.darkClock > 2.0 && px > buildings[40].x - 40 && px < buildings[40].x + buildings[40].width + 40;
                 if (e.flash > 0) e.flash = Math.max(0, e.flash - dt);
                 if (e.dark && e.flash <= 0 && rand() < dt * 0.9) e.flash = 0.14;
             }
@@ -1741,6 +2017,7 @@
 
     function killComboEnemy(e){
         e.alive = false;
+        if (e.squad) squadKill(e);
         e.comboWindowTimer = 0;
         e.deathTimer = 0.5;
         e.deathParticles = [];
@@ -1761,6 +2038,7 @@
         if (k === 'q' && !qUnlocked) return; // Q doesn't exist yet
         if (k === 'c' && !cUnlocked) return; // C doesn't exist yet
         if (k === 'w' && !wUnlocked) return; // W doesn't exist yet
+        if (NEW_MOVES[k] && !NEW_MOVES[k].unlocked) return;
 
         // a sniper has you in its sights: Q / W just duck under the shot
         if ((k === 'q' || k === 'w') && enemies.some(e => e.sniper && e.alive && e.aiming)){
@@ -1855,10 +2133,32 @@
             // ducked from as far as SWING_ENGAGE_RANGE, so it needs to stay
             // reachable at that same range right after — not shrink to the
             // tighter melee-only SWORD_REACH the stationary puzzle enemies use
-            const reach = e.duckHandoff ? SWING_ENGAGE_RANGE : SWORD_REACH;
+            const reach = k === 'f' ? THROW_REACH : e.duckHandoff ? SWING_ENGAGE_RANGE : SWORD_REACH;
             if (dist <= reach && dist < bestDist){ bestDist = dist; target = e; }
         }
         if (!target) return; // nothing in reach — key does nothing
+
+        if (target.squad){
+            if (k === 'v'){
+                target = target.squad.leader || target;
+                target.squad.lastHit = null;
+            } else {
+                const real = squadTarget(target);
+                if (!real){ startPunishSequence(target); return; }
+                target = real;
+            }
+        }
+        if (k === 'v'){
+            // rewind: takes your last key back, any fuse keeps burning
+            const p = target.pressedKeys || [];
+            if (!p.length) return;
+            p.pop();
+            target.comboStep = p.length;
+            if (target.mirror) target.echoSeq.splice(-2);
+            if (target.twin) target.twin.pressedKeys = p.slice();
+            spawnEffect(player.x + player.w / 2, player.y + player.h * 0.4, '#b060ff', 0.35);
+            return;
+        }
 
         // ---- street enemy rules that decide whether this key even counts ----
         if (target.decoy){ startPunishSequence(target); return; } // swung at a fake
@@ -1916,6 +2216,7 @@
                 return false;
             }
             const rev = b.split('').reverse().join('');
+            if (target.tailOnly) return tentative.endsWith(b) || tentative.endsWith(rev);
             return tentative.includes(b) || tentative.includes(rev);
         });
 
@@ -1982,6 +2283,8 @@
                 spawnEffect(target.x + target.w / 2, target.y + target.h * 0.45, '#ffffff', 0.3);
             }
 
+            newMoveEffect(k, target);
+
             if (isFinalBlow && target.bossPhases && target.bossPhase < target.bossPhases.length - 1){
                 // the overseer shrugs it off and moves to its next phase
                 setBossPhase(target, target.bossPhase + 1);
@@ -2000,7 +2303,7 @@
                 }
             } else {
                 // bomber: one fuse for the whole combo, lit by the first key
-                if (target.totalFuse && target.pressedKeys.length === 1) target.comboWindowTimer = target.totalFuse;
+                if (target.totalFuse && target.pressedKeys.length === 1 && !(target.comboWindowTimer > 0)) target.comboWindowTimer = target.totalFuse + (k === 'e' ? 1 : 0);
                 if (target.keyGap && k !== 'c'){
                     // clocker fuse: the next key has to land before this runs out
                     target.comboWindowTimer = target.keyGap;
@@ -2070,6 +2373,7 @@
         if (!qUnlocked && player.x >= buildings[8].x - 40) qUnlocked = true;
         if (!cUnlocked && player.x >= buildings[9].x - 40) cUnlocked = true;
         if (!wUnlocked && player.x >= buildings[11].x - 40) wUnlocked = true;
+        updateMoves(dt);
         updateEnemies(dt);
 
         if (deathSequence && deathSequence.phase){
@@ -2239,96 +2543,176 @@
         }
     }
 
+    // stable 0..1 noise for scenery
+    function hash(n, k){
+        const v = Math.sin(n * 127.1 + k * 311.7) * 43758.5453;
+        return v - Math.floor(v);
+    }
+    // one soft puffy cloud, painted once
+    const cloudSprite = document.createElement('canvas');
+    cloudSprite.width = 320; cloudSprite.height = 140;
+    {
+        const cc = cloudSprite.getContext('2d');
+        for (let i = 0; i < 16; i++){
+            const x = 55 + i * 14, y = 86 - Math.sin(i / 15 * Math.PI) * 28 + hash(i, 1) * 16, r = 26 + hash(i, 2) * 26;
+            const g = cc.createRadialGradient(x, y - 6, 0, x, y, r);
+            g.addColorStop(0, 'rgba(255,255,255,0.55)');
+            g.addColorStop(1, 'rgba(255,255,255,0)');
+            cc.fillStyle = g;
+            cc.fillRect(x - r, y - r, r * 2, r * 2);
+        }
+    }
     function drawBackground(){
         const p = currentProgress();
-        const skyTop = multiLerp(SKY_TOP_STOPS, p);
-        const skyBot = multiLerp(SKY_BOT_STOPS, p);
-        const g = ctx.createLinearGradient(0, 0, 0, H);
+        const skyTop = multiLerp(SKY_TOP_STOPS, p), skyBot = multiLerp(SKY_BOT_STOPS, p);
+        const skyline = multiLerp(SKYLINE_STOPS, p);
+        const night = smoothstep(0.45, 0.85, p);
+        let g = ctx.createLinearGradient(0, 0, 0, H);
         g.addColorStop(0, rgb(skyTop));
-        g.addColorStop(1, rgb(skyBot));
+        g.addColorStop(0.55, rgb(lerpColor(skyTop, skyBot, 0.6)));
+        g.addColorStop(0.85, rgb(skyBot));
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, W, H);
 
-        // sun by day, neon moon by night
-        ctx.save();
-        if (p < 0.7){
-            ctx.globalAlpha = 0.9 - p * 0.5;
-            ctx.fillStyle = '#fff6d8';
-            ctx.beginPath();
-            ctx.arc(W * 0.82, H * 0.18, 46, 0, Math.PI * 2);
-            ctx.fill();
-        } else {
-            const glowT = (p - 0.7) / 0.3;
-            ctx.globalAlpha = 0.5 + glowT * 0.4;
-            ctx.fillStyle = '#ff5fe0';
-            ctx.shadowColor = '#ff5fe0';
-            ctx.shadowBlur = 40;
-            ctx.beginPath();
-            ctx.arc(W * 0.8, H * 0.16, 34, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.shadowBlur = 0;
+        // stars
+        if (night > 0){
+            ctx.fillStyle = '#fff';
+            for (let i = 0; i < 110; i++){
+                ctx.globalAlpha = night * (0.25 + 0.6 * Math.abs(Math.sin(gameTime * (0.4 + hash(i, 3)) + i)));
+                const r = 0.6 + hash(i, 4) * 1.3;
+                ctx.fillRect(hash(i, 1) * W, hash(i, 2) * H * 0.6, r, r);
+            }
+            ctx.globalAlpha = 1;
         }
-        ctx.restore();
 
-        // distant skyline silhouette (denser + taller as the city grows)
-        const skylineColor = multiLerp(SKYLINE_STOPS, p);
-        ctx.fillStyle = rgb(skylineColor);
-        ctx.globalAlpha = 0.6;
-        const parX = -camera.x * 0.25;
-        const towerW = 46;
-        const baseY = GROUND_Y - 40;
-        ctx.beginPath();
-        ctx.moveTo(-200, baseY);
-        for (let x = -200; x < W + 200; x += towerW){
-            const n = Math.floor((x + parX) / towerW);
-            const h = 40 + Math.abs(Math.sin(n * 12.9898) * 43758.5453 % 1) * (60 + p * 170);
-            const localX = x - ((parX) % towerW);
-            ctx.lineTo(localX, baseY - h);
-            ctx.lineTo(localX + towerW, baseY - h);
+        // sun sinking into a huge neon moon
+        const mx = W * 0.78, my = H * (0.17 + 0.12 * smoothstep(0.2, 0.6, p)), mr = 40 + 34 * night;
+        const disc = lerpColor(multiLerp([{ t: 0, c: [255, 248, 215] }, { t: 0.5, c: [255, 205, 140] }, { t: 0.75, c: [255, 150, 190] }, { t: 1, c: [255, 120, 230] }], p), [255, 255, 255], 0.1);
+        g = ctx.createRadialGradient(mx, my, mr * 0.6, mx, my, mr * 4.5);
+        g.addColorStop(0, rgb(disc, 0.55));
+        g.addColorStop(0.35, rgb(disc, 0.16));
+        g.addColorStop(1, rgb(disc, 0));
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+        g = ctx.createLinearGradient(0, my - mr, 0, my + mr);
+        g.addColorStop(0, rgb(lerpColor(disc, [255, 255, 255], 0.5)));
+        g.addColorStop(1, rgb(disc));
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(mx, my, mr, 0, Math.PI * 2); ctx.fill();
+        if (night > 0.1){ // craters
+            ctx.fillStyle = `rgba(150,40,140,${0.16 * night})`;
+            for (const [cx, cy, r] of [[-0.35, -0.2, 0.2], [0.3, 0.25, 0.26], [0.2, -0.45, 0.12], [-0.2, 0.45, 0.14]]){
+                ctx.beginPath(); ctx.arc(mx + cx * mr, my + cy * mr, r * mr, 0, Math.PI * 2); ctx.fill();
+            }
         }
-        ctx.lineTo(W + 200, baseY);
-        ctx.closePath();
-        ctx.fill();
+
+        // clouds
+        for (let i = 0; i < 7; i++){
+            const span = W + 500, sc = 0.7 + hash(i, 5) * 0.9;
+            const x = ((hash(i, 6) * span + gameTime * (4 + i) - camera.x * (0.03 + i * 0.01)) % span + span) % span - 350;
+            ctx.globalAlpha = (0.75 - night * 0.6) * (0.5 + hash(i, 8) * 0.5);
+            ctx.drawImage(cloudSprite, x, 10 + hash(i, 7) * 190, 320 * sc, 140 * sc);
+        }
         ctx.globalAlpha = 1;
 
-        // faint neon glow rising off the skyline once we're deep in cyberpunk territory
-        if (p > 0.78){
-            const glowA = ((p - 0.78) / 0.22) * 0.25;
-            ctx.save();
-            ctx.globalAlpha = glowA;
-            const beamG = ctx.createLinearGradient(0, baseY - 220, 0, baseY);
-            beamG.addColorStop(0, 'rgba(255,60,220,0)');
-            beamG.addColorStop(1, 'rgba(120,80,255,0.5)');
-            ctx.fillStyle = beamG;
-            ctx.fillRect(0, baseY - 220, W, 220);
-            ctx.restore();
-        }
-
-        // drifting ambient light particles + a couple of blinking flying craft,
-        // once there's enough neon around for them to make sense
-        if (p > 0.35){
-            drawAmbientParticles(p);
-            drawSkyTraffic(p);
-        }
-
-        // ground strip
-        ctx.fillStyle = rgb(multiLerp(GROUND_STOPS, p));
-        ctx.fillRect(0, GROUND_Y - camera.y, W, H - (GROUND_Y - camera.y));
-
-        // wet-neon reflective streaks on the cyberpunk-stage road
-        if (p > 0.75){
-            ctx.save();
-            ctx.globalAlpha = ((p - 0.75) / 0.25) * 0.5;
-            for (let i = 0; i < 6; i++){
-                const rx = ((i * 173 - camera.x * 0.6) % (W + 200)) - 100;
-                ctx.strokeStyle = i % 2 === 0 ? '#ff2fd6' : '#38f2ff';
-                ctx.lineWidth = 2;
-                ctx.beginPath();
-                ctx.moveTo(rx, GROUND_Y - camera.y + 10);
-                ctx.lineTo(rx + 40, H);
-                ctx.stroke();
+        // rolling hills behind the suburbs
+        const hills = 1 - smoothstep(0.18, 0.42, p);
+        if (hills > 0){
+            for (let l = 0; l < 3; l++){
+                const f = 0.04 + l * 0.05;
+                ctx.globalAlpha = hills;
+                ctx.fillStyle = rgb(lerpColor([170, 208, 205], [105, 170, 110], l / 2));
+                ctx.beginPath(); ctx.moveTo(0, H);
+                for (let x = 0; x <= W; x += 16){
+                    const wx = x + camera.x * f + l * 700;
+                    ctx.lineTo(x, 345 + l * 34 - Math.sin(wx * 0.006) * 34 - Math.sin(wx * 0.017) * 12);
+                }
+                ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
             }
-            ctx.restore();
+            ctx.globalAlpha = 1;
+        }
+
+        // three layers of skyline, hazier the farther back they are
+        for (let l = 0; l < 3; l++){
+            const f = 0.07 + l * 0.1, tw = 44 + l * 22;
+            const grow = smoothstep(0, 0.5, p);
+            ctx.globalAlpha = l === 0 ? 0.75 : 0.9 * Math.min(1, 0.35 + grow);
+            const tone = lerpColor(lerpColor(skyBot, skyTop, 0.35), lerpColor(skyline, [16, 14, 34], 0.15 + night * 0.4), 0.3 + l * 0.25);
+            const first = Math.floor(camera.x * f / tw) - 1;
+            for (let n = first; n * tw - camera.x * f < W + tw; n++){
+                const h1 = hash(n, 20 + l);
+                if (l && h1 < 0.12) continue;
+                const x = n * tw - camera.x * f + hash(n, 30 + l) * 12, w = tw * (0.7 + hash(n, 40 + l) * 0.4);
+                const h = (35 + h1 * h1 * 70) + grow * (60 + h1 * (230 - l * 30));
+                const y = 440 + l * 26 - h;
+                ctx.fillStyle = rgb(tone);
+                ctx.fillRect(x, y, w, H - y);
+                const top = Math.floor(hash(n, 50 + l) * 4);
+                if (top === 0 && grow > 0.3){ ctx.beginPath(); ctx.moveTo(x, y + 1); ctx.lineTo(x + w / 2, y - 26); ctx.lineTo(x + w, y + 1); ctx.fill(); }
+                if (top === 1) ctx.fillRect(x + w * 0.25, y - 12, w * 0.5, 13);
+                if (top === 2){ ctx.fillRect(x + w / 2 - 1, y - 30 * grow, 2, 30); }
+                ctx.fillStyle = 'rgba(0,0,0,0.1)';
+                ctx.fillRect(x + w * 0.7, y, w * 0.3, H - y);
+                if (l){ // windows
+                    ctx.fillStyle = night > 0.4 ? NEON_COLORS[Math.floor(hash(n, 60) * 4)] : '#fff0c0';
+                    const save = ctx.globalAlpha;
+                    ctx.globalAlpha = save * (0.18 + 0.4 * smoothstep(0.25, 0.7, p));
+                    const step = 9 + l * 3;
+                    for (let wy = y + 9; wy < 520; wy += step) for (let c = 0; c < 4; c++){
+                        if (hash(n * 7 + c, wy - y + l) > 0.6) ctx.fillRect(x + w * (0.13 + c * 0.2), wy, w * 0.1, step * 0.4);
+                    }
+                    ctx.globalAlpha = save;
+                }
+            }
+            // haze between the layers
+            ctx.globalAlpha = 1;
+            g = ctx.createLinearGradient(0, 240, 0, H);
+            g.addColorStop(0, rgb(skyBot, 0));
+            g.addColorStop(1, rgb(skyBot, 0.42));
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 240, W, H - 240);
+        }
+
+        // flying traffic: streams of head and tail lights
+        if (p > 0.4){
+            const a = smoothstep(0.4, 0.65, p);
+            for (let lane = 0; lane < 4; lane++) for (let i = 0; i < 8; i++){
+                const dir = lane % 2 ? -1 : 1, span = W + 120;
+                const x = (((hash(i, 70 + lane) * span + dir * gameTime * (50 + lane * 22) - camera.x * 0.2) % span) + span) % span - 60;
+                const y = 205 + lane * 44 + hash(i, 80) * 10;
+                g = ctx.createLinearGradient(x, 0, x - dir * 26, 0);
+                const col = dir > 0 ? [120, 240, 255] : [255, 80, 150];
+                g.addColorStop(0, rgb(col, a * 0.9)); g.addColorStop(1, rgb(col, 0));
+                ctx.fillStyle = g;
+                ctx.fillRect(Math.min(x, x - dir * 26), y, 26, 1.8);
+            }
+        }
+        if (p > 0.35){ drawAmbientParticles(p); drawSkyTraffic(p); }
+
+        // street level
+        const gy = GROUND_Y - camera.y;
+        if (gy < H){
+            const ground = multiLerp(GROUND_STOPS, p);
+            g = ctx.createLinearGradient(0, gy, 0, H);
+            g.addColorStop(0, rgb(lerpColor(ground, [255, 255, 255], 0.12)));
+            g.addColorStop(1, rgb(lerpColor(ground, [0, 0, 0], 0.25)));
+            ctx.fillStyle = g;
+            ctx.fillRect(0, gy, W, H - gy);
+            // trees between the houses
+            if (hills > 0){
+                ctx.globalAlpha = hills;
+                for (let n = Math.floor(camera.x / 130); n * 130 - camera.x < W + 60; n++){
+                    const x = n * 130 - camera.x + hash(n, 90) * 70, s2 = 0.8 + hash(n, 91) * 0.7;
+                    ctx.fillStyle = '#7a5638'; ctx.fillRect(x - 3, gy - 22 * s2, 6, 24 * s2);
+                    for (const [dx, dy, r, col] of [[0, -38, 19, '#3f8f4b'], [-11, -28, 14, '#4aa057'], [11, -29, 14, '#48994f'], [-4, -43, 10, '#6cbf6e']]){
+                        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(x + dx * s2, gy + dy * s2, r * s2, 0, 7); ctx.fill();
+                    }
+                }
+                ctx.globalAlpha = 1;
+            }
+            ctx.fillStyle = 'rgba(50,54,64,0.85)'; ctx.fillRect(0, gy + 24, W, H);
+            ctx.fillStyle = night > 0.4 ? '#ff5fe0' : '#ffe9a0';
+            for (let x = -((camera.x % 70 + 70) % 70); x < W; x += 70) ctx.fillRect(x, gy + 52, 34, 3);
         }
     }
 
@@ -2472,149 +2856,156 @@
         ctx.restore();
     }
 
-    function drawBuilding(b){
-        const sx = b.x - camera.x;
-        const sy = b.y - camera.y;
-        const fullH = GROUND_Y - b.y + 60;
+    // Every building is painted once, in detail, onto its own little canvas.
+    // The ones scrolled far away are thrown out again.
+    const SPRITE_RES = 2, SPRITE_PAD = 10, SPRITE_TOP = 46;
+    function paintBuilding(b){
+        const id = buildings.indexOf(b), w = b.width, h = b.height + 60;
+        const cv = document.createElement('canvas');
+        cv.width = Math.ceil((w + SPRITE_PAD * 2) * SPRITE_RES);
+        cv.height = Math.ceil((h + SPRITE_TOP) * SPRITE_RES);
+        const c = cv.getContext('2d');
+        c.scale(SPRITE_RES, SPRITE_RES);
+        c.translate(SPRITE_PAD, SPRITE_TOP);
+        let nth = 0;
+        const rnd = () => hash(id + 1, 100 + nth++);
+        const box = (x, y, bw, bh, col) => { c.fillStyle = col; c.fillRect(x, y, bw, bh); };
+        const night = smoothstep(0.4, 0.75, b.t);
+        const neon = b.neonColor;
+        // rooftop clutter, kept to the edges so fights stay readable
+        const gear = x => {
+            const kind = Math.floor(rnd() * 4);
+            if (kind === 0){ box(x - 12, -15, 24, 15, '#66737f'); box(x - 12, -15, 24, 3, '#8d9aa6'); for (let i = 0; i < 4; i++) box(x - 9 + i * 5, -10, 3, 7, '#3d4751'); }
+            else if (kind === 1){ box(x - 1, -38, 2, 38, '#59636d'); for (let i = 0; i < 3; i++) box(x - 7 + i * 2, -32 + i * 7, 14 - i * 4, 1.5, '#59636d'); c.fillStyle = '#ff5a5a'; c.beginPath(); c.arc(x, -39, 2.2, 0, 7); c.fill(); }
+            else if (kind === 2){ box(x - 8, -8, 2, 8, '#4d4038'); box(x + 6, -8, 2, 8, '#4d4038'); box(x - 10, -29, 20, 21, '#8a6a52'); for (let i = 0; i < 4; i++) box(x - 10, -27 + i * 6, 20, 1, '#5d4636'); c.fillStyle = '#5b5f66'; c.beginPath(); c.moveTo(x - 12, -29); c.lineTo(x, -38); c.lineTo(x + 12, -29); c.fill(); }
+            else { box(x - 1, -10, 2, 10, '#59636d'); c.fillStyle = '#d5dde3'; c.beginPath(); c.ellipse(x, -14, 10, 7, -0.6, 0, 7); c.fill(); c.fillStyle = '#9aa7b1'; c.beginPath(); c.ellipse(x + 1.5, -15, 7, 4.5, -0.6, 0, 7); c.fill(); }
+        };
+        const sideLight = () => {
+            const g = c.createLinearGradient(0, 0, w, 0);
+            g.addColorStop(0, 'rgba(255,255,255,0.24)'); g.addColorStop(0.12, 'rgba(255,255,255,0)');
+            g.addColorStop(0.72, 'rgba(0,0,20,0)'); g.addColorStop(1, 'rgba(0,0,20,0.36)');
+            c.fillStyle = g; c.fillRect(0, 0, w, h);
+            const v = c.createLinearGradient(0, 0, 0, Math.max(200, h));
+            v.addColorStop(0, 'rgba(0,0,20,0)'); v.addColorStop(1, `rgba(10,8,35,${0.2 + night * 0.4})`);
+            c.fillStyle = v; c.fillRect(0, 0, w, h);
+        };
+        const litWindow = () => night > 0.3 && b.neon && rnd() < 0.4 ? neon : ['#ffe3a0', '#ffd27a', '#fff2cf', '#bfe9ff'][Math.floor(rnd() * 4)];
 
         if (b.style === 'house'){
-            const wall = lerpColor([248, 232, 200], [225, 205, 175], b.seedTint);
-            ctx.fillStyle = rgb(wall);
-            ctx.fillRect(sx, sy, b.width, fullH);
-            drawWindowGrid(sx, sy, b.width, b.height, Math.max(2, Math.round(b.width / 55)), 2, 'rgba(255,235,180,0.65)', 0.15);
-            // terracotta roof ledge
-            ctx.fillStyle = '#b96a55';
-            ctx.fillRect(sx - 2, sy - 8, b.width + 4, 12);
-            ctx.fillStyle = 'rgba(255,255,255,0.3)';
-            ctx.fillRect(sx - 2, sy - 8, b.width + 4, 2);
-            // chimney
-            ctx.fillStyle = '#8a5a4a';
-            ctx.fillRect(sx + b.width * 0.72, sy - 26, 10, 20);
-            return;
-        }
-
-        if (b.style === 'glassTower'){
-            const wallLit = lerpColor([170, 195, 210], [120, 150, 195], b.t);
-            const grad = ctx.createLinearGradient(sx, sy, sx + b.width, sy);
-            grad.addColorStop(0, rgb(wallLit));
-            grad.addColorStop(0.45, rgb(wallLit.map(v => Math.min(255, v + 35))));
-            grad.addColorStop(1, rgb(wallLit.map(v => Math.max(0, v - 25))));
-            ctx.fillStyle = grad;
-            ctx.fillRect(sx, sy, b.width, fullH);
-            const litColor = b.neon ? 'rgba(255,90,230,0.55)' : 'rgba(210,235,255,0.55)';
-            drawWindowGrid(sx, sy, b.width, b.height, Math.max(3, Math.round(b.width / 26)), Math.max(4, Math.round(b.height / 26)), litColor, 0.12);
-            // flat roof + AC unit
-            ctx.fillStyle = 'rgba(255,255,255,0.35)';
-            ctx.fillRect(sx - 2, sy - 3, b.width + 4, 3);
-            ctx.fillStyle = '#5b6b78';
-            ctx.fillRect(sx + b.width * 0.15, sy - 12, b.width * 0.22, 10);
-            if (b.neon) drawNeonTrim(sx, sy, b.width, fullH, b.neonColor, b.seedTint);
-            if (b.neon && b.height > 420) drawHolographicSign(sx, sy, b.width, b.neonColor, b.seedTint);
-            drawRooftopGadget(b, sx, sy);
-            if (b.searchlight) drawSearchlight(b, sx, sy - 12);
-            return;
+            const hue = ['#f3dfc0', '#cfe3ea', '#f2cfc4', '#dbe8cb', '#efe6f2'][Math.floor(rnd() * 5)];
+            const roof = ['#b9594a', '#5f7f9a', '#8a5a78', '#7a6a58'][Math.floor(rnd() * 4)];
+            box(0, 0, w, h, hue);
+            for (let y = 16; y < h; y += 6) box(0, y, w, 1, 'rgba(60,40,30,0.1)'); // siding
+            const cols = Math.max(2, Math.floor(w / 58));
+            const doorCol = Math.floor(cols / 2);
+            for (let y = 26; y < b.height - 14; y += 46) for (let i = 0; i < cols; i++){
+                const x = (i + 0.5) * w / cols - 12;
+                if (i === doorCol && y + 46 >= b.height - 14) continue;
+                box(x - 8, y - 1, 6, 28, roof); box(x + 26, y - 1, 6, 28, roof);      // shutters
+                box(x - 2, y - 2, 28, 30, '#fff');
+                const g = c.createLinearGradient(x, y, x + 24, y + 26);
+                g.addColorStop(0, '#8fc5e6'); g.addColorStop(0.5, '#d8f0fa'); g.addColorStop(0.51, '#9fcfe8'); g.addColorStop(1, '#6fa9cf');
+                box(x, y, 24, 26, g);
+                box(x + 11, y, 2, 26, '#fff'); box(x, y + 12, 24, 2, '#fff');
+                box(x - 3, y + 28, 30, 4, '#8a5f43');                                   // flower box
+                for (let q = 0; q < 6; q++){ c.fillStyle = ['#ff6f91', '#ffd24d', '#7bc96a'][q % 3]; c.beginPath(); c.arc(x + q * 5, y + 27, 2.6, 0, 7); c.fill(); }
+            }
+            const dx = (doorCol + 0.5) * w / cols - 11;
+            box(dx - 3, b.height - 40, 28, 40, '#fff'); box(dx, b.height - 37, 22, 37, roof);
+            c.fillStyle = '#ffd24d'; c.beginPath(); c.arc(dx + 18, b.height - 18, 1.8, 0, 7); c.fill();
+            sideLight();
+            box(w * 0.82, -26, 14, 26, '#9c6152'); box(w * 0.82 - 2, -29, 18, 4, '#6f4238');
+            box(-6, 0, w + 12, 13, roof);                                                // tiled eave
+            for (let x = -6; x < w + 6; x += 8){ c.fillStyle = 'rgba(0,0,0,0.16)'; c.beginPath(); c.arc(x + 4, 13, 4, 0, Math.PI); c.fill(); box(x, 1, 1, 12, 'rgba(0,0,0,0.12)'); }
+            box(-6, 0, w + 12, 2.5, 'rgba(255,255,255,0.45)');
+            box(0, 17, w, 5, 'rgba(0,0,0,0.12)');
+            return cv;
         }
 
         if (b.style === 'brickTower'){
-            const wall = lerpColor([200, 170, 150], [140, 120, 115], b.t);
-            ctx.fillStyle = rgb(wall);
-            ctx.fillRect(sx, sy, b.width, fullH);
-            drawWindowGrid(sx, sy, b.width, b.height, Math.max(3, Math.round(b.width / 32)), Math.max(3, Math.round(b.height / 30)), 'rgba(255,225,160,0.6)', 0.18);
-            ctx.fillStyle = 'rgba(0,0,0,0.2)';
-            ctx.fillRect(sx - 2, sy - 3, b.width + 4, 3);
-            // water tower silhouette
-            ctx.fillStyle = '#3d3530';
-            ctx.beginPath();
-            ctx.moveTo(sx + b.width * 0.5 - 8, sy - 4);
-            ctx.lineTo(sx + b.width * 0.5 + 8, sy - 4);
-            ctx.lineTo(sx + b.width * 0.5 + 6, sy - 20);
-            ctx.lineTo(sx + b.width * 0.5 - 6, sy - 20);
-            ctx.closePath();
-            ctx.fill();
-            ctx.fillRect(sx + b.width * 0.5 - 6, sy - 22, 12, 4);
-            if (b.neon) drawNeonTrim(sx, sy, b.width, fullH, b.neonColor, b.seedTint);
-            drawRooftopGadget(b, sx, sy);
-            return;
-        }
-
-        if (b.style === 'steppedTower'){
-            const dayColor = lerpColor([150, 165, 185], [95, 105, 130], b.t);
-            const wall = lerpColor(dayColor, [55, 45, 80], b.cyber);
-            const tiers = [
-                { hFrac: 1.0,  wFrac: 1.0 },
-                { hFrac: 0.62, wFrac: 0.68 },
-                { hFrac: 0.30, wFrac: 0.42 }
-            ];
-            for (const tier of tiers){
-                const tw = b.width * tier.wFrac;
-                const th = fullH * tier.hFrac;
-                const tx = sx + (b.width - tw) / 2;
-                const ty = sy + b.height - (th - (GROUND_Y - b.y - b.height + 60)) ;
-                const drawTy = GROUND_Y - camera.y + 60 - th;
-                ctx.fillStyle = rgb(wall.map(v => Math.min(255, v + tier.wFrac * 15)));
-                ctx.fillRect(tx, drawTy, tw, th);
-                const cols = Math.max(2, Math.round(tw / 26));
-                const rows = Math.max(2, Math.round(th / 26));
-                const litColor = b.neon ? 'rgba(120,200,255,0.55)' : 'rgba(210,225,255,0.5)';
-                drawWindowGrid(tx, drawTy, tw, th, cols, rows, litColor, 0.15);
-                ctx.fillStyle = 'rgba(255,255,255,0.3)';
-                ctx.fillRect(tx - 1, drawTy - 2, tw + 2, 2);
-                if (b.neon) drawNeonTrim(tx, drawTy, tw, th, b.neonColor, b.seedTint);
+            box(0, 0, w, h, rgb(lerpColor(lerpColor([186, 104, 80], [158, 110, 92], rnd()), [86, 58, 82], night)));
+            for (let y = 0, row = 0; y < h; y += 5, row++){
+                box(0, y, w, 0.8, 'rgba(255,235,220,0.16)');
+                for (let x = (row % 2) * 6; x < w; x += 12){ box(x, y, 0.8, 5, 'rgba(255,235,220,0.13)'); if (rnd() < 0.12) box(x, y, 12, 5, 'rgba(60,20,10,0.14)'); }
             }
-            // rooftop antenna array
-            ctx.strokeStyle = b.neon ? b.neonColor : 'rgba(255,255,255,0.5)';
-            if (b.neon){ ctx.shadowColor = b.neonColor; ctx.shadowBlur = 8; }
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(sx + b.width * 0.5, sy - 6);
-            ctx.lineTo(sx + b.width * 0.5, sy - 34);
-            ctx.stroke();
-            ctx.shadowBlur = 0;
-            return;
+            const cols = Math.max(3, Math.round(w / 36)), cw = (w - 16) / cols;
+            for (let y = 24; y < h - 20; y += 38) for (let i = 0; i < cols; i++){
+                const x = 8 + i * cw + cw * 0.22, ww = cw * 0.56;
+                box(x - 2, y - 3, ww + 4, 3, '#e0cdb8'); box(x - 3, y + 23, ww + 6, 3.5, '#e0cdb8');
+                box(x, y, ww, 23, rnd() < 0.55 + night * 0.15 ? litWindow() : '#35475a');
+                box(x, y, ww, 4, 'rgba(0,0,0,0.25)'); box(x + ww / 2 - 0.7, y, 1.4, 23, '#4a3a34'); box(x, y + 11, ww, 1.4, '#4a3a34');
+                if (rnd() < 0.12) box(x + 2, y + 15, ww - 4, 8, '#8c98a3');
+            }
+            const fx = w * 0.62;                                                         // fire escape
+            for (let y = 48; y < h - 20; y += 76){ box(fx, y, 34, 2, '#2c2628'); for (let i = 0; i <= 5; i++) box(fx + i * 6.8, y - 10, 1, 10, '#2c2628'); box(fx, y - 10, 34, 1, '#2c2628'); c.strokeStyle = '#2c2628'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(fx + 4, y); c.lineTo(fx + 30, y + 66); c.stroke(); }
+        } else if (b.style === 'glassTower'){
+            const g = c.createLinearGradient(0, 0, w, Math.min(h, 500));
+            g.addColorStop(0, rgb(lerpColor([176, 220, 242], [70, 80, 160], night))); g.addColorStop(0.5, rgb(lerpColor([104, 164, 208], [44, 44, 112], night))); g.addColorStop(1, rgb(lerpColor([66, 114, 162], [26, 22, 72], night)));
+            box(0, 0, w, h, g);
+            const cols = Math.max(4, Math.round(w / 20)), cw = w / cols;
+            for (let y = 14; y < h; y += 18) for (let i = 0; i < cols; i++){
+                const r = rnd();
+                if (r < 0.2 + night * 0.25){ c.globalAlpha = 0.5 + r; c.fillStyle = litWindow(); c.fillRect(i * cw + 1, y + 1, cw - 2, 14); c.globalAlpha = 1; }
+                else box(i * cw + 1, y + 1, cw - 2, 14, `rgba(255,255,255,${0.04 + rnd() * 0.12})`);
+            }
+            for (let i = 0; i <= cols; i++) box(i * cw - 0.6, 0, 1.2, h, 'rgba(20,35,70,0.45)');
+            for (let y = 14; y < h; y += 18) box(0, y - 2, w, 2, 'rgba(225,242,255,0.3)');
+            c.save(); c.beginPath(); c.rect(0, 0, w, h); c.clip(); c.fillStyle = 'rgba(255,255,255,0.11)'; // reflections
+            for (let y = -60; y < h; y += 250){ c.beginPath(); c.moveTo(0, y + w); c.lineTo(w, y); c.lineTo(w, y + 55); c.lineTo(0, y + w + 55); c.fill(); }
+            c.restore();
+        } else if (b.style === 'steppedTower'){
+            const wall = lerpColor(lerpColor([190, 186, 178], [160, 168, 182], rnd()), [50, 42, 88], night);
+            box(0, 0, w, h, rgb(wall));
+            const bays = Math.max(3, Math.round(w / 34)), bw = w / bays;                  // art-deco piers
+            for (let i = 0; i < bays; i++){
+                const x = i * bw;
+                box(x + bw * 0.24, 26, bw * 0.52, h, rgb(lerpColor(wall, [10, 14, 36], 0.5)));
+                for (let y = 32; y < h; y += 20) box(x + bw * 0.3, y, bw * 0.4, 12, rnd() < 0.5 ? litWindow() : '#26314c');
+                box(x, 0, 2.5, h, 'rgba(255,255,255,0.32)'); box(x + bw - 3, 0, 3, h, 'rgba(0,0,0,0.2)');
+                c.fillStyle = '#d9b65c'; c.beginPath(); c.moveTo(x + bw * 0.24, 27); c.lineTo(x + bw / 2, 12); c.lineTo(x + bw * 0.76, 27); c.fill();
+            }
+            for (let y = 190; y < h; y += 200){ box(-4, y, w + 8, 9, rgb(lerpColor(wall, [255, 255, 255], 0.18))); box(-4, y + 9, w + 8, 5, 'rgba(0,0,0,0.3)'); }
+        } else { // spireTower: dark armoured high-rise with light strips
+            const wall = lerpColor([104, 122, 152], [30, 26, 62], night);
+            box(0, 0, w, h, rgb(wall));
+            for (let y = 0; y < h; y += 64){
+                c.fillStyle = 'rgba(255,255,255,0.07)'; c.beginPath(); c.moveTo(0, y); c.lineTo(w * 0.5, y + 32); c.lineTo(0, y + 64); c.fill();
+                c.fillStyle = 'rgba(0,0,0,0.15)'; c.beginPath(); c.moveTo(w, y); c.lineTo(w * 0.5, y + 32); c.lineTo(w, y + 64); c.fill();
+            }
+            const cols = Math.max(3, Math.round(w / 30)), cw = (w - 24) / cols;
+            for (let y = 22; y < h; y += 16) for (let i = 0; i < cols; i++) if (rnd() < 0.72) box(12 + i * cw + 2, y, cw - 5, 7, rnd() < 0.5 ? litWindow() : '#18203a');
+            for (const x of [5, w - 8]){ c.fillStyle = b.neon ? neon : '#bfe9ff'; c.shadowColor = c.fillStyle; c.shadowBlur = 14; c.fillRect(x, 10, 3, h); c.shadowBlur = 0; }
         }
+        sideLight();
+        // neon shop sign running down the wall
+        if (b.neon && b.height > 150){
+            const sx2 = rnd() < 0.5 ? 14 : w - 38, col = NEON_COLORS[Math.floor(rnd() * 4)];
+            box(sx2, 46, 24, 104, '#0c0a1c');
+            c.shadowColor = col; c.shadowBlur = 16; c.strokeStyle = col; c.lineWidth = 2;
+            c.strokeRect(sx2, 46, 24, 104);
+            for (let i = 0; i < 4; i++){ const y = 54 + i * 24; c.beginPath(); c.moveTo(sx2 + 6, y); c.lineTo(sx2 + 18, y); c.moveTo(sx2 + 12, y); c.lineTo(sx2 + 12, y + 14); if (rnd() < 0.6){ c.moveTo(sx2 + 6, y + 7); c.lineTo(sx2 + 18, y + 7); } if (rnd() < 0.6) c.rect(sx2 + 7, y + 9, 10, 6); c.stroke(); }
+            c.shadowBlur = 0;
+        }
+        // roof: cornice and the shadow it casts
+        gear(16); if (w > 130) gear(w - 18);
+        const cap = b.style === 'brickTower' ? '#d8c4ae' : night > 0.5 ? '#4a4478' : '#dfe6ec';
+        box(-5, 0, w + 10, 9, cap); box(-5, 0, w + 10, 2.5, 'rgba(255,255,255,0.6)');
+        box(-5, 7, w + 10, 2, 'rgba(0,0,0,0.25)'); box(0, 9, w, 8, 'rgba(0,0,10,0.26)');
+        return cv;
+    }
 
-        if (b.style === 'spireTower'){
-            const dayColor = lerpColor([160, 170, 190], [100, 110, 135], b.t);
-            const wall = lerpColor(dayColor, [50, 40, 75], b.cyber);
-            const bodyH = fullH * 0.85;
-            const bodyTy = GROUND_Y - camera.y + 60 - bodyH;
-            const bodyW = b.width * 0.7;
-            const bodyTx = sx + (b.width - bodyW) / 2;
-            ctx.fillStyle = rgb(wall);
-            ctx.fillRect(bodyTx, bodyTy, bodyW, bodyH);
-            const litColor = b.neon ? 'rgba(180,120,255,0.55)' : 'rgba(220,230,255,0.5)';
-            drawWindowGrid(bodyTx, bodyTy, bodyW, bodyH, Math.max(2, Math.round(bodyW / 24)), Math.max(4, Math.round(bodyH / 26)), litColor, 0.15);
-            if (b.neon) drawNeonTrim(bodyTx, bodyTy, bodyW, bodyH, b.neonColor, b.seedTint);
-            if (b.searchlight) drawSearchlight(b, bodyTx, bodyTy - fullH * 0.15 - 26);
-            // tapering spire
-            ctx.fillStyle = rgb(wall.map(v => Math.max(0, v - 20)));
-            ctx.beginPath();
-            ctx.moveTo(bodyTx, bodyTy);
-            ctx.lineTo(bodyTx + bodyW, bodyTy);
-            ctx.lineTo(bodyTx + bodyW * 0.5, bodyTy - fullH * 0.15 - 10);
-            ctx.closePath();
-            ctx.fill();
-            // mast + blinking light
-            ctx.strokeStyle = '#8fa0ab';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(bodyTx + bodyW * 0.5, bodyTy - fullH * 0.15 - 10);
-            ctx.lineTo(bodyTx + bodyW * 0.5, bodyTy - fullH * 0.15 - 26);
-            ctx.stroke();
-            ctx.fillStyle = '#ff5a5a';
-            ctx.shadowColor = '#ff5a5a';
-            ctx.shadowBlur = 6;
-            ctx.beginPath();
-            ctx.arc(bodyTx + bodyW * 0.5, bodyTy - fullH * 0.15 - 28, 2.5, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.shadowBlur = 0;
-            return;
-        }
+    function drawBuilding(b){
+        const sx = b.x - camera.x, sy = b.y - camera.y;
+        if (!b.sprite) b.sprite = paintBuilding(b);
+        ctx.drawImage(b.sprite, sx - SPRITE_PAD, sy - SPRITE_TOP, b.sprite.width / SPRITE_RES, b.sprite.height / SPRITE_RES);
+        if (b.searchlight) drawSearchlight(b, sx, sy);
+        if (b.neon) drawNeonTrim(sx - 5, sy, b.width + 10, 9, b.neonColor, b.seedTint);
     }
 
     function drawBuildings(){
         for (const b of buildings){
             const sx = b.x - camera.x;
+            if (sx + b.width < -1500 || sx > W + 1500) b.sprite = null;
             if (sx + b.width < -60 || sx > W + 60) continue;
             drawBuilding(b);
             // rooftop platform ledge (the actual jump surface), always on top for clarity
@@ -2855,6 +3246,12 @@
         // lunges toward the player while delivering the punishing strike
         const lungeDir = Math.sign((player.x + player.w / 2) - (e.x + e.w / 2)) || 1;
         const lungeX = (e.punishLunge || 0) * lungeDir * 22;
+
+        if (e.look){
+            drawLegend(e, sx + e.w / 2 + lungeX, sy + e.h, alpha);
+            drawNeon(e, sx, sy);
+            return; // its tag is drawn after the whole squad
+        }
 
         const isPatroller = e.type === 'swordPatroller';
         const isCharger = e.type === 'chargerSlasher';
@@ -3366,6 +3763,295 @@
         if (e.alive) drawBlockLabel(e, sx, sy);
     }
 
+
+    // ---------- the last stretch's looks ----------
+    // Everything here draws from the feet up: (0,0) is the middle of the
+    // feet, y goes negative upward, and +x is toward the player.
+    function drawLegend(e, x, feetY, alpha){
+        const t = gameTime + (e.squadIndex || 0) * 1.7;
+        const c = e.hitFlash > 0 ? '#ffffff' : e.tint;
+        const dir = player.x + player.w / 2 >= e.x + e.w / 2 ? 1 : -1;
+        const sq = e.squad;
+        // bots you can't hit right now stand dimmed
+        const off = e.alive && ((sq.mode === 'spot' && sq.lit !== e.squadIndex)
+            || ((sq.mode === 'order' || sq.mode === 'totem') && e !== squadNext(sq)));
+        const swing = e.punishPose === 'strike' ? 1.3 : e.punishPose === 'block' ? -0.7 : Math.sin(t * 2) * 0.08;
+        const glow = n => { ctx.shadowColor = c; ctx.shadowBlur = n; };
+        const poly = (pts, fill, stroke, lw) => {
+            ctx.beginPath();
+            for (let i = 0; i < pts.length; i += 2) ctx[i ? 'lineTo' : 'moveTo'](pts[i], pts[i + 1]);
+            ctx.closePath();
+            if (fill){ ctx.fillStyle = fill; ctx.fill(); }
+            if (stroke){ ctx.strokeStyle = stroke; ctx.lineWidth = lw || 1.5; ctx.stroke(); }
+        };
+        const dot = (px, py, r, fill) => { ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(px, py, r, 0, 7); ctx.fill(); };
+        const blade = (px, py, ang, len, wid) => {
+            ctx.save();
+            ctx.translate(px, py); ctx.rotate(ang);
+            glow(16);
+            poly([-wid, 0, -wid * 0.8, -len * 0.85, wid * 0.6, -len, wid, 0], '#ffffff', c, 2);
+            ctx.shadowBlur = 0;
+            poly([-wid - 4, 0, wid + 4, 0, wid + 2, 3, -wid - 2, 3], '#ffcf3d');
+            ctx.fillStyle = '#15171d'; ctx.fillRect(-1.5, 3, 3, 9);
+            ctx.restore();
+        };
+        const cape = (top, half, len, fill) => {
+            const w1 = Math.sin(t * 2.6) * 5, w2 = Math.sin(t * 2.6 - 1) * 4;
+            ctx.beginPath();
+            ctx.moveTo(6, top);
+            ctx.quadraticCurveTo(-half * 0.7, top + len * 0.2, -half + w1, top + len * 0.8);
+            ctx.quadraticCurveTo(-half * 0.8, top + len * 0.8, -half * 0.7 + w2, top + len + 2);
+            ctx.quadraticCurveTo(-half * 0.45, top + len * 0.82, -half * 0.3 + w2, top + len);
+            ctx.quadraticCurveTo(0, top + len * 0.5, 6, top);
+            ctx.closePath();
+            ctx.fillStyle = fill; ctx.fill();
+            ctx.strokeStyle = c; ctx.lineWidth = 1.2; ctx.stroke();
+        };
+        const dark = '#14161f', plate = '#2a2e3d';
+
+        ctx.save();
+        ctx.translate(x, feetY);
+        ctx.globalAlpha = alpha * (off ? 0.85 : 1);
+        // spotlight / "your turn" beam
+        if (e.alive && !off && (sq.mode === 'spot' || sq.mode === 'order')){
+            const g = ctx.createLinearGradient(0, -230, 0, 0);
+            g.addColorStop(0, 'rgba(255,255,255,0)');
+            g.addColorStop(1, 'rgba(255,255,220,0.4)');
+            poly([-7, -230, 7, -230, 26, 0, -26, 0], g);
+        }
+        // ground sigil
+        ctx.strokeStyle = c; ctx.lineWidth = 2; glow(14);
+        ctx.beginPath(); ctx.ellipse(0, 0, 26 * (e.big || 1), 5, 0, 0, 7); ctx.stroke();
+        ctx.shadowBlur = 0;
+        const k = (e.big || 1);
+        ctx.scale(dir * k, k);
+
+        if (e.look === 'samurai'){
+            cape(-58, 30, 46, '#3a0d18');
+            blade(-9, -44, -0.9, 46, 2);                       // spare katana on its back
+            poly([-13, 0, -9, -30, 9, -30, 14, 0, 3, 0, 0, -16, -3, 0], dark, c, 1); // hakama
+            poly([-12, -56, 12, -56, 9, -28, -9, -28], plate, c);
+            for (let i = 0; i < 4; i++){ ctx.fillStyle = i % 2 ? c : dark; ctx.fillRect(-9, -52 + i * 6, 18, 2); }
+            for (const sd of [-1, 1]) poly([sd * 8, -60, sd * 22, -54, sd * 20, -42, sd * 11, -46], plate, c); // sode
+            dot(0, -66, 8, dark);
+            poly([-13, -64, -9, -76, 0, -80, 9, -76, 13, -64], plate, c);            // kabuto
+            glow(12);
+            ctx.strokeStyle = '#ffcf3d'; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.arc(0, -84, 13, 0.15, Math.PI - 0.15); ctx.stroke(); // crescent horns
+            ctx.fillStyle = c; ctx.fillRect(-1, -66, 8, 2.5);
+            blade(17, -40, 0.5 + swing, 56, 2.2);
+        } else if (e.look === 'wraith'){
+            ctx.translate(0, -8 + Math.sin(t * 2.2) * 5);
+            for (let ghost = 2; ghost >= 0; ghost--){
+                ctx.save();
+                if (ghost) ctx.globalAlpha *= 0.16;
+                ctx.translate(-ghost * 8, ghost * 2);
+                ctx.beginPath();
+                ctx.moveTo(0, -84);
+                ctx.quadraticCurveTo(20, -78, 17, -52);
+                ctx.quadraticCurveTo(25, -22, 18, 0);
+                for (let i = 0; i <= 6; i++) ctx.lineTo(18 - i * 6, (i % 2 ? -9 : 1) + Math.sin(t * 5 + i) * 3);
+                ctx.quadraticCurveTo(-24, -30, -17, -52);
+                ctx.quadraticCurveTo(-20, -78, 0, -84);
+                const g = ctx.createLinearGradient(0, -84, 0, 4);
+                g.addColorStop(0, '#171226'); g.addColorStop(0.65, '#1d1733'); g.addColorStop(1, c);
+                ctx.fillStyle = g; ctx.fill();
+                ctx.strokeStyle = c; ctx.lineWidth = 1.5; ctx.stroke();
+                ctx.restore();
+            }
+            ctx.fillStyle = '#000'; ctx.beginPath(); ctx.ellipse(3, -66, 10, 12, 0, 0, 7); ctx.fill();
+            glow(14); dot(0, -67, 2.4, c); dot(8, -67, 2.4, c);
+            ctx.strokeStyle = c; ctx.lineWidth = 1;
+            ctx.beginPath(); ctx.moveTo(-1, -60); for (let i = 0; i < 5; i++) ctx.lineTo(1 + i * 2, -60 + (i % 2 ? 2 : -1)); ctx.stroke();
+            ctx.shadowBlur = 0;
+            ctx.save(); ctx.translate(19, -38); ctx.rotate(0.15 + swing);        // scythe
+            ctx.strokeStyle = '#3b3350'; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(0, 32); ctx.lineTo(0, -52); ctx.stroke();
+            glow(18);
+            ctx.beginPath(); ctx.moveTo(0, -54); ctx.quadraticCurveTo(34, -58, 40, -24); ctx.quadraticCurveTo(26, -44, 0, -44); ctx.closePath();
+            ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.stroke();
+            ctx.restore();
+        } else if (e.look === 'mech'){
+            for (const sd of [-1, 1]){
+                poly([sd * 4, -26, sd * 15, -26, sd * 18, -10, sd * 20, 0, sd * 5, 0, sd * 7, -12], plate, c, 1);
+                dot(sd * 12, -15, 3, c);
+            }
+            poly([-22, -62, 22, -62, 16, -30, 8, -24, -8, -24, -16, -30], plate, c, 2);
+            poly([-10, -60, 10, -60, 6, -48, -6, -48], dark);
+            for (const sd of [-1, 1]){
+                poly([sd * 14, -72, sd * 31, -70, sd * 32, -52, sd * 18, -52], dark, c, 2);  // missile pods
+                for (let i = 0; i < 4; i++) dot(sd * (20 + (i % 2) * 6), -67 + (i >> 1) * 8, 2, Math.sin(t * 6 + i) > 0 ? '#ff3b3b' : '#5b1010');
+                const ay = sd > 0 ? swing * 14 : 0;
+                poly([sd * 23, -52, sd * 30, -52, sd * 31, -30 + ay, sd * 22, -30 + ay], plate);
+                poly([sd * 20, -31 + ay, sd * 34, -31 + ay, sd * 34, -18 + ay, sd * 20, -18 + ay], dark, c, 2); // fists
+            }
+            poly([-8, -62, -7, -74, 7, -74, 9, -62], plate, c);
+            glow(16);
+            ctx.fillStyle = c; ctx.fillRect(-2, -70, 10, 3);
+            dot(0, -42, 5 + Math.sin(t * 5), '#fff');
+            ctx.strokeStyle = c; ctx.lineWidth = 2.5;
+            for (let i = 0; i < 3; i++){ ctx.beginPath(); ctx.arc(0, -42, 9, t * 2 + i * 2.1, t * 2 + i * 2.1 + 1.3); ctx.stroke(); }
+            ctx.shadowBlur = 0;
+            for (let i = 0; i < 3; i++){                                              // exhaust
+                const q = (t * 0.8 + i / 3) % 1;
+                ctx.save(); ctx.globalAlpha *= (1 - q) * 0.4; dot(-20 - q * 8, -72 - q * 24, 3 + q * 6, '#e8e8f0'); ctx.restore();
+            }
+        } else if (e.look === 'knight'){
+            ctx.translate(0, -5 + Math.sin(t * 2) * 3);
+            glow(16);
+            for (const sd of [-1, 1]) for (let i = 0; i < 4; i++){                    // energy wings
+                ctx.save();
+                ctx.translate(sd * 6, -54);
+                ctx.rotate(sd * (0.5 + i * 0.33 + Math.sin(t * 2.5) * 0.08));
+                ctx.globalAlpha *= 0.75 - i * 0.1;
+                poly([-3, 0, sd * 2, -52 + i * 7, 4, 0], c);
+                ctx.restore();
+            }
+            ctx.strokeStyle = c; ctx.lineWidth = 2.5;
+            ctx.beginPath(); ctx.ellipse(0, -90, 13, 4, 0, 0, 7); ctx.stroke();       // halo
+            ctx.shadowBlur = 0;
+            poly([-11, -28, -2, -28, -3, 0, -9, 2], '#dfe4ee', c, 1);
+            poly([2, -28, 11, -28, 9, 2, 3, 0], '#c3cad8', c, 1);
+            poly([-14, -58, 14, -58, 10, -28, 0, -22, -10, -28], '#e9edf5', c);
+            poly([0, -52, 5, -45, 0, -36, -5, -45], c);
+            for (const sd of [-1, 1]) poly([sd * 9, -62, sd * 21, -60, sd * 24, -48, sd * 13, -50], '#ffffff', '#ffcf3d');
+            poly([-9, -60, -9, -74, 0, -82, 9, -74, 9, -62, 4, -58], '#f3f5fa', c);
+            poly([-5, -76, -20, -90, -16, -78, -8, -70], c);                           // plume
+            ctx.fillStyle = '#111'; ctx.fillRect(-1, -71, 10, 5);
+            glow(10); ctx.fillStyle = c; ctx.fillRect(1, -69.5, 7, 2);
+            blade(19, -36, 0.25 + swing, 68, 4.5);
+        } else if (e.look === 'spider'){
+            const by = -38 + Math.sin(t * 3) * 2;
+            for (const sd of [-1, 1]) for (let i = 0; i < 4; i++){
+                const lift = Math.max(0, Math.sin(t * 5 + i * 1.6 + (sd > 0 ? 0 : 3))) * 5;
+                const kx = sd * (18 + i * 5), ky = by - 22 + i * 8, fx = sd * (14 + i * 9);
+                ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+                ctx.strokeStyle = dark; ctx.lineWidth = 5;
+                ctx.beginPath(); ctx.moveTo(sd * 6, by); ctx.lineTo(kx, ky); ctx.lineTo(fx, -lift); ctx.stroke();
+                ctx.strokeStyle = c; ctx.lineWidth = 1.4; ctx.stroke();
+                dot(kx, ky, 2.6, c);
+            }
+            ctx.fillStyle = dark; ctx.strokeStyle = c; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.ellipse(-12, by - 9, 19, 15, 0.3, 0, 7); ctx.fill(); ctx.stroke();
+            glow(14);
+            poly([-18, by - 17, -6, by - 17, -12, by - 10], c);                        // hourglass
+            poly([-18, by - 2, -6, by - 2, -12, by - 10], c);
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = plate; ctx.beginPath(); ctx.ellipse(9, by, 13, 11, 0, 0, 7); ctx.fill(); ctx.stroke();
+            glow(10);
+            for (const [ex, ey, r] of [[14, -4, 3.2], [8, -6, 2.4], [18, 0, 2.2], [12, 2, 1.8], [4, -3, 1.6], [17, -7, 1.6]]) dot(ex, by + ey, r, c);
+            blade(17, by + 8, 1.9 + swing, 24, 2); blade(12, by + 8, 2.3 + swing, 22, 2); // fangs
+        } else if (e.look === 'crystal'){
+            const cy = -48 + Math.sin(t * 2) * 5;
+            const orbit = front => {
+                for (let i = 0; i < 8; i++){
+                    const a = t * 1.4 + i * Math.PI / 4;
+                    if ((Math.sin(a) > 0) !== front) continue;
+                    ctx.save();
+                    ctx.translate(Math.cos(a) * 36, cy + Math.sin(a) * 11 + Math.sin(t * 3 + i) * 5);
+                    ctx.rotate(a * 0.6);
+                    const z = front ? 1.15 : 0.75;
+                    poly([0, -10 * z, 4 * z, 0, 0, 10 * z, -4 * z, 0], front ? '#f4ffff' : c, c);
+                    ctx.restore();
+                }
+            };
+            glow(14);
+            orbit(false);
+            poly([0, cy - 36, 20, cy - 6, 0, cy + 38, -20, cy - 6], c, '#fff', 2);
+            ctx.shadowBlur = 0;
+            poly([0, cy - 36, 20, cy - 6, 0, cy - 2], 'rgba(255,255,255,0.65)');
+            poly([0, cy - 36, -20, cy - 6, 0, cy - 2], 'rgba(255,255,255,0.35)');
+            poly([0, cy - 2, 20, cy - 6, 0, cy + 38], 'rgba(0,0,40,0.28)');
+            poly([0, cy - 2, -20, cy - 6, 0, cy + 38], 'rgba(0,0,40,0.48)');
+            poly([-10, cy - 12, -2, cy - 7, -9, cy - 6], '#0b1030'); poly([10, cy - 12, 2, cy - 7, 9, cy - 6], '#0b1030'); // mask
+            glow(12);
+            ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.3;                              // lightning to the roof
+            ctx.beginPath(); ctx.moveTo(0, cy + 38);
+            for (let i = 1; i < 5; i++) ctx.lineTo(Math.sin(t * 31 + i * 9) * 6, cy + 38 + (-cy - 38) * i / 4);
+            ctx.stroke();
+            orbit(true);
+            if (e.punishPose === 'strike') blade(24, cy, 1.3, 46, 5);
+        } else if (e.look === 'dragon'){
+            const flap = Math.sin(t * 4) * 9;
+            for (const sd of [-1, 1]){                                                  // wings
+                ctx.save();
+                ctx.translate(-5, -50);
+                poly([0, 0, sd * 22 - 6, -34 + flap, sd * 46 - 6, -24 + flap * 1.6, sd * 38 - 4, -6 + flap, sd * 27 - 4, 2, sd * 15, 10], c + 'aa', c, 2);
+                ctx.strokeStyle = dark; ctx.lineWidth = 2;
+                for (const [wx, wy] of [[46, -24], [38, -6], [27, 2]]){ ctx.beginPath(); ctx.moveTo(sd * 22 - 6, -34 + flap); ctx.lineTo(sd * wx - 5, wy + flap); ctx.stroke(); }
+                ctx.restore();
+            }
+            ctx.strokeStyle = plate; ctx.lineWidth = 6; ctx.lineCap = 'round';          // tail
+            ctx.beginPath(); ctx.moveTo(-8, -18); ctx.quadraticCurveTo(-32, -4, -38, -20 + Math.sin(t * 3) * 6); ctx.stroke();
+            poly([-38, -30 + Math.sin(t * 3) * 6, -31, -20 + Math.sin(t * 3) * 6, -44, -16 + Math.sin(t * 3) * 6], c);
+            for (const sd of [-1, 1]) poly([sd * 3, -24, sd * 12, -24, sd * 9, -10, sd * 14, 0, sd * 2, 0], dark, c);
+            poly([-12, -56, 9, -58, 12, -30, 4, -20, -10, -22], plate, c, 2);
+            for (let i = 0; i < 4; i++) poly([-3 + i, -50 + i * 7, 10, -51 + i * 7, 8, -46 + i * 7, -2 + i, -45 + i * 7], c + '88');
+            poly([-4, -54, -2, -72, 12, -74, 9, -52], plate, c);
+            poly([-4, -70, 2, -84, 16, -84, 34, -75, 33, -70, 10, -68], dark, c, 2);     // skull
+            const jaw = 4 + Math.abs(Math.sin(t * 2.4)) * 5 + (e.punishPose ? 5 : 0);
+            poly([8, -68, 30, -68 + jaw, 27, -64 + jaw, 6, -63], dark, c, 2);
+            for (let i = 0; i < 4; i++) poly([14 + i * 5, -70, 17 + i * 5, -70, 15.5 + i * 5, -65], '#fff');
+            poly([0, -82, -20, -98, -8, -80], '#f2e6c8', c); poly([6, -84, -8, -104, 1, -84], '#f2e6c8', c);
+            glow(14); dot(14, -77, 2.6, '#fff');
+            for (let i = 0; i < 8; i++){                                                 // breath
+                const q = (t * 1.5 + i / 8) % 1, reach = e.punishPose ? 60 : 24;
+                ctx.save(); ctx.globalAlpha *= 1 - q;
+                dot(32 + q * reach, -66 + Math.sin(i * 5 + t * 9) * 6 * q, 2 + q * 5, q < 0.4 ? '#fff6c0' : c);
+                ctx.restore();
+            }
+        } else if (e.look === 'emperor'){
+            ctx.translate(0, -8 + Math.sin(t * 1.6) * 3);
+            glow(16);
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 3; i++){                                                 // turning rings
+                ctx.save(); ctx.translate(0, -52); ctx.rotate(t * (i % 2 ? -0.6 : 0.5) + i);
+                ctx.strokeStyle = ['#ffcf3d', '#ff3fd2', '#3df2ff'][i];
+                ctx.setLineDash([16, 7, 3, 7]);
+                ctx.beginPath(); ctx.arc(0, 0, 40 + i * 6, 0, 7); ctx.stroke(); ctx.restore();
+            }
+            for (let i = 0; i < 6; i++){                                                 // one sword per phase left to fight
+                const left = e.bossPhases.length - 1 - e.bossPhase;
+                if (i >= left) break;
+                const a = -Math.PI / 2 + (i - (left - 1) / 2) * 0.5;
+                blade(Math.cos(a) * 46, -52 + Math.sin(a) * 46, a + Math.PI / 2, 26, 2);
+            }
+            ctx.shadowBlur = 0;
+            cape(-62, 40, 62, '#0b0720');
+            for (let i = 0; i < 9; i++) if (Math.sin(t * 2 + i * 4) > -0.3) dot(-8 - (i * 7) % 24, -44 + (i * 13) % 40, 0.9, '#fff'); // stars in the cape
+            poly([-11, -28, -1, -28, -3, 2, -10, 2], '#1a1433', '#ffcf3d');
+            poly([1, -28, 11, -28, 10, 2, 3, 2], '#1a1433', '#ffcf3d');
+            poly([-16, -62, 16, -62, 11, -30, 0, -22, -11, -30], '#241a4a', '#ffcf3d', 2);
+            for (const sd of [-1, 1]) poly([sd * 9, -66, sd * 30, -74, sd * 25, -54, sd * 13, -52], '#33246b', '#ffcf3d', 2);
+            glow(18); dot(0, -47, 5 + Math.sin(t * 4), '#ff3fd2'); dot(0, -47, 2.5, '#fff'); ctx.shadowBlur = 0;
+            poly([-9, -62, -10, -76, 10, -76, 10, -64, 4, -59], '#0d0a1c', '#ffcf3d');
+            poly([-11, -76, -14, -92, -6, -83, 0, -98, 6, -83, 14, -92, 11, -76], '#ffcf3d', '#fff');
+            dot(0, -81, 2, '#ff3fd2');
+            glow(14); poly([0, -71, 9, -73, 8, -69], '#ff3b3b');
+            for (let i = 0; i < 5; i++){ const q = (t + i / 5) % 1; ctx.save(); ctx.globalAlpha *= 1 - q; dot(5 - q * 14, -72 - q * 14, 2 * (1 - q), '#ff3b3b'); ctx.restore(); }
+            blade(21, -38, 0.3 + swing, 74, 5);
+        }
+        ctx.restore();
+    }
+
+    function drawVictory(){
+        if (victoryTimer <= 0) return;
+        ctx.save();
+        for (let i = 0; i < 90; i++){
+            ctx.fillStyle = ['#ffcf3d', '#ff3fd2', '#3df2ff', '#3dff7a', '#ffffff'][i % 5];
+            ctx.fillRect((i * 137.5 + Math.sin(gameTime * 2 + i) * 20) % W, (i * 61 + gameTime * (90 + i % 7 * 20)) % H, 6, 9);
+        }
+        ctx.textAlign = 'center';
+        roundRect(W / 2 - 250, H * 0.3, 500, 110, 16);
+        ctx.fillStyle = 'rgba(255,255,255,0.94)'; ctx.fill();
+        ctx.fillStyle = '#1565c0'; ctx.font = 'bold 40px sans-serif';
+        ctx.fillText('CITY SAVED!', W / 2, H * 0.3 + 52);
+        ctx.font = 'bold 17px sans-serif'; ctx.fillStyle = '#33475b';
+        ctx.fillText('The Emperor has fallen. You beat Tech Fighter!', W / 2, H * 0.3 + 85);
+        ctx.restore();
+    }
+
+
     // what this enemy blocks, as a small readable tag above its head
     // the BLOCKS text, with the tagger's graffiti over one letter
     function blocksText(e){
@@ -3376,6 +4062,7 @@
     function enemyBlockLabel(e){
         if (e.noLabel) return '';
         if (e.labelFrom) e = e.labelFrom;
+        if (e.squad && e.squad.leader) return sharedTag(e);
         if (e.billboardOn != null) return 'CHECK THE BILLBOARD →';
         const phase = e.bossPhases ? 'PHASE ' + (e.bossPhase + 1) + '/' + e.bossPhases.length : '';
         if (!e.blocks){
@@ -3402,18 +4089,25 @@
         if (e.beat) text += ' · ON THE BEAT';
         if (e.traffic) text += ' · GO ON GREEN';
         text = neonLabel(e, text);
-        return phase ? phase + ' · ' + text : text;
+        if (!e.blocks.length && !e.simon) text = '';
+        return squadPrefix(e) + (phase ? phase + ' · ' + text : text);
     }
 
     function drawBlockLabel(e, sx, sy){
         const text = enemyBlockLabel(e);
         if (!text) return;
-        const cx2 = sx + e.w / 2;
+        const cx2 = sx + e.w / 2 + (e.labelSide ? e.labelSide * 190 : 0);
         const topY = sy - e.h * 0.5 - 16 - (e.labelLift || 0);
         ctx.save();
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
         const padX = 8, padY = 5;
+        if (e.look && !e.labelSide){
+            ctx.strokeStyle = e.tint;
+            ctx.globalAlpha = 0.5;
+            ctx.beginPath(); ctx.moveTo(cx2, topY); ctx.lineTo(cx2, sy - 24); ctx.stroke();
+            ctx.globalAlpha = 1;
+        }
         const textW = ctx.measureText(text).width;
         const boxW = textW + padX * 2, boxH = 16 + padY;
         roundRect(cx2 - boxW / 2, topY - boxH, boxW, boxH, 6);
@@ -3423,7 +4117,7 @@
         const shifted = e.shiftFlash > 0;
         const onBeat = e.beat && (e.beatClock < e.beatWindow || e.beatClock > e.beat - e.beatWindow);
         const lightColor = e.light === 'red' ? '#ff3b3b' : e.light === 'yellow' ? '#ffcf3d' : e.light === 'green' ? '#3dff7a' : null;
-        ctx.strokeStyle = shifted ? '#4fa3ff' : onBeat ? '#ff3fd2' : lightColor || '#ff5a3d';
+        ctx.strokeStyle = shifted ? '#4fa3ff' : onBeat ? '#ff3fd2' : lightColor || (e.look && e.tint) || '#ff5a3d';
         ctx.lineWidth = shifted || onBeat ? 2.4 : lightColor ? 2 : 1.2;
         ctx.stroke();
         ctx.fillStyle = shifted ? '#cfe6ff' : '#ffb3a0';
@@ -3487,6 +4181,10 @@
                 ctx.restore();
             } else drawEnemy(e);
         }
+        for (const e of enemies){
+            const sx = e.x - camera.x;
+            if (e.look && e.alive && sx > -100 && sx < W + 100) drawBlockLabel(e, sx, e.y - camera.y);
+        }
     }
 
     // blackout: the city around the blackout bot goes dark (drawn between
@@ -3502,7 +4200,7 @@
             ctx.restore();
         }
         for (const e of enemies){
-            if (e.blackout && e.alive && e.flash > 0){
+            if (e.blackout && e.alive && e.dark && e.flash > 0){
                 ctx.save();
                 ctx.fillStyle = 'rgba(255,255,255,' + (e.flash / 0.14) * 0.35 + ')';
                 ctx.fillRect(0, 0, W, H);
@@ -3570,53 +4268,73 @@
         const walk = player.onGround ? Math.sin(player.runPhase) : 0;
         const jumpPose = !player.onGround;
 
-        // legs
-        ctx.fillStyle = '#5b6b78';
-        ctx.save();
-        ctx.translate(-6, player.h * 0.12);
-        ctx.rotate(jumpPose ? -0.35 : walk * 0.5);
-        ctx.fillRect(-4, 0, 8, player.h * 0.34);
-        ctx.fillStyle = '#37474f';
-        ctx.fillRect(-5, player.h * 0.34 - 2, 10, 5);
-        ctx.restore();
-
-        ctx.fillStyle = '#5b6b78';
-        ctx.save();
-        ctx.translate(6, player.h * 0.12);
-        ctx.rotate(kickE > 0.02 ? lerp(0.3, -1.3, kickE) : (jumpPose ? 0.5 : -walk * 0.5));
-        ctx.fillRect(-4, 0, 8, player.h * 0.34);
-        ctx.fillStyle = '#37474f';
-        ctx.fillRect(-5, player.h * 0.34 - 2, 10, 5);
-        ctx.restore();
-
-        // torso
-        const torsoGrad = ctx.createLinearGradient(-11, -player.h*0.22, 11, player.h*0.14);
-        torsoGrad.addColorStop(0, '#c7d2d8');
-        torsoGrad.addColorStop(0.5, '#8fa0ab');
-        torsoGrad.addColorStop(1, '#5c6b76');
-        ctx.fillStyle = torsoGrad;
-        roundRect(-11, -player.h * 0.22, 22, player.h * 0.38, 5);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(20,30,38,0.45)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        // chest core light
-        ctx.fillStyle = '#4fd8ff';
-        ctx.shadowColor = '#4fd8ff';
-        ctx.shadowBlur = 8;
-        ctx.beginPath();
-        ctx.arc(0, -player.h * 0.06, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowBlur = 0;
+        const metal = (x0, x1) => {
+            const g = ctx.createLinearGradient(x0, 0, x1, 0);
+            g.addColorStop(0, '#8796a8'); g.addColorStop(0.35, '#ffffff'); g.addColorStop(0.7, '#d3deea'); g.addColorStop(1, '#8a9db3');
+            return g;
+        };
+        // trailing scarf
+        const stream = Math.min(1, Math.abs(player.vx) / 200 + (jumpPose ? 0.4 : 0));
+        for (let i = 0; i < 2; i++){
+            const wv = Math.sin(gameTime * 9 + i) * 4, drop = 24 * (1 - stream) + i * 5;
+            ctx.fillStyle = i ? '#1565c0' : '#2f8dff';
+            ctx.beginPath();
+            ctx.moveTo(-3, -player.h * 0.25);
+            ctx.quadraticCurveTo(-20, -player.h * 0.27 + wv + drop * 0.3, -34 - stream * 12, -player.h * 0.24 + wv * 1.4 + drop);
+            ctx.lineTo(-32 - stream * 12, -player.h * 0.17 + wv * 1.4 + drop);
+            ctx.quadraticCurveTo(-18, -player.h * 0.2 + wv + drop * 0.3, -3, -player.h * 0.19);
+            ctx.fill();
+        }
+        // legs: thigh, knee, shin, boot
+        const leg = (x, ang, bend, far) => {
+            const L = player.h * 0.19;
+            ctx.save();
+            ctx.translate(x, player.h * 0.12);
+            ctx.rotate(ang);
+            ctx.fillStyle = far ? '#4a5868' : '#5d6e80'; roundRect(-4, -1, 8, L + 2, 3); ctx.fill();
+            ctx.translate(0, L);
+            ctx.rotate(bend);
+            ctx.fillStyle = far ? '#9aa9ba' : metal(-5, 5); roundRect(-5, 0, 10, L - 1, 3); ctx.fill();
+            ctx.strokeStyle = '#33475b'; ctx.lineWidth = 0.8; ctx.stroke();
+            ctx.fillStyle = '#4fd8ff'; ctx.fillRect(-1, 3, 2, L - 8);
+            ctx.fillStyle = '#1f4f8f'; roundRect(-5, L - 4, 13, 5, 2); ctx.fill();
+            ctx.fillStyle = '#2f8dff'; ctx.beginPath(); ctx.arc(0, 0, 3.4, 0, 7); ctx.fill();
+            ctx.restore();
+        };
+        leg(-5, jumpPose ? 0.25 : walk * 0.65, jumpPose ? 0.9 : Math.max(0, walk) * 0.7, true);
+        leg(5, kickE > 0.02 ? lerp(0.3, -1.3, kickE) : (jumpPose ? -0.7 : -walk * 0.65), kickE > 0.02 ? 0 : (jumpPose ? 1.0 : Math.max(0, -walk) * 0.7), false);
 
         // back arm
-        ctx.fillStyle = '#8fa0ab';
         ctx.save();
-        ctx.translate(-11, -player.h * 0.16);
-        ctx.rotate(jumpPose ? -0.9 : -walk * 0.5);
-        ctx.fillRect(-4, 0, 8, player.h * 0.26);
+        ctx.translate(-10, -player.h * 0.16);
+        ctx.rotate(jumpPose ? 0.9 : walk * 0.6);
+        ctx.fillStyle = '#5d6e80'; roundRect(-3.5, 0, 7, player.h * 0.15, 3); ctx.fill();
+        ctx.fillStyle = '#9aa9ba'; roundRect(-4.5, player.h * 0.13, 9, player.h * 0.14, 3); ctx.fill();
         ctx.restore();
+
+        // waist and armoured chest
+        ctx.fillStyle = '#33475b';
+        roundRect(-7, player.h * 0.02, 14, player.h * 0.14, 3); ctx.fill();
+        ctx.fillStyle = '#1f4f8f';
+        roundRect(-9, player.h * 0.1, 18, 6, 2); ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(-13, -player.h * 0.22); ctx.lineTo(13, -player.h * 0.22);
+        ctx.lineTo(11, -player.h * 0.02); ctx.lineTo(6, player.h * 0.07);
+        ctx.lineTo(-6, player.h * 0.07); ctx.lineTo(-11, -player.h * 0.02);
+        ctx.closePath();
+        ctx.fillStyle = metal(-13, 13); ctx.fill();
+        ctx.strokeStyle = '#33475b'; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.fillStyle = '#2f8dff';
+        for (const sd of [-1, 1]){ ctx.beginPath(); ctx.moveTo(sd * 12, -player.h * 0.21); ctx.lineTo(sd * 4, -player.h * 0.21); ctx.lineTo(sd * 9, -player.h * 0.08); ctx.fill(); }
+        ctx.save();
+        ctx.shadowColor = '#4fd8ff'; ctx.shadowBlur = 18;
+        ctx.fillStyle = '#4fd8ff'; ctx.beginPath(); ctx.arc(0, -player.h * 0.07, 4.6, 0, 7); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -player.h * 0.07, 2 + Math.sin(gameTime * 4) * 0.5, 0, 7); ctx.fill();
+        ctx.restore();
+        ctx.fillStyle = '#2f8dff';
+        roundRect(-9, -player.h * 0.255, 18, 6, 3); ctx.fill(); // scarf wrap
+        ctx.fillStyle = metal(-18, -6);
+        ctx.beginPath(); ctx.arc(-12, -player.h * 0.18, 6, 0, 7); ctx.fill(); ctx.stroke();
 
         // front (sword) arm — pose depends on combat state
         const swordLen = player.h * 0.58;
@@ -3667,45 +4385,31 @@
         ctx.save();
         ctx.translate(11, -player.h * 0.16);
         ctx.rotate(swordArmAngle);
-        ctx.fillStyle = '#8fa0ab';
-        ctx.fillRect(-4, 0, 8, player.h * 0.26);
+        ctx.fillStyle = '#5d6e80'; roundRect(-3.5, 0, 7, player.h * 0.15, 3); ctx.fill();
+        ctx.fillStyle = metal(-5, 5); roundRect(-5, player.h * 0.12, 10, player.h * 0.15, 3); ctx.fill();
+        ctx.beginPath(); ctx.arc(0, -1, 6.5, 0, 7); ctx.fill(); ctx.strokeStyle = '#33475b'; ctx.lineWidth = 1; ctx.stroke();
         ctx.save();
-        ctx.globalAlpha = swordAlpha;
+        ctx.globalAlpha = Math.max(0.85, swordAlpha);
         ctx.translate(0, player.h * 0.24);
         drawBlade(swordLen, 9, glowColor, player.combatPose !== 'idle' ? 1 : 0.4);
         ctx.restore();
         ctx.restore();
 
-        // head
-        ctx.fillStyle = '#c7d2d8';
-        roundRect(-9, -player.h * 0.46, 18, 16, 4);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(20,30,38,0.45)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        // visor
-        ctx.fillStyle = '#0d1b22';
-        roundRect(-7, -player.h * 0.43, 14, 6, 2);
-        ctx.fill();
-        ctx.fillStyle = '#4fd8ff';
-        ctx.shadowColor = '#4fd8ff';
-        ctx.shadowBlur = 6;
-        ctx.fillRect(-5, -player.h * 0.42, 10, 3);
-        ctx.shadowBlur = 0;
-
-        // antenna
-        ctx.strokeStyle = '#8fa0ab';
-        ctx.lineWidth = 2;
+        // helmet
+        const hy = -player.h * 0.36;
         ctx.beginPath();
-        ctx.moveTo(0, -player.h * 0.46);
-        ctx.lineTo(0, -player.h * 0.56);
-        ctx.stroke();
-        ctx.fillStyle = '#ff5a5a';
-        ctx.beginPath();
-        ctx.arc(0, -player.h * 0.57, 2.5, 0, Math.PI * 2);
-        ctx.fill();
-
+        ctx.moveTo(-9, hy + 8); ctx.quadraticCurveTo(-12, hy - 10, 0, hy - 11);
+        ctx.quadraticCurveTo(12, hy - 10, 11, hy + 1); ctx.lineTo(7, hy + 9); ctx.closePath();
+        ctx.fillStyle = metal(-11, 11); ctx.fill();
+        ctx.strokeStyle = '#33475b'; ctx.lineWidth = 1.2; ctx.stroke();
+        ctx.fillStyle = '#2f8dff'; // swept-back fin
+        ctx.beginPath(); ctx.moveTo(3, hy - 11); ctx.lineTo(-15, hy - 19); ctx.lineTo(-8, hy - 6); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#0b1826';
+        ctx.beginPath(); ctx.moveTo(-5, hy - 4); ctx.lineTo(11, hy - 4); ctx.lineTo(9, hy + 4); ctx.lineTo(-3, hy + 2); ctx.closePath(); ctx.fill();
+        ctx.save();
+        ctx.shadowColor = '#4fd8ff'; ctx.shadowBlur = 16; ctx.fillStyle = '#7ff0ff';
+        ctx.beginPath(); ctx.moveTo(-2, hy - 2); ctx.lineTo(10, hy - 2.5); ctx.lineTo(9, hy + 1); ctx.lineTo(0, hy); ctx.closePath(); ctx.fill();
+        ctx.restore();
         ctx.restore();
     }
 
@@ -3719,16 +4423,47 @@
         ctx.closePath();
     }
 
+    const bloomCanvas = document.createElement('canvas');
+    bloomCanvas.width = 120; bloomCanvas.height = 68;
+    const bloomCtx = bloomCanvas.getContext('2d');
+    const vignette = ctx.createRadialGradient(W / 2, H / 2, H * 0.55, W / 2, H / 2, H * 1.1);
+    vignette.addColorStop(0, 'rgba(10,10,40,0)');
+    vignette.addColorStop(1, 'rgba(10,10,40,0.3)');
+
     function render(){
         drawBackground();
         drawBuildings();
         drawEnemies();
         drawBlackout();
+        const under = buildingAt(player.x + player.w / 2);
+        if (under && under.y >= player.y + player.h - 2){
+            const lift = under.y - player.y - player.h;
+            ctx.fillStyle = `rgba(0,0,20,${Math.max(0.06, 0.32 - lift * 0.002)})`;
+            ctx.beginPath();
+            ctx.ellipse(player.x + player.w / 2 - camera.x, under.y - camera.y + 2, Math.max(8, 20 - lift * 0.06), 3.5, 0, 0, 7);
+            ctx.fill();
+        }
         drawRobot();
         for (const fx of effects){
             const progress = (gameTime - fx.start) / fx.duration;
             drawSparkBurst(fx.x - camera.x, fx.y - camera.y, fx.color, progress);
         }
+        // bloom: bright things bleed light, more so at night
+        const nightNow = smoothstep(0.4, 0.8, currentProgress());
+        bloomCtx.globalCompositeOperation = 'copy';
+        bloomCtx.drawImage(canvas, 0, 0, bloomCanvas.width, bloomCanvas.height);
+        ctx.save();
+        ctx.globalCompositeOperation = 'soft-light';
+        ctx.globalAlpha = 0.22 + 0.1 * nightNow;
+        ctx.drawImage(bloomCanvas, 0, 0, W, H);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.05 + 0.15 * nightNow;
+        ctx.drawImage(bloomCanvas, 0, 0, W, H);
+        ctx.restore();
+        ctx.fillStyle = vignette;
+        ctx.fillRect(0, 0, W, H);
+        drawVictory();
+        drawMoveToast();
         if (deathFlash > 0){
             ctx.save();
             ctx.globalAlpha = (deathFlash / 0.3) * 0.55;
