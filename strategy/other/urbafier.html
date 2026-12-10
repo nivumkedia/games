@@ -42,13 +42,16 @@
         #top-bar.level-up-anim { animation: levelUp 0.4s ease; }
 
         /* ── Grid ──────────────────────────── */
-        #grid-wrap { }
+        /* Floor camera: the grid leans back like a floor seen from the front.
+           The vanishing point follows the middle of the screen (see updateFloorCamera). */
+        #grid-wrap { perspective: 650px; }
+        #grid { --tilt: 52deg; transform: rotateX(var(--tilt)); transform-style: preserve-3d; }
         #grid {
             display: grid;
             grid-template-columns: repeat(80, 56px);
             gap: 2px;
             background: rgba(0,0,0,0.12);
-            border-radius: 18px; overflow: hidden;
+            border-radius: 18px;
             box-shadow: 0 4px 20px rgba(0,0,0,0.15);
         }
         #grid.build-mode { cursor: crosshair; }
@@ -58,25 +61,95 @@
             display: flex; flex-direction: column;
             align-items: center; justify-content: center;
             cursor: pointer; position: relative;
-            transition: transform 0.1s;
+            transition: transform 0.1s, translate 0.45s ease-out, filter 0.45s;
         }
-        .tile:active { transform: scale(0.93); }
+        /* Press feedback without moving the tile (moving it made clicks miss) */
+        .tile::after {
+            content: ''; position: absolute; inset: 0; border-radius: inherit;
+            background: rgba(255,255,255,0.28); opacity: 0; pointer-events: none;
+            transition: opacity 0.15s;
+        }
+        .tile.pressed::after { opacity: 1; transition: none; }
 
-        .tile.empty   { background: #7CC44E; }
-        .tile.empty .tile-label { font-size: 8px; font-weight: 700; color: rgba(255,255,255,0.9); margin-top: 2px; }
+        /* Empty farm tile: a 3D brown floor tile (raised top, darker sides) */
+        .tile.empty {
+            background:
+                linear-gradient(135deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0) 45%),
+                repeating-linear-gradient(90deg, rgba(0,0,0,0.05) 0 2px, transparent 2px 9px),
+                linear-gradient(180deg, #B07A4C 0%, #96633A 100%);
+            box-shadow:
+                inset 0 2px 0 rgba(255,235,205,0.40),
+                inset 0 -2px 0 rgba(70,40,18,0.55),
+                inset 2px 0 0 rgba(255,235,205,0.18),
+                inset -2px 0 0 rgba(70,40,18,0.35);
+        }
+        .tile.empty .tile-label { font-size: 8px; font-weight: 700; color: rgba(255,248,235,0.95); margin-top: 2px; text-shadow: 0 1px 1px rgba(0,0,0,0.4); }
 
-        .tile.growing        { background: #D7F0C8; }
-        .tile.growing.beans  { background: #EDE7F6; }
-        .tile.growing .tile-timer { font-size: 8px; font-weight: 700; color: #555; margin-top: 1px; }
-        .tile.growing .tile-label { font-size: 7px; font-weight: 700; color: #1565C0; margin-top: 1px; }
-        .tile.growing.beans .tile-label { color: #6A1B9A; }
+        /* Planted tiles: dark soil floor with a tree standing up on it */
+        .tile.growing, .tile.ready {
+            background:
+                radial-gradient(ellipse 60% 45% at 50% 60%, rgba(40,22,8,0.45), transparent 70%),
+                linear-gradient(180deg, #8A5A33 0%, #73492A 100%);
+            box-shadow:
+                inset 0 2px 0 rgba(255,235,205,0.30),
+                inset 0 -2px 0 rgba(50,28,10,0.6);
+            transform-style: preserve-3d;
+        }
+        /* Stands upright on the tilted floor (undoes the floor tilt) */
+        .tree-stand {
+            position: absolute; left: 50%; bottom: 18px; width: 0; height: 0;
+            transform: rotateX(calc(-1 * var(--tilt)));
+            transform-origin: 0 0; transform-style: preserve-3d;
+            pointer-events: none;
+        }
+        .tree {
+            position: absolute; left: -36px; bottom: -2px; width: 72px; height: 99px;
+            transform-origin: 50% 100%;
+            transform: scale(0.05);
+            transition: transform 0.5s linear;
+            filter: drop-shadow(0 2px 1px rgba(0,0,0,0.25));
+        }
+        .tree svg { width: 100%; height: 100%; display: block; overflow: visible; }
+        /* ⚡ boost: shoots up very fast for one second */
+        .tree.boosting { transition: transform 1s cubic-bezier(0.2, 0.9, 0.3, 1.25); }
+        .tree.boosting svg { animation: boostGlow 1s ease-out; }
+        @keyframes boostGlow {
+            0%   { filter: brightness(1.8) drop-shadow(0 0 6px #FFEB3B); }
+            100% { filter: brightness(1)   drop-shadow(0 0 0 transparent); }
+        }
+        .tile.ready .tree { transform: scale(1); animation: treeSway 2.4s ease-in-out infinite; }
+        @keyframes treeSway {
+            0%, 100% { transform: scale(1) rotate(-1.5deg); }
+            50%      { transform: scale(1.03) rotate(1.5deg); }
+        }
+        .tree-tag {
+            position: absolute; left: -26px; bottom: 0; width: 52px;
+            transform: translateZ(16px);   /* stands on the ground just in front of the trunk */
+            text-align: center; font-size: 8px; font-weight: 800; line-height: 1.2;
+            color: #fff; background: rgba(40,25,10,0.7); border-radius: 6px; padding: 1px 0;
+        }
+        .tile.ready .tree-tag { background: #2E7D32; }
+        .tile.ready.beans .tree-tag { background: #6A1B9A; }
 
-        .tile.ready        { background: #B9F0B0; }
-        .tile.ready.beans  { background: #CE93D8; }
-        .tile.ready .tile-label { font-size: 8px; font-weight: 800; color: #1B5E20; margin-top: 2px; }
-        .tile.ready.beans .tile-label { color: #4A148C; }
-
-        .tile.locked  { background: #6B3A2A; cursor: pointer; }
+        /* Outer land: bright, cheerful poured cement slabs. Each slab gets its own
+           shade, texture offset and slight height (see cementStyle). */
+        .tile.locked {
+            cursor: pointer;
+            background-image:
+                url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0.6 -0.28'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E"),
+                url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.035' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 0.97 0 0 0 0 0.9 0 0 0 0.7 -0.25'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23b)'/%3E%3C/svg%3E"),
+                linear-gradient(160deg, #F1ECE2 0%, #E6E0D4 55%, #DCD5C8 100%);
+            background-size: 120px 120px, 240px 240px, 100% 100%;
+            background-position: var(--np, 0 0), var(--bp, 0 0), 0 0;
+            filter: brightness(var(--shade, 1));
+            translate: 0 0 var(--lift, 0px);
+            border-radius: var(--r1, 1px) var(--r2, 2px) var(--r3, 1px) var(--r4, 2px);
+            box-shadow:
+                inset 0 2px 0 rgba(255,255,255,0.75),
+                inset 0 -2px 1px rgba(150,130,100,0.30),
+                inset 2px 0 0 rgba(255,255,255,0.45),
+                inset -2px 0 1px rgba(150,130,100,0.20);
+        }
         .tile.hidden  { background: transparent; cursor: default; pointer-events: none; visibility: hidden; }
 
         /* Office timer */
@@ -92,16 +165,48 @@
         }
 
         /* House tiles */
-        .tile.house-main {
-            background: #FFCC70; cursor: default;
-            position: relative; z-index: 2; overflow: visible;
+        /* Building lot: the uneven cement levels out into one smooth, even slab */
+        .tile.house-main, .tile.house-part {
+            background: linear-gradient(160deg, #F6F2EA 0%, #ECE6DA 100%);
+            box-shadow: 0 0 0 1px #EFE9DE;   /* hides the gaps so the lot looks like one slab */
+            translate: 0 0 0; filter: none; cursor: pointer;
         }
-        .tile.house-main .house-icon {
-            position: absolute; left: 0; top: 0;
-            display: flex; align-items: center; justify-content: center;
+        .tile.house-main { position: relative; overflow: visible; transform-style: preserve-3d; }
+
+        /* 3D buildings (built from faces, like the trees) */
+        .bmodel, .bmodel * { pointer-events: none; }
+        .bmodel, .bsolid, .bcubes, .bcube { position: absolute; left: 0; top: 0; transform-style: preserve-3d; }
+        .bface { position: absolute; }
+        .bface .bdoor {
+            position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
+            width: 13px; height: 19px; background: #8D5A3B; border-radius: 6px 6px 0 0;
+            box-shadow: inset 0 0 0 2px #6D4329;
+        }
+        .bface .bsign {
+            position: absolute; top: 3px; left: 50%; transform: translateX(-50%);
+            line-height: 1; filter: drop-shadow(0 1px 1px rgba(0,0,0,0.3));
+        }
+        .lawn-tree, .lawn-tree > div { position: absolute; left: 0; top: 0; transform-style: preserve-3d; }
+        .lawn { transform: translateZ(1px); }
+        .lawn-tree .tree { transform: scale(0.75); transition: none; }
+        .lawn-tree .tree-tag { display: none; }
+        .lawn-tree .tree-stand { bottom: auto; }
+        /* Timer / supply / stars float above the roof, facing you */
+        .house-ui {
+            position: absolute; width: 0; height: 0; transform-style: preserve-3d;
             pointer-events: none;
         }
-        .tile.house-part { background: #FFCC70; cursor: default; position: relative; z-index: 1; }
+        .house-ui-box {
+            position: absolute; bottom: 0; left: -45px; width: 90px;
+            display: flex; flex-direction: column; align-items: center; gap: 2px;
+        }
+        .house-ui-row { display: flex; gap: 3px; align-items: center; }
+        .house-ui .office-timer, .house-ui .upgrade-badge, .house-ui .supply-empty-overlay { position: static; }
+        .house-ui .supply-empty-overlay { background: none; font-size: 16px; }
+        .house-ui .supply-bar-wrap {
+            position: static; width: 48px; height: 5px; border-radius: 3px; overflow: hidden;
+            background: rgba(0,0,0,0.18);
+        }
         .tile.farm-ready { cursor: pointer !important; }
         @keyframes farm-pulse {
             0%, 100% { box-shadow: 0 0 0 0 rgba(255,193,7,0.55); }
@@ -1927,6 +2032,7 @@ function clickTile(i) {
         const remaining = Math.max(0, GROW_MS - (Date.now() - t.plantedAt));
         t.plantedAt -= remaining / 2;
         t.boosted = true;
+        t.boostAnimUntil = Date.now() + 1000;
         popup(el, '⚡ 2× faster!', '#2196F3');
     } else if (t.state === 'ready') {
         const crop = CROP_DEFS[t.cropType || 'grass'];
@@ -2003,6 +2109,7 @@ function placeBuildingAt(i) {
     coins -= def.cost; population += def.pop;
     const type = buildMode;
     clearBuildPreview(); exitBuildMode();
+    buildAnims.add(block[0]);
 
     block.forEach((j, idx) => {
         const tdata = { state: 'house', role: idx === 0 ? 'main' : 'part', buildingType: type, upgradeLevel: 0 };
@@ -2045,6 +2152,225 @@ function switchTab(id) {
 
 
 // ── Render ─────────────────────────────────────────────────────────────────────
+// A standing tree: tapered trunk with branches and a full, shaded leafy crown.
+// Beans trees are a deeper green with purple pods; ready trees show fruit.
+function treeHTML(cropType, ready = false) {
+    const beans = cropType === 'beans';
+    const dark  = beans ? '#1B5E20' : '#2E6B26';
+    const mid   = beans ? '#2E7D32' : '#3F8F33';
+    const light = beans ? '#43A047' : '#5DAE45';
+    const shine = beans ? '#66BB6A' : '#86C95E';
+    const fruit = beans ? '#8E24AA' : '#D32F2F';
+    // crown = clusters of leaves, drawn back (dark) to front (light)
+    const back  = [[22,46,15],[58,46,15],[40,30,17],[28,30,12],[52,30,12],[40,52,16]];
+    const front = [[26,40,11],[54,40,11],[40,22,11],[33,48,10],[47,48,10],[40,38,12]];
+    const tips  = [[30,26,6],[47,18,6],[22,38,5],[56,34,5],[38,42,6]];
+    const c = (arr, fill) => arr.map(([x,y,r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`).join('');
+    const fruits = ready
+        ? [[24,46],[36,36],[50,44],[44,26],[30,30],[56,38],[40,52]].map(([x,y]) =>
+            beans
+              ? `<ellipse cx="${x}" cy="${y}" rx="2.2" ry="4" fill="${fruit}" stroke="rgba(0,0,0,0.25)" stroke-width="0.6"/>`
+              : `<circle cx="${x}" cy="${y}" r="3.2" fill="${fruit}"/><circle cx="${x-1}" cy="${y-1}" r="1" fill="rgba(255,255,255,0.6)"/>`).join('')
+        : '';
+    return `<div class="tree-stand"><div class="tree"><svg viewBox="0 0 80 110">
+        <ellipse cx="40" cy="107" rx="18" ry="3" fill="rgba(0,0,0,0.25)"/>
+        <path d="M33 108 Q35 100 36 90 L36 62 Q38 56 40 52 Q42 56 44 62 L44 90 Q45 100 47 108 Z" fill="#6B4423"/>
+        <path d="M40 52 L40 108 L47 108 Q45 100 44 90 L44 62 Q42 56 40 52 Z" fill="#4E301A"/>
+        <path d="M38 80 Q30 72 24 60 M42 74 Q50 66 56 56 M39 66 Q34 58 32 48 M41 64 Q46 56 48 46"
+              stroke="#5A3820" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <path d="M37 96 L35 99 M43 92 L45 95" stroke="#3E2614" stroke-width="1" />
+        ${c(back, dark)}
+        ${c(front, mid)}
+        ${c(tips, light)}
+        <circle cx="34" cy="20" r="4" fill="${shine}"/><circle cx="24" cy="34" r="3" fill="${shine}"/><circle cx="48" cy="14" r="3" fill="${shine}"/>
+        ${fruits}
+    </svg></div><div class="tree-tag"></div></div>`;
+}
+
+// ── 3D buildings ──────────────────────────────────────────────────────────────
+const buildAnims = new Set();   // main tiles that should play the build animation
+
+function bface(w, h, left, top, origin, transform, style = '', inner = '') {
+    return `<div class="bface" style="width:${w}px;height:${h}px;left:${left}px;top:${top}px;transform-origin:${origin};transform:${transform};${style}">${inner}</div>`;
+}
+// A box standing on the floor: top + front + left + right faces (the back is never seen).
+function bbox(W, D, H, z0, c) {
+    return bface(W, D, 0, 0, 'center', `translateZ(${z0 + H}px)`, `background:${c.top}`) +
+           bface(W, H, 0, D - H, '50% 100%', `translateZ(${z0}px) rotateX(-90deg)`, `background:${c.front}`, c.frontInner || '') +
+           bface(H, D, -H, 0, '100% 50%', `translateZ(${z0}px) rotateY(90deg)`, `background:${c.side}`) +
+           bface(H, D, W, 0, '0 50%', `translateZ(${z0}px) rotateY(-90deg)`, `background:${c.side2 || c.side}`);
+}
+function windowsBg(wall, glass, gapX, gapY) {
+    return `repeating-linear-gradient(90deg, ${wall} 0 ${gapX}px, transparent ${gapX}px ${gapX + 9}px),` +
+           `repeating-linear-gradient(0deg, ${wall} 0 ${gapY}px, transparent ${gapY}px ${gapY + 10}px), ${glass}`;
+}
+const BUILD_STYLES = {
+    housing:   { wall: '#FFE7C2', wall2: '#F5D8AC', glass: '#9AD3F5', roof: '#EF7B5F', roof2: '#D9654A' },
+    tower:     { wall: '#FFF1D9', wall2: '#F3DFC0', glass: '#8CCBF2', roof: '#E9DCC6', roof2: '#D8C8AE' },
+    working:   { wall: '#BFE3FA', wall2: '#A5D2EF', glass: '#5FB4E8', roof: '#DDE6EC', roof2: '#C8D3DA' },
+    farming:   { wall: '#F07167', wall2: '#D95C52', glass: '#FFF3E0', roof: '#8D6E63', roof2: '#795548' },
+    transport: { wall: '#FFD966', wall2: '#F2C744', glass: '#FFFFFF', roof: '#F6F1E7', roof2: '#E4DCCB' },
+};
+// ── Buildings modeled to look like their emoji ──
+// 🏠: cream walls, red gable roof facing you, brown door, blue window, brick chimney.
+function emojiHouse3D(W, D, H, R, x0 = 0, y0 = 0) {
+    const wall = '#F6E3C3', wallSide = '#E9D2AC', roof = '#E2533C', roofDark = '#C8432F';
+    const phi = Math.atan(R / (W / 2)), L = Math.hypot(W / 2, R) + 3;
+    const roofBg = side => `repeating-linear-gradient(90deg, ${side ? roofDark : roof} 0 7px, ${side ? '#B23A28' : roofDark} 7px 9px)`;
+    const door = `<div style="position:absolute;left:${W / 2 - 8}px;bottom:0;width:16px;height:${Math.min(26, H * 0.62)}px;background:#9A5B32;border-radius:7px 7px 0 0;box-shadow:inset 0 0 0 2px #7A4424">` +
+                 `<div style="position:absolute;right:3px;top:55%;width:3px;height:3px;border-radius:50%;background:#F6C453"></div></div>`;
+    const win = (left) => `<div style="position:absolute;left:${left}px;top:${R + H * 0.22}px;width:14px;height:13px;background:#A9DDF7;border:2px solid #fff;border-radius:2px;box-shadow:0 0 0 1px #C9B48F">` +
+                 `<div style="position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff"></div>` +
+                 `<div style="position:absolute;top:50%;left:0;right:0;height:2px;margin-top:-1px;background:#fff"></div></div>`;
+    const roundWin = `<div style="position:absolute;left:${W / 2 - 6}px;top:${R * 0.45}px;width:12px;height:12px;border-radius:50%;background:#A9DDF7;border:2px solid #fff"></div>`;
+    const sideWin = `<div style="position:absolute;left:${H * 0.3}px;top:${D * 0.35}px;width:13px;height:14px;background:#A9DDF7;border:2px solid #fff"></div>`;
+    const g = `<div class="bcube" style="transform:translate3d(${x0}px, ${y0}px, 0)">`;
+    return g +
+        // front wall: rectangle + triangle gable (a pentagon)
+        bface(W, H + R, 0, D - (H + R), '50% 100%', 'rotateX(-90deg)',
+            `background:${wall};clip-path:polygon(0 ${R}px, ${W / 2}px 0, ${W}px ${R}px, ${W}px ${H + R}px, 0 ${H + R}px)`,
+            door + win(W * 0.14) + win(W * 0.86 - 18) + roundWin) +
+        // side walls
+        bface(H, D, -H, 0, '100% 50%', 'rotateY(90deg)', `background:${wallSide}`, sideWin) +
+        bface(H, D, W, 0, '0 50%', 'rotateY(-90deg)', `background:${wallSide}`, sideWin) +
+        // two roof slopes meeting at a ridge that runs front-to-back, overhanging a little
+        bface(L, D + 6, -3, -3, '3px 50%', `translateZ(${H}px) rotateY(${-phi}rad)`, `background:${roofBg(false)};border-radius:2px`) +
+        bface(L, D + 6, W - L + 3, -3, `${L - 3}px 50%`, `translateZ(${H}px) rotateY(${phi}rad)`, `background:${roofBg(true)};border-radius:2px`) +
+        // brick chimney poking out of the right slope
+        `<div class="bcube" style="transform:translate3d(${W * 0.68}px, ${D * 0.3}px, 0)">` +
+            bbox(9, 9, R * 0.55 + 8, H + R * 0.45, { top: '#5A3A2A', front: '#B5523B', side: '#9C4431' }) + '</div>' +
+        '</div>';
+}
+const EMOJI_MODELS = {
+    small_house: (W, D, H, R) => emojiHouse3D(W, D, H, R),
+    // 🏡: the same little house at the back of the lot, with a green lawn and a tree in front
+    house: (W, D, H, R) => {
+        const houseD = Math.round(D * 0.62);
+        const lawn = `<div class="lawn" style="position:absolute;left:0;top:${houseD}px;width:${W}px;height:${D - houseD}px;` +
+                     `background:radial-gradient(circle at 30% 40%, #8BD36A, #6BBF4E);border-radius:6px"></div>`;
+        const bush = (x) => `<div style="left:${x}px;top:${D - 4}px;width:0;height:0">${treeHTML('grass')}</div>`;
+        return lawn + emojiHouse3D(W, houseD, H, R) + `<div class="lawn-tree">${bush(W * 0.78)}</div>`;
+    },
+};
+
+function buildingModel(def, type) {
+    const cat = BUILDING_CATEGORY[type] || 'housing';
+    const W = def.cols * TILE_SIZE + (def.cols - 1) * TILE_GAP;
+    const D = def.rows * TILE_SIZE + (def.rows - 1) * TILE_GAP;
+    const root = Math.sqrt(def.cost);
+    const pitched = (cat === 'housing' && def.cost < 300) || cat === 'farming';
+    const styleKey = cat === 'housing' && !pitched ? 'tower' : cat;
+    const st = BUILD_STYLES[styleKey];
+    const H = Math.round(
+        cat === 'housing'   ? (pitched ? 30 + root * 1.6 : 40 + root * 2.0) :
+        cat === 'working'   ? 44 + root * 2.0 :
+        cat === 'farming'   ? 28 + root * 0.6 :
+                              30 + root * 1.0);
+    const R = EMOJI_MODELS[type] ? Math.round(W * 0.36) : pitched ? Math.round(Math.min(D * 0.42, 32)) : 0;
+    const wallFront = windowsBg(st.wall, st.glass, cat === 'working' ? 5 : 9, cat === 'working' ? 6 : 12);
+    const wallSide  = windowsBg(st.wall2, st.glass, cat === 'working' ? 6 : 12, cat === 'working' ? 5 : 9);
+    const signSize = Math.round(Math.min(30, W * 0.28, H * 0.45));
+    const frontInner = `<div class="bsign" style="font-size:${signSize}px">${def.emoji}</div>` +
+                       (cat !== 'working' || H < 90 ? '<div class="bdoor"></div>' : '<div class="bdoor" style="width:20px;background:#5FB4E8;box-shadow:inset 0 0 0 2px #fff"></div>');
+
+    let solid = '';
+    if (EMOJI_MODELS[type]) {
+        solid = EMOJI_MODELS[type](W, D, H, R);
+    } else if (pitched) {
+        const phi = Math.atan(R / (D / 2)), L = Math.hypot(D / 2, R);
+        const roofBg = `repeating-linear-gradient(0deg, ${st.roof} 0 6px, ${st.roof2} 6px 8px)`;
+        solid += bface(W, H, 0, D - H, '50% 100%', 'rotateX(-90deg)', `background:${wallFront}`, frontInner);
+        // gable walls (pentagons) on both sides
+        solid += bface(H + R, D, -(H + R), 0, '100% 50%', 'rotateY(90deg)',
+            `background:${wallSide};clip-path:polygon(${R}px 0, ${H + R}px 0, ${H + R}px ${D}px, ${R}px ${D}px, 0 ${D / 2}px)`);
+        solid += bface(H + R, D, W, 0, '0 50%', 'rotateY(-90deg)',
+            `background:${wallSide};clip-path:polygon(0 0, ${H}px 0, ${H + R}px ${D / 2}px, ${H}px ${D}px, 0 ${D}px)`);
+        solid += bface(W + 6, L + 3, -3, D - L, '50% 100%', `translateZ(${H}px) rotateX(${-phi}rad)`, `background:${roofBg};border-radius:2px`);
+        solid += bface(W + 6, L, -3, 0, '50% 0', `translateZ(${H}px) rotateX(${phi}rad)`, `background:${roofBg};border-radius:2px`);
+    } else {
+        solid += bbox(W, D, H, 0, { top: `linear-gradient(160deg, ${st.roof}, ${st.roof2})`, front: wallFront, side: wallSide, frontInner });
+        // a little rooftop box so flat roofs aren't plain
+        const bw = Math.round(W * 0.3), bd = Math.round(D * 0.3);
+        solid += `<div class="bcube" style="transform:translate3d(${W * 0.55}px, ${D * 0.15}px, 0)">` +
+                 bbox(bw, bd, 8, H, { top: st.roof2, front: st.wall2, side: st.wall2 }) + '</div>';
+    }
+
+    // the cubes that fall and stack up before fusing into the building
+    const layers = Math.max(2, Math.round(H / 34));
+    const ch = H / layers, cw = W / def.cols, cd = D / def.rows;
+    const cubes = [];
+    for (let l = 0; l < layers; l++)
+        for (let r = 0; r < def.rows; r++)
+            for (let c = 0; c < def.cols; c++)
+                cubes.push({ x: c * cw, y: r * cd, z: l * ch, w: cw, d: cd, h: ch, layer: l, roof: false });
+    if (pitched) for (let r = 0; r < def.rows; r++) for (let c = 0; c < def.cols; c++)
+        cubes.push({ x: c * cw + cw * 0.1, y: r * cd + cd * 0.1, z: H, w: cw * 0.8, d: cd * 0.8, h: R * 0.7, layer: layers, roof: true });
+
+    const cubeHTML = cubes.map(q => `<div class="bcube" data-layer="${q.layer}" data-x="${q.x}" data-y="${q.y}" data-z="${q.z}" style="transform:translate3d(${q.x}px, ${q.y}px, ${q.z}px)">` +
+        bbox(q.w - 1.5, q.d - 1.5, q.h - 1.5, 0, q.roof
+            ? { top: st.roof, front: st.roof2, side: st.roof2 }
+            : { top: st.wall, front: st.wall, side: st.wall2 }) + '</div>').join('');
+
+    return {
+        top: H + R + 10, layers: layers + (pitched ? 1 : 0),
+        html: `<div class="bmodel" data-type="${type}" style="width:${W}px;height:${D}px">` +
+              `<div class="bsolid">${solid}</div><div class="bcubes" style="display:none">${cubeHTML}</div></div>`,
+    };
+}
+// Lot levels out → cubes drop in layer by layer → flash → cubes fuse into the building.
+// (Only transforms on the 3D groups; fades/flashes go on the flat faces, because
+// opacity or filter on a 3D group would flatten it.)
+function animateBuild(model, m) {
+    const solid = model.querySelector('.bsolid');
+    const cubesWrap = model.querySelector('.bcubes');
+    solid.style.visibility = 'hidden';
+    cubesWrap.style.display = '';
+    const LEVEL_MS = 450, LAYER_MS = 260, FALL_MS = 480;
+    let last = 0;
+    cubesWrap.querySelectorAll('.bcube').forEach(cube => {
+        const { x, y, z, layer } = cube.dataset;
+        const delay = LEVEL_MS + layer * LAYER_MS + Math.random() * 160;
+        last = Math.max(last, delay + FALL_MS);
+        cube.style.visibility = 'hidden';
+        setTimeout(() => { cube.style.visibility = ''; }, delay);
+        cube.animate([
+            { transform: `translate3d(${x}px, ${y}px, ${+z + 320}px)` },
+            { transform: `translate3d(${x}px, ${y}px, ${z}px)`, offset: 0.85 },
+            { transform: `translate3d(${x}px, ${y}px, ${+z + 4}px)`, offset: 0.93 },
+            { transform: `translate3d(${x}px, ${y}px, ${z}px)` },
+        ], { duration: FALL_MS, delay, easing: 'ease-in', fill: 'backwards' });
+    });
+    setTimeout(() => {   // fuse
+        if (!model.isConnected) return;
+        cubesWrap.querySelectorAll('.bface').forEach(f => f.animate(
+            [{ filter: 'brightness(1)', opacity: 1 }, { filter: 'brightness(1.9)', opacity: 1, offset: 0.5 }, { filter: 'brightness(2.3)', opacity: 0 }],
+            { duration: 420, fill: 'forwards' }));
+        solid.style.visibility = '';
+        solid.querySelectorAll('.bface').forEach(f => f.animate(
+            [{ filter: 'brightness(2.3)', opacity: 0 }, { filter: 'brightness(1.6)', opacity: 1, offset: 0.4 }, { filter: 'brightness(1)', opacity: 1 }],
+            { duration: 600, delay: 150 }));
+        setTimeout(() => cubesWrap.remove(), 800);
+    }, last + 120);
+}
+
+// Stable per-tile random numbers, so each cement slab always looks the same.
+function cementRand(i, k) {
+    const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+}
+// Uneven cement: every slab sits a little higher or lower, has its own shade,
+// its own patch of texture and slightly rounded, hand-poured corners.
+function cementStyle(el, i) {
+    if (el.dataset.cement) return;
+    el.dataset.cement = '1';
+    const r = k => cementRand(i, k);
+    el.style.setProperty('--shade', (0.97 + r(1) * 0.07).toFixed(3));
+    el.style.setProperty('--lift', `${(r(2) * 3 - 1.5).toFixed(2)}px`);
+    el.style.setProperty('--np', `${Math.floor(r(3) * 120)}px ${Math.floor(r(4) * 120)}px`);
+    el.style.setProperty('--bp', `${Math.floor(r(5) * 240)}px ${Math.floor(r(6) * 240)}px`);
+    ['--r1','--r2','--r3','--r4'].forEach((v, n) => el.style.setProperty(v, `${(r(10 + n) * 4).toFixed(1)}px`));
+}
+
 function renderTile(i, reveal = false) {
     const el = document.getElementById(`tile-${i}`);
     const t  = tiles[i];
@@ -2054,25 +2380,35 @@ function renderTile(i, reveal = false) {
         el.className += ' hidden'; el.innerHTML = '';
     } else if (t === 'locked') {
         el.className += ' locked'; el.innerHTML = '';
+        cementStyle(el, i);
     } else if (t === null) {
         el.className += ' empty';
         el.innerHTML = `<div style="font-size:18px">🌱</div><div class="tile-label">Plant·10🪙</div>`;
     } else if (t.state === 'growing') {
-        const crop = CROP_DEFS[t.cropType || 'grass'];
         const elapsed  = Date.now() - t.plantedAt;
         const progress = Math.min(elapsed / GROW_MS, 1);
-        const remaining = Math.ceil((GROW_MS - elapsed) / 1000);
-        const sz = Math.round(14 + 9 * progress);
+        const remaining = Math.max(0, Math.ceil((GROW_MS - elapsed) / 1000));
         el.className += ` growing${t.cropType === 'beans' ? ' beans' : ''}`;
-        el.innerHTML = `
-            <div style="font-size:${sz}px">${crop.emoji}</div>
-            <div class="tile-timer">${remaining}s</div>
-            <div class="progress-wrap"><div class="progress-fill" style="width:${progress*100}%"></div></div>
-            <div class="tile-label">${t.boosted ? '⚡ Boosted' : `⚡${SPEED_COST}🪙`}</div>`;
+        // Keep the same tree element between ticks so it grows smoothly.
+        let tree = el.querySelector('.tree');
+        if (!tree) {
+            el.innerHTML = treeHTML(t.cropType);
+            tree = el.querySelector('.tree');
+            void tree.offsetWidth; // start tiny, then grow
+        }
+        tree.classList.toggle('boosting', (t.boostAnimUntil || 0) > Date.now());
+        // Aim where the tree will be at the next tick, so the 0.5s transition is continuous.
+        const target = Math.min((elapsed + 500) / GROW_MS, 1);
+        tree.style.transform = `scale(${(0.08 + 0.92 * target).toFixed(3)})`;
+        el.querySelector('.tree-tag').textContent = `${remaining}s · ${t.boosted ? '⚡✓' : `⚡${SPEED_COST}🪙`}`;
     } else if (t.state === 'ready') {
         const crop = CROP_DEFS[t.cropType || 'grass'];
         el.className += ` ready${t.cropType === 'beans' ? ' beans' : ''}`;
-        el.innerHTML = `<div style="font-size:26px">${crop.readyEmoji}</div><div class="tile-label">+${crop.harvest}🪙</div>`;
+        if (!el.querySelector('.tree-stand.is-ready')) {   // build once so the sway keeps going
+            el.innerHTML = treeHTML(t.cropType, true);
+            el.querySelector('.tree-stand').classList.add('is-ready');
+            el.querySelector('.tree-tag').textContent = `+${crop.harvest}🪙`;
+        }
     } else if (t.state === 'house') {
         if (t.role === 'main') {
             const def = BUILDING_DEFS[t.buildingType];
@@ -2098,7 +2434,17 @@ function renderTile(i, reveal = false) {
             const supplyColor = supply > 60 ? '#4CAF50' : supply > 25 ? '#FFC107' : '#F44336';
             const supplyBar = `<div class="supply-bar-wrap"><div class="supply-bar-fill" style="width:${supply}%;background:${supplyColor}"></div></div>`;
             const emptyOverlay = supply <= 0 ? `<div class="supply-empty-overlay">⚠️</div>` : '';
-            el.innerHTML = `<div class="house-icon" style="width:${iconW}px;height:${iconH}px;font-size:${fontSize}px">${def.emoji}</div>${timerHTML}${upgBadge}${supplyBar}${emptyOverlay}`;
+            // Build the 3D model once (with the falling-cubes animation if just placed);
+            // after that only the floating info above the roof is refreshed.
+            let model = el.querySelector('.bmodel');
+            if (!model || model.dataset.type !== t.buildingType) {
+                const m = buildingModel(def, t.buildingType);
+                el.innerHTML = m.html + `<div class="house-ui" style="left:${iconW/2}px;top:${iconH/2}px;transform:translateZ(${m.top + 6}px) rotateX(calc(-1 * var(--tilt)))"><div class="house-ui-box"></div></div>`;
+                model = el.querySelector('.bmodel');
+                if (buildAnims.delete(i)) animateBuild(model, m);
+            }
+            el.querySelector('.house-ui-box').innerHTML =
+                `<div class="house-ui-row">${timerHTML}${upgBadge}${emptyOverlay}</div>${supplyBar}`;
         } else {
             el.className += ' house-part'; el.innerHTML = '';
         }
@@ -2166,12 +2512,67 @@ const gridEl = document.getElementById('grid');
 for (let i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
     const el = document.createElement('div');
     el.id = `tile-${i}`;
-    el.addEventListener('click', () => clickTile(i));
     el.addEventListener('mouseenter', () => { if (buildMode) showBuildPreview(i); });
     gridEl.appendChild(el);
     renderTile(i);
 }
 gridEl.addEventListener('mouseleave', () => { if (buildMode) clearBuildPreview(); });
+
+// ── Reliable tile clicks ──
+// The tile you press is the tile that acts, even if the mouse slips onto a
+// neighbor or into the thin gap between tiles before you let go.
+function tileIndexAt(x, y) {
+    for (const [dx, dy] of [[0,0],[3,0],[-3,0],[0,3],[0,-3],[3,3],[-3,-3],[3,-3],[-3,3]]) {
+        const hit = document.elementFromPoint(x + dx, y + dy);
+        const tileEl = hit && hit.closest && hit.closest('.tile');
+        if (tileEl && gridEl.contains(tileEl)) return +tileEl.id.slice(5);
+    }
+    return -1;
+}
+// Any square of a building acts like the building itself.
+function mainTileOf(i) {
+    const t = tiles[i];
+    if (!t || t.state !== 'house' || t.role === 'main') return i;
+    for (let dr = 0; dr < 6; dr++) for (let dc = 0; dc < 6; dc++) {
+        const j = i - dr * GRID_SIZE - dc;
+        const m = tiles[j];
+        const def = m && BUILDING_DEFS[m.buildingType];
+        if (m?.state === 'house' && m.role === 'main' && m.buildingType === t.buildingType &&
+            def && dr < def.rows && dc < def.cols && (j % GRID_SIZE) + dc === i % GRID_SIZE) return j;
+    }
+    return i;
+}
+let pressedTile = -1;
+gridEl.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    pressedTile = tileIndexAt(e.clientX, e.clientY);
+    if (pressedTile >= 0) document.getElementById(`tile-${pressedTile}`).classList.add('pressed');
+});
+document.addEventListener('pointerup', () => {
+    document.querySelectorAll('.tile.pressed').forEach(el => el.classList.remove('pressed'));
+});
+gridEl.addEventListener('click', e => {
+    let i = pressedTile >= 0 ? pressedTile : tileIndexAt(e.clientX, e.clientY);
+    pressedTile = -1;
+    if (i < 0) return;
+    if (!buildMode) i = mainTileOf(i);
+    clickTile(i);
+});
+
+// Keep the floor's vanishing point and tilt pivot at the middle of the screen,
+// so whatever you're looking at stays put while the floor leans away from you.
+function updateFloorCamera() {
+    const wrap = document.getElementById('grid-wrap');
+    const grid = document.getElementById('grid');
+    const r = wrap.getBoundingClientRect();
+    const ox = window.innerWidth / 2 - r.left;
+    const oy = window.innerHeight / 2 - r.top;
+    wrap.style.perspectiveOrigin = `${ox}px ${oy}px`;
+    grid.style.transformOrigin   = `${ox}px ${oy}px`;
+}
+window.addEventListener('scroll', updateFloorCamera, { passive: true });
+window.addEventListener('resize', updateFloorCamera);
+requestAnimationFrame(updateFloorCamera);
 
 window.addEventListener('scroll', () => {
     if (!scrollLocked || resettingScroll) return;
