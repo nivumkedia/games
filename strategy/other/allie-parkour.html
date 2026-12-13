@@ -3,29 +3,958 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Parkour</title>
+<title>Parkour Cat</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { height: 100%; }
-  body {
-    font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
-    background: linear-gradient(135deg, #3a7bfd 0%, #5b5cf0 40%, #8a4df0 70%, #b44fe0 100%);
-    color: #fff;
-    display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 24px; text-align: center;
+  html, body { height: 100%; overflow: hidden; background: #3a6df0; }
+  body { font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; color: #fff; user-select: none; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+
+  .back {
+    position: fixed; top: 16px; left: 16px; z-index: 5;
+    font-weight: 800; font-size: 1rem; color: #6a3fe0; background: #fff; text-decoration: none;
+    border-radius: 999px; padding: 10px 22px; box-shadow: 0 5px 0 rgba(70,40,160,.45);
   }
-  h1 { font-size: clamp(2.5rem, 8vw, 5rem); font-weight: 900; text-shadow: 0 4px 0 rgba(60,30,140,.35); }
-  p { font-size: 1.3rem; opacity: .85; }
-  a {
-    font-weight: 800; font-size: 1.2rem; color: #6a3fe0; background: #fff; text-decoration: none;
-    border-radius: 999px; padding: 14px 34px; box-shadow: 0 6px 0 rgba(70,40,160,.45);
+  .hud {
+    position: fixed; top: 18px; right: 20px; z-index: 5; text-align: right;
+    font-weight: 800; font-size: 1.1rem; text-shadow: 0 2px 4px rgba(40,20,100,.5);
   }
+  .progress {
+    position: fixed; top: 24px; left: 50%; transform: translateX(-50%); z-index: 5;
+    width: min(360px, 40vw); height: 12px; border-radius: 99px;
+    background: rgba(255,255,255,.25); overflow: hidden;
+  }
+  .progress div { height: 100%; width: 0; background: #fff; border-radius: 99px; transition: width .3s; }
+
+  .overlay {
+    position: fixed; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center;
+    background: rgba(40, 25, 110, .35); transition: opacity .35s;
+  }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+  .panel {
+    text-align: center; padding: 36px 48px; border-radius: 28px;
+    background: rgba(255,255,255,.16); border: 2px solid rgba(255,255,255,.35);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 20px 50px rgba(40,20,100,.35);
+  }
+  .panel h1 { font-size: clamp(2.2rem, 6vw, 3.8rem); font-weight: 900; text-shadow: 0 4px 0 rgba(60,30,140,.35); }
+  .panel p { font-size: 1.2rem; margin-top: 12px; opacity: .92; }
+  .key {
+    display: inline-block; min-width: 1.7em; padding: 0 .35em; margin: 0 .15em;
+    border-radius: 8px; background: #fff; color: #6a3fe0; font-weight: 900;
+    box-shadow: 0 3px 0 rgba(70,40,160,.45);
+  }
+  .panel .go { margin-top: 22px; font-weight: 800; font-size: 1.3rem; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .5; } }
 </style>
 </head>
 <body>
-  <!-- PLACEHOLDER: real game goes here once it's planned -->
-  <h1>🏃 Parkour</h1>
-  <p>Coming soon!</p>
-  <a href="allie.html#menu">← Back</a>
+<canvas id="c"></canvas>
+<a class="back" href="allie.html#menu">← Back</a>
+<div class="progress"><div id="prog"></div></div>
+<div class="hud" id="hud"></div>
+
+<div class="overlay" id="overlay">
+  <div class="panel" id="panel"></div>
+</div>
+
+<script>
+// ================================================================
+//  PARKOUR CAT
+// ================================================================
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const LH = 540;                 // logical height; width depends on window
+let S = 1, LW = 960;            // scale + logical width
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = innerWidth * dpr;
+  canvas.height = innerHeight * dpr;
+  S = canvas.height / LH;
+  LW = canvas.width / S;
+}
+addEventListener('resize', resize);
+resize();
+
+const GROUND = 440;             // y of the rooftop surface
+const CAT_X = 230;              // cat's fixed screen x (logical)
+const CS = 0.85;                // cat drawing scale
+const FRONT = 26, REAR = 26;    // cat hitbox half-widths
+const STRIDE = 130;             // distance covered per bounding stride (logical px)
+const SPEED = 340;              // run speed (logical px / sec)
+
+// ---------- obstacle types ----------
+// late/early: the press window, in seconds before the cat's nose reaches the block
+// T/H: jump airtime (s) and height (px)
+const TYPES = {
+  // basic: tall block -> needs a HIGH jump (too high to leap over)
+  // leap:  long low block -> needs a LONG, flat leap (a basic jump is too short)
+  basic: { key: '1', w: 42,  h: 62, late: -0.05, early: 0.87, T: 0.62, H: 112, name: 'Basic Jump' },
+  leap:  { key: '2', w: 150, h: 24, late: -0.05, early: 0.55, T: 0.86, H: 54,  name: 'Leap' },
+  // high: tall pillar -> a basic jump can't get high enough
+  high:  { key: '3', w: 46,  h: 130, late: -0.05, early: 0.60, T: 0.84, H: 178, name: 'High Jump' },
+  // land: wide platform -> a basic jump that LANDS on top; the cat hops off the far end by itself
+  land:  { key: 'S1', w: 230, h: 62, late: -0.05, early: 0.87, T: 0.55, H: 112, name: 'Land On It', land: true, hopT: 0.42 },
+  // tower: tall wide platform -> a HIGH jump that lands on top; auto hop off the end
+  tower: { key: 'S3', w: 200, h: 130, late: -0.05, early: 0.60, T: 0.72, H: 178, name: 'High Land', land: true, hopT: 0.55 },
+  // climb: VERY high block -> high jump (3) grabs the edge, then press 4 within CLIMB_WINDOW to climb up
+  climb: { key: '3', w: 150, h: 205, late: -0.05, early: 0.60, T: 0.50, H: 0, name: 'Climb Up', land: true, climb: true, hopT: 0.65 },
+};
+const CLIMB_WINDOW = 0.25;      // seconds to press 4 while hanging on the edge
+const HANG_GAP = 17;            // the wall stops this far in front of the cat's centre while she hangs
+const HANG_DROP = 72;           // how far below the top edge the cat's body hangs
+const CLIMB_TIME = 0.45;        // climb-up animation length
+const CLIMB_MOVE = 50;          // how far forward she pulls herself onto the top
+const LAND_SPOT = 40;           // where the cat's centre lands on a platform (px from its front edge)
+for (const t of Object.values(TYPES)) {
+  t.label = t.key[0] === 'S' ? 'Shift + ' + t.key[1] : t.key;
+  t.badge = t.key[0] === 'S' ? '⇧' + t.key[1] : t.key;
+  // ideal moment to take off: centred over the block, or (platforms) landing at LAND_SPOT
+  t.ideal = t.climb ? t.T - (FRONT - HANG_GAP) / SPEED
+          : t.land ? t.T - (LAND_SPOT + FRONT) / SPEED : t.T / 2 - (t.w / 2 + FRONT) / SPEED;
+}
+
+const KEY_TYPE = {};
+for (const [name, t] of Object.entries(TYPES)) if (!KEY_TYPE[t.key]) KEY_TYPE[t.key] = name;
+const BLOCK_LOOK = {
+  basic: { top: '#f4f1ff', bottom: '#b9adf7', edge: '#6d5fd0', text: '#6a3fe0' },
+  leap:  { top: '#dff3ff', bottom: '#8fb8f7', edge: '#4f7fd6', text: '#2f6fe0' },
+  high:  { top: '#ffe9fb', bottom: '#e0a3f0', edge: '#a24fc4', text: '#a24fc4' },
+  land:  { top: '#e6fff8', bottom: '#93d8c8', edge: '#3a9c87', text: '#2f8f7c' },
+  tower: { top: '#eef0ff', bottom: '#9aa6ef', edge: '#4f5bc4', text: '#4f5bc4' },
+  climb: { top: '#ffeef3', bottom: '#f2a7bf', edge: '#c4567d', text: '#c4567d' },
+};
+
+// ---------- the course (in order) ----------
+// chain: N  -> placed right after the previous block; after landing you get N seconds
+//                 after landing to press again
+const COURSE = [
+  { type: 'basic' },
+  { type: 'leap' },
+  { type: 'basic' },
+  { type: 'basic', chain: 0.2 },
+  { type: 'high' },
+  { type: 'leap', chain: 0.5 },
+  { type: 'high' },
+  { type: 'leap', chain: 0.3 },
+  { type: 'basic', chain: 0.5 },
+  { type: 'high' },
+  { type: 'leap', chain: 0.3 },
+  { type: 'basic', chain: 0.3 },
+  { type: 'land' },
+  // mix of 3 (with Shift+1)
+  { type: 'high' },
+  { type: 'land',  chain: 0.4 },
+  { type: 'leap',  chain: 0.4 },
+  // mix of all 4
+  { type: 'leap' },
+  { type: 'basic', chain: 0.4 },
+  { type: 'land',  chain: 0.4 },
+  { type: 'high',  chain: 0.4 },
+  { type: 'tower' },
+  { type: 'climb' },
+];
+
+// ---------- state ----------
+let state = 'start';            // start | run | crash | over | done
+let obstacles = [];
+let scroll = 0;                 // total distance run
+let cat, particles, crashMsg, stateTime, passedCount;
+let clock = 0;                  // seconds since page load
+let best = +localStorage.getItem('allieParkour_best') || 0;
+
+function buildCourse() {
+  obstacles = [];
+  let x = CAT_X + SPEED * 3.0;
+  let prev = null;
+  const seen = {};
+  for (const item of COURSE) {
+    const t = TYPES[item.type];
+    if (prev && item.chain) {
+      // land from prev (ideal jump) -> item.chain seconds until this block's late limit
+      const pt = TYPES[prev.type];
+      // where the cat's nose is when she touches the ground again
+      const landFront = pt.land
+        ? prev.x + pt.w - 6 + SPEED * pt.hopT + FRONT            // after hopping off the platform
+        : prev.x + pt.w / 2 + SPEED * pt.T / 2 + FRONT;          // after a jump centred on the block
+      x = landFront + SPEED * item.chain + t.late * SPEED;
+    } else if (prev) {
+      x = prev.x + TYPES[prev.type].w + SPEED * 2.1;
+    }
+    const o = { type: item.type, x, cleared: false, passed: false, chain: item.chain || 0, deadline: -1,
+                showKey: !seen[item.type] };   // number only on the first block of each kind
+    seen[item.type] = true;
+    obstacles.push(o);
+    prev = o;
+  }
+}
+
+function reset() {
+  cat = { h: 0, air: false, tAir: 0, T: 0, H: 0, jumpType: 'basic', queued: null,
+          p: 0, squash: 0, climbTarget: null, hang: null, climbing: null, h0: 0, h1: 0, A: 0, mount: null, onBlock: null, crashX: 0, crashTarget: 0, stopRemain: 0, tailLift: 0, blink: 0 };
+  particles = [];
+  passedCount = 0;
+  stateTime = 0;
+  buildCourse();
+}
+reset();
+
+// ---------- sound ----------
+let actx = null;
+function beep(f1, f2, dur, type = 'sine', vol = 0.15) {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f1, actx.currentTime);
+    o.frequency.exponentialRampToValueAtTime(f2, actx.currentTime + dur);
+    g.gain.setValueAtTime(vol, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + dur);
+  } catch (e) {}
+}
+
+// ---------- overlay / HUD ----------
+const overlay = document.getElementById('overlay');
+const panel = document.getElementById('panel');
+function showOverlay(html) { panel.innerHTML = html; overlay.classList.remove('hidden'); }
+function hideOverlay() { overlay.classList.add('hidden'); }
+
+function startScreen() {
+  showOverlay(`
+    <h1>Parkour Cat</h1>
+    <p>Each block has a number. Press that number to get over it!</p>
+    <p><span class="key">1</span> Basic Jump &nbsp;&nbsp; <span class="key">2</span> Leap &nbsp;&nbsp; <span class="key">3</span> High Jump</p>
+    <p><span class="key">Shift</span>+<span class="key">1</span> Land on it &nbsp;&nbsp; <span class="key">Shift</span>+<span class="key">3</span> High jump &amp; land on it<br><small>(kitty hops off by herself)</small></p>
+    <p><span class="key">3</span> then <span class="key">4</span> Very high block: jump, grab the edge, then quickly climb up</p>
+    <div class="go">Press <span class="key">1</span> to start</div>`);
+}
+startScreen();
+
+function updateHud() {
+  document.getElementById('hud').textContent = `Best: ${best} / ${COURSE.length}`;
+  document.getElementById('prog').style.width = (passedCount / COURSE.length * 100) + '%';
+}
+updateHud();
+
+// ---------- input ----------
+function nextObstacle() {
+  return obstacles.find(o => !o.passed && o.x + TYPES[o.type].w > CAT_X - REAR);
+}
+function timeUntil(o) { return (o.x - (CAT_X + FRONT)) / SPEED; }
+// chained blocks: you always get the full chain window after landing, even after a late jump
+function pastLate(o) { return timeUntil(o) < TYPES[o.type].late && clock > o.deadline; }
+
+function press(k) {
+  if (state === 'start' || state === 'over' || state === 'done') {
+    if (k === '1' && stateTime > 0.4) { reset(); state = 'run'; stateTime = 0; hideOverlay(); updateHud(); }
+    return;
+  }
+  if (state !== 'run') return;
+  if (k === '4') {
+    if (cat.hang) {                                   // climb up!
+      cat.climbing = { o: cat.hang.o, t: 0 }; cat.hang = null;
+      beep(420, 840, 0.25, 'triangle', 0.1);
+    }
+    return;
+  }
+  if (cat.air || cat.queued || cat.hang || cat.climbing) return;
+  if (!KEY_TYPE[k]) return;
+
+  const o = nextObstacle();
+  if (o && !o.cleared) {
+    const t = TYPES[o.type], tu = timeUntil(o);
+    if (tu <= t.early && !pastLate(o)) {
+      if (k === t.key) {
+        o.cleared = true;
+        if (tu > t.ideal) cat.queued = o;        // early: wait for the perfect moment (cat gathers itself)
+        else launch(o.type, t.T - (t.ideal - tu), o); // late: quicker, steeper jump that lands in the same spot
+      } else {
+        crash(`Kitty wasn't sure what to do! That block needed <span class="key">${t.label}</span>`);
+      }
+      return;
+    }
+  }
+  // no block in range: just a hop (might still bonk into a block!)
+  launch(KEY_TYPE[k]);
+}
+
+addEventListener('keydown', e => {
+  if (e.repeat) return;
+  const d = { Digit1: '1', Numpad1: '1', Digit2: '2', Numpad2: '2', Digit3: '3', Numpad3: '3', Digit4: '4', Numpad4: '4' }[e.code];
+  if (!d) return;
+  const k = (e.shiftKey && (d === '1' || d === '3')) ? 'S' + d : d;
+  e.preventDefault(); press(k);
+});
+canvas.addEventListener('pointerdown', () => press('1'));
+overlay.addEventListener('pointerdown', () => press('1'));
+
+// arc from height h0 to h1 with an extra bump A in the middle
+function jumpArc(type, T, h0, h1, A) {
+  cat.air = true; cat.tAir = 0; cat.T = T; cat.h0 = h0; cat.h1 = h1; cat.A = A; cat.jumpType = type; cat.queued = null;
+}
+function launch(type, T, target) {
+  const t = TYPES[type];
+  T = Math.max(0.35, T || t.T);
+  if (t.climb && target) {                  // jump up the wall and grab the edge
+    const toWall = Math.max(0, target.x - (CAT_X + HANG_GAP)) / SPEED;
+    jumpArc(type, Math.max(0.35, toWall), 0, t.h - HANG_DROP, 25);
+    cat.climbTarget = target;
+  } else if (t.land && target) {            // jump up onto the platform
+    jumpArc(type, T, 0, t.h, t.H - t.h / 2);
+    cat.mount = target;
+  } else jumpArc(type, T, 0, 0, t.H);
+  beep(type === 'leap' ? 380 : 480, type === 'leap' ? 900 : 1000, 0.18, 'triangle', 0.12);
+  dust(CAT_X - 20, GROUND, 6);
+}
+
+// The cat never gets hurt: it just stops safely in front of the block.
+function crash(msg) {
+  state = 'crash'; stateTime = 0;
+  crashMsg = msg;
+  cat.queued = null; cat.air = false; cat.mount = null; cat.onBlock = null;
+  cat.climbTarget = null; cat.hang = null; cat.climbing = null;
+  const o = nextObstacle();
+  const gap = o ? timeUntil(o) * SPEED - 8 : 0;   // distance from nose to block
+  cat.stopRemain = Math.max(0, gap);               // glide to a stop before it
+  cat.crashTarget = Math.min(0, gap);              // or step back if already touching it
+  beep(520, 760, 0.16, 'sine', 0.08);              // soft little "mrrp?"
+  setTimeout(() => beep(700, 560, 0.14, 'sine', 0.06), 160);
+}
+
+function dust(x, y, n) {
+  for (let i = 0; i < n; i++) {
+    particles.push({ x, y, vx: -60 - Math.random() * 120, vy: -30 - Math.random() * 70,
+                     r: 3 + Math.random() * 4, life: 0.5 + Math.random() * 0.3, t: 0 });
+  }
+}
+
+// height of whatever is right under the cat (ground or a platform)
+function surfaceUnderCat() {
+  for (const o of obstacles) {
+    const t = TYPES[o.type];
+    if (t.land && o.x <= CAT_X && o.x + t.w >= CAT_X && cat.h >= t.h - 1) return t.h;
+  }
+  return 0;
+}
+
+// ---------- update ----------
+function update(dt) {
+  stateTime += dt;
+  clock += dt;
+  cat.blink = Math.max(0, cat.blink - dt);
+  if (Math.random() < dt * 0.3) cat.blink = 0.15;
+
+  for (const p of particles) { p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 120 * dt; }
+  particles = particles.filter(p => p.t < p.life);
+
+  if (state === 'crash') {
+    const move = cat.stopRemain * Math.min(1, dt * 5);
+    cat.stopRemain -= move;
+    scroll += move;
+    cat.p = (cat.p + move / (STRIDE * CS)) % 1;
+    for (const o of obstacles) o.x -= move;
+    cat.crashX += (cat.crashTarget - cat.crashX) * Math.min(1, dt * 6);
+    cat.h = Math.max(0, cat.h - 260 * dt);
+    cat.tailLift += (0 - cat.tailLift) * Math.min(1, dt * 8);
+    if (stateTime > 0.9) {
+      state = 'over'; stateTime = 0;
+      showOverlay(`<h1>Oops!</h1><p>${crashMsg}</p>
+        <p>Blocks cleared: ${passedCount} / ${COURSE.length}</p>
+        <div class="go">Press <span class="key">1</span> to try again</div>`);
+    }
+    return;
+  }
+
+  if (state === 'over') return;
+  const v = SPEED * (state === 'start' ? 0.35 : 1);
+  let move = v * dt;
+  if (cat.climbTarget) move = Math.min(move, Math.max(0, cat.climbTarget.x - (CAT_X + HANG_GAP)));  // stop at the wall
+  if (cat.hang) move = 0;
+  if (cat.climbing) {
+    const c = cat.climbing, k0 = smooth(Math.min(1, c.t / CLIMB_TIME));
+    c.t += dt;
+    const k1 = smooth(Math.min(1, c.t / CLIMB_TIME));
+    move = (k1 - k0) * CLIMB_MOVE;
+  }
+  scroll += move;
+  if (!cat.hang && !cat.climbing) cat.p = (cat.p + move / (STRIDE * CS)) % 1;   // planted paws move exactly with the ground
+  if (state !== 'run' && state !== 'done') return;
+
+  for (const o of obstacles) o.x -= move;
+
+  // hanging on the edge: press 4 in time, or kitty lets go (safely)
+  if (cat.hang && clock > cat.hang.until) {
+    crash(`Kitty couldn't hold on! Press <span class="key">4</span> right after she grabs the edge.`);
+    return;
+  }
+  // climbing up onto the top
+  if (cat.climbing) {
+    const c = cat.climbing, ct = TYPES[c.o.type], k = smooth(Math.min(1, c.t / CLIMB_TIME));
+    cat.h = lerp(ct.h - HANG_DROP, ct.h, k);
+    if (c.t >= CLIMB_TIME) { cat.climbing = null; cat.h = ct.h; cat.onBlock = c.o; cat.p = 0; cat.squash = 0.12; }
+  }
+
+  // queued jump: take off at the ideal moment
+  if (cat.queued && timeUntil(cat.queued) <= TYPES[cat.queued.type].ideal) launch(cat.queued.type, 0, cat.queued);
+
+  // jump arc
+  if (cat.air) {
+    cat.tAir += dt;
+    const u = cat.tAir / cat.T;
+    if (u >= 1 && cat.climbTarget) {           // grabbed the edge!
+      cat.air = false; cat.h = cat.h1;
+      cat.hang = { o: cat.climbTarget, until: clock + CLIMB_WINDOW };
+      cat.climbTarget = null;
+      beep(300, 200, 0.06, 'sine', 0.1);
+    } else if (u >= 1) {
+      cat.air = false; cat.h = cat.h1; cat.squash = 0.18;
+      cat.onBlock = cat.mount || null; cat.mount = null;
+      cat.p = 0;                               // front paws touch down first
+      const nx = obstacles.find(o => !o.passed && !o.cleared);   // the block after the one just cleared
+      if (nx && nx.chain && !nx.cleared) nx.deadline = clock + nx.chain;
+      beep(160, 90, 0.08, 'sine', 0.1);
+      dust(CAT_X, GROUND - cat.h, 5);
+    } else cat.h = lerp(cat.h0, cat.h1, u) + 4 * cat.A * u * (1 - u);
+  }
+  // running along a platform: hop off the far end automatically
+  if (!cat.air && cat.onBlock) {
+    const b = cat.onBlock, bt = TYPES[b.type];
+    if (CAT_X + 6 >= b.x + bt.w) {
+      cat.onBlock = null;
+      jumpArc('basic', bt.hopT, bt.h, 0, 22);
+      beep(520, 760, 0.12, 'triangle', 0.08);
+    }
+  }
+  cat.squash = Math.max(0, cat.squash - dt);
+  cat.tailLift += ((cat.air ? 1 : 0) - cat.tailLift) * Math.min(1, dt * 8);
+
+  // collisions + passing
+  for (const o of obstacles) {
+    const t = TYPES[o.type];
+    if (!o.passed && o.x + t.w < CAT_X - REAR) {
+      o.passed = true; passedCount++; updateHud();
+      if (passedCount > best) { best = passedCount; localStorage.setItem('allieParkour_best', best); updateHud(); }
+    }
+    if (!o.cleared && !o.passed && pastLate(o) && o.x + t.w > CAT_X - REAR + 4 && cat.h < t.h - 4) {
+      crash(`Kitty stopped just in time! Press <span class="key">${t.label}</span> just before you reach the block.`);
+      return;
+    }
+  }
+
+  // running dust
+  if (!cat.air && !cat.hang && !cat.climbing && Math.random() < dt * 6) dust(CAT_X - 30, GROUND - cat.h, 1);
+
+  if (state === 'run' && passedCount === COURSE.length) {
+    state = 'done'; stateTime = 0;
+    beep(520, 1040, 0.4, 'triangle', 0.12);
+    showOverlay(`<h1>You did it!</h1><p>You cleared all ${COURSE.length} blocks.</p>
+      <p>More levels coming soon...</p>
+      <div class="go">Press <span class="key">1</span> to play again</div>`);
+  }
+}
+
+// ================================================================
+//  DRAWING
+// ================================================================
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = t => t * t * (3 - 2 * t);
+
+// a few random-but-fixed buildings per parallax layer
+function makeSkyline(seed, count, minH, maxH, minW, maxW) {
+  let s = seed;
+  const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  const list = []; let x = 0;
+  for (let i = 0; i < count; i++) {
+    const w = minW + rnd() * (maxW - minW), h = minH + rnd() * (maxH - minH);
+    const wins = [];
+    for (let wy = 14; wy < h - 10; wy += 22) for (let wx = 10; wx < w - 12; wx += 18) if (rnd() < 0.28) wins.push([wx, wy]);
+    list.push({ x, w, h, wins, roof: rnd() });
+    x += w + 6 + rnd() * 30;
+  }
+  return { list, total: x };
+}
+const farCity = makeSkyline(7, 30, 90, 220, 50, 110);
+const nearCity = makeSkyline(42, 26, 60, 160, 60, 130);
+
+function drawSkyline(city, par, baseY, color, winColor) {
+  const off = (scroll * par) % city.total;
+  for (let rep = 0; rep < 3; rep++) {
+    for (const b of city.list) {
+      const x = b.x - off + rep * city.total;
+      if (x > LW || x + b.w < 0) continue;
+      ctx.fillStyle = color;
+      ctx.fillRect(x, baseY - b.h, b.w, b.h);
+      if (b.roof > 0.7) ctx.fillRect(x + b.w * 0.6, baseY - b.h - 18, 3, 18);           // antenna
+      else if (b.roof > 0.45) ctx.fillRect(x + b.w * 0.2, baseY - b.h - 10, 14, 10);    // roof box
+      ctx.fillStyle = winColor;
+      for (const [wx, wy] of b.wins) ctx.fillRect(x + wx, baseY - b.h + wy, 7, 9);
+    }
+  }
+}
+
+function drawBackground() {
+  const g = ctx.createLinearGradient(0, 0, 0, LH);
+  g.addColorStop(0, '#3a6df0');
+  g.addColorStop(0.55, '#6b5cf0');
+  g.addColorStop(1, '#b35fe6');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, LW, LH);
+
+  // soft glowing sun low in the sky
+  const sx = LW * 0.78, sy = 170;
+  const sg = ctx.createRadialGradient(sx, sy, 10, sx, sy, 160);
+  sg.addColorStop(0, 'rgba(255,240,255,0.95)');
+  sg.addColorStop(0.25, 'rgba(255,220,250,0.5)');
+  sg.addColorStop(1, 'rgba(255,220,250,0)');
+  ctx.fillStyle = sg;
+  ctx.fillRect(sx - 160, sy - 160, 320, 320);
+
+  // clouds
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  const coff = (scroll * 0.05) % (LW + 400);
+  for (let i = 0; i < 5; i++) {
+    const cx = ((i * 330 - coff) % (LW + 400) + LW + 400) % (LW + 400) - 200;
+    const cy = 70 + (i * 53) % 110;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 60, 16, 0, 0, Math.PI * 2);
+    ctx.moveTo(cx + 74, cy - 10); ctx.ellipse(cx + 34, cy - 10, 40, 16, 0, 0, Math.PI * 2);
+    ctx.moveTo(cx + 4, cy - 6);   ctx.ellipse(cx - 30, cy - 6, 34, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  drawSkyline(farCity, 0.12, GROUND - 20, 'rgba(98, 80, 210, 0.75)', 'rgba(255, 236, 170, 0.35)');
+  drawSkyline(nearCity, 0.32, GROUND, 'rgba(70, 52, 170, 0.92)', 'rgba(255, 230, 150, 0.55)');
+}
+
+function drawGround() {
+  // rooftop ledge
+  ctx.fillStyle = '#9b92f0';
+  ctx.fillRect(0, GROUND, LW, 8);
+  ctx.fillStyle = '#4a3cae';
+  ctx.fillRect(0, GROUND + 8, LW, LH - GROUND);
+  // brick lines
+  ctx.strokeStyle = 'rgba(30, 20, 90, 0.35)';
+  ctx.lineWidth = 2;
+  const off = scroll % 60;
+  for (let row = 0; row < 4; row++) {
+    const y = GROUND + 8 + row * 24;
+    ctx.beginPath(); ctx.moveTo(0, y + 24); ctx.lineTo(LW, y + 24); ctx.stroke();
+    for (let x = -off + (row % 2) * 30; x < LW; x += 60) {
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 24); ctx.stroke();
+    }
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.fillRect(0, GROUND, LW, 2);
+}
+
+function roundTopBlock(x, w, h, r) {
+  const y = GROUND;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x, y - h + r);
+  ctx.quadraticCurveTo(x, y - h, x + r, y - h);
+  ctx.lineTo(x + w - r, y - h);
+  ctx.quadraticCurveTo(x + w, y - h, x + w, y - h + r);
+  ctx.lineTo(x + w, y);
+  ctx.closePath();
+}
+
+function drawObstacle(o) {
+  const t = TYPES[o.type];
+  if (o.x > LW + 50 || o.x + t.w < -50) return;
+  const r = o.type === 'leap' ? 22 : t.land ? 16 : t.w / 2;
+  const look = BLOCK_LOOK[o.type];
+
+  // shadow
+  ctx.fillStyle = 'rgba(30,20,90,0.25)';
+  ctx.beginPath(); ctx.ellipse(o.x + t.w / 2, GROUND + 3, t.w / 2 + 6, 4, 0, 0, Math.PI * 2); ctx.fill();
+
+  const g = ctx.createLinearGradient(0, GROUND - t.h, 0, GROUND);
+  g.addColorStop(0, look.top); g.addColorStop(1, look.bottom);
+  roundTopBlock(o.x, t.w, t.h, r);
+  ctx.fillStyle = g; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = look.edge; ctx.stroke();
+  // shine
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(o.x + 8, GROUND - t.h + r * 0.9); ctx.lineTo(o.x + 8, GROUND - 10); ctx.stroke();
+
+  // number badge (only on the first block of each kind)
+  if (o.passed || !o.showKey) return;
+  if (cat.hang && cat.hang.o === o) {               // hanging: show the 4 prompt instead
+    const bx = o.x + t.w / 2 + 10, by = GROUND - t.h - 34;
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.beginPath(); ctx.arc(bx, by, 26 + Math.sin(performance.now() / 60) * 4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(bx, by, 18, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = look.text; ctx.font = '900 22px "Trebuchet MS", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('4', bx, by + 1);
+    return;
+  }
+  if (t.climb && o.cleared) return;                  // hide the 3 once she's on the wall
+  const tu = timeUntil(o);
+  const inWin = state === 'run' && !o.cleared && !cat.air && tu <= t.early && !pastLate(o);
+  const bx = o.x + t.w / 2, by = GROUND - t.h - 34 + (o.cleared ? -8 : Math.sin(scroll / 30) * 3);
+  ctx.globalAlpha = o.cleared ? 0.35 : 1;
+  if (inWin) {
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.beginPath(); ctx.arc(bx, by, 24 + Math.sin(performance.now() / 90) * 3, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(bx, by, 17, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = look.text;
+  ctx.font = t.key[0] === 'S' ? '900 15px "Trebuchet MS", sans-serif' : '900 22px "Trebuchet MS", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(t.badge, bx, by + 1);
+  ctx.globalAlpha = 1;
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    ctx.fillStyle = `rgba(230, 220, 255, ${0.6 * (1 - p.t / p.life)})`;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (1 + p.t), 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+// ---------------- THE CAT ----------------
+const FUR = '#ee8b3c', FUR_DARK = '#c9641f', STRIPE = '#a94d16', CREAM = '#fae2bb', PAW = '#fff6ea';
+const FUR_FAR = '#c76d2a', PAW_FAR = '#e8d3bb';
+
+// two-bone IK: returns knee point. bend = +1 (knee points backward) / -1 (forward)
+function ik(ax, ay, fx, fy, l1, l2, bend) {
+  let dx = fx - ax, dy = fy - ay;
+  let d = Math.hypot(dx, dy);
+  const maxD = l1 + l2 - 0.5;
+  if (d > maxD) { dx *= maxD / d; dy *= maxD / d; fx = ax + dx; fy = ay + dy; d = maxD; }
+  d = Math.max(d, Math.abs(l1 - l2) + 0.5);
+  const a = Math.atan2(dy, dx);
+  const alpha = Math.acos(Math.min(1, Math.max(-1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d))));
+  const ang = a + bend * alpha;
+  return { kx: ax + l1 * Math.cos(ang), ky: ay + l1 * Math.sin(ang), fx, fy };
+}
+
+// tapered limb segment (capsule that narrows from w1 to w2)
+function seg(x1, y1, x2, y2, w1, w2) {
+  const a = Math.atan2(y2 - y1, x2 - x1), nx = -Math.sin(a), ny = Math.cos(a);
+  ctx.beginPath();
+  ctx.moveTo(x1 + nx * w1 / 2, y1 + ny * w1 / 2);
+  ctx.lineTo(x2 + nx * w2 / 2, y2 + ny * w2 / 2);
+  ctx.lineTo(x2 - nx * w2 / 2, y2 - ny * w2 / 2);
+  ctx.lineTo(x1 - nx * w1 / 2, y1 - ny * w1 / 2);
+  ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.arc(x1, y1, w1 / 2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x2, y2, w2 / 2, 0, Math.PI * 2); ctx.fill();
+}
+function drawChain(pts, ws, col, outline) {
+  if (outline) {
+    ctx.fillStyle = outline;
+    for (let i = 0; i < pts.length - 1; i++) seg(...pts[i], ...pts[i + 1], ws[i] + 2.2, ws[i + 1] + 2.2);
+  }
+  ctx.fillStyle = col;
+  for (let i = 0; i < pts.length - 1; i++) seg(...pts[i], ...pts[i + 1], ws[i], ws[i + 1]);
+}
+function drawPaw(x, y, col, outline) {
+  ctx.fillStyle = outline; ctx.beginPath(); ctx.ellipse(x + 2, y - 2.5, 6.2, 4, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = col;     ctx.beginPath(); ctx.ellipse(x + 2, y - 2.5, 5.2, 3.2, 0, 0, Math.PI * 2); ctx.fill();
+}
+
+// Hind leg like a real cat: thigh -> knee (points forward) -> shin -> hock (points back) -> long foot -> paw
+function hindPts(ax, ay, fx, fy) {
+  const back = Math.min(1, Math.max(0, (ax - fx - 8) / 22));       // how far the leg is stretched behind
+  const hock = [fx + lerp(-7, 10, back), fy + lerp(-12, -5, back)];
+  const k = ik(ax, ay, hock[0], hock[1], 18, 17, -1);
+  return [[ax, ay], [k.kx, k.ky], [k.fx, k.fy], [fx, fy - 2]];
+}
+const HIND_W = [15, 9, 6.5, 6], FRONT_W = [12, 8, 6.5, 6];
+function drawHindLeg(ax, ay, fx, fy, col, pawCol, outline, near) {
+  const w = near ? 1 : 0.85;
+  drawChain(hindPts(ax, ay, fx, fy), HIND_W.map(v => v * w), col, outline);
+  drawPaw(fx, fy, pawCol, outline);
+}
+
+// Front leg: shoulder -> elbow (points back) -> forearm -> wrist -> paw
+function frontPts(ax, ay, fx, fy) {
+  const fwd = Math.min(1, Math.max(0, (fx - ax - 8) / 16));        // reaching forward
+  const lifted = fy < -3 ? 1 : 0;
+  const wrist = [fx + lerp(-1, -6, fwd) + lifted * 3, fy + lerp(-7, -3, fwd)];
+  const k = ik(ax, ay, wrist[0], wrist[1], 16, 18, 1);
+  return [[ax, ay], [k.kx, k.ky], [k.fx, k.fy], [fx, fy - 2]];
+}
+function drawFrontLeg(ax, ay, fx, fy, col, pawCol, outline, near) {
+  const w = near ? 1 : 0.85;
+  drawChain(frontPts(ax, ay, fx, fy), FRONT_W.map(v => v * w), col, outline);
+  drawPaw(fx, fy, pawCol, outline);
+}
+
+// ---------- BOUNDING GAIT ----------
+// One stride (p: 0 -> 1):
+//   0.00-0.22  front paws on the ground
+//   0.22-0.45  gathered flight (back legs swing under)
+//   0.45-0.70  back paws on the ground, pushing off
+//   0.70-1.00  stretched-out flight (front legs reach forward)
+// Keyframes: [phase, x, y] in cat-local px (y=0 is the ground). 'lin' marks ground contact
+// segments, which move at exactly the run speed so paws don't slide.
+const FRONT_KEYS = [[0, 40, 0, 'lin'], [0.22, 40 - 0.22 * STRIDE, 0], [0.33, 14, -12], [0.52, 26, -16], [0.76, 42, -10], [0.9, 46, -5], [1, 40, 0]];
+const HIND_KEYS  = [[0, -40, -17], [0.14, -26, -16], [0.32, -18, -9], [0.45, -18, 0, 'lin'], [0.70, -18 - 0.25 * STRIDE, 0], [0.8, -58, -9], [1, -40, -17]];
+const SPINE_KEYS = [[0, 0.55], [0.22, -0.15], [0.34, -0.35], [0.45, -0.15], [0.7, 0.7], [0.84, 1], [1, 0.55]];
+
+function keyAt(keys, p) {
+  p = ((p % 1) + 1) % 1;
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i], b = keys[i + 1];
+    if (p >= a[0] && p <= b[0]) {
+      let t = (p - a[0]) / (b[0] - a[0]);
+      if (a[a.length - 1] !== 'lin') t = smooth(t);
+      return a.slice(1).filter(v => typeof v === 'number').map((v, j) => lerp(v, b[j + 1], t));
+    }
+  }
+  return keys[0].slice(1).filter(v => typeof v === 'number');
+}
+// body height above its resting height: springs up in each flight phase
+function boundLift(p) {
+  if (p > 0.22 && p < 0.45) return 3 * Math.sin(Math.PI * (p - 0.22) / 0.23);
+  if (p > 0.70) return 10 * Math.sin(Math.PI * (p - 0.70) / 0.30);
+  return 0;
+}
+
+function catPose() {
+  const p = cat.p;
+  const inAir = cat.air;
+  const standing = state === 'over' || (state === 'crash' && cat.stopRemain < 3);
+  const u = cat.air ? cat.tAir / cat.T : 0.3;
+  const leap = cat.air && cat.jumpType === 'leap';
+  const gathering = !!cat.queued;
+
+  // body stretch: +1 extended, -1 gathered
+  let s = inAir ? (u < 0.5 ? (leap ? 1.3 : 1) : lerp(1, 0.2, (u - 0.5) * 2)) : keyAt(SPINE_KEYS, p)[0];
+  let bob = inAir ? 0 : -boundLift(p);
+  if (gathering) bob += 2;
+  if (standing) { s = 0; bob = 0; }
+  const climbK = cat.climbing ? smooth(Math.min(1, cat.climbing.t / CLIMB_TIME)) : 0;
+  const hanging = !!cat.hang || (!!cat.climbing && climbK < 0.6);
+  if (hanging) { s = 0.7; bob = 0; }
+  if (cat.squash > 0) bob += cat.squash * 30;
+
+  const sx = 26 + 4 * s, hx = -26 - 4 * s;
+  const sy = -40 + bob, hy = -41 + bob;
+
+  // ---- leg foot targets ----
+  const legs = {};
+  if (hanging) {
+    // front paws hooked over the edge (body is tilted nose-up when drawn), back legs scrabbling at the wall
+    const scr = cat.climbing ? climbK * 10 : Math.sin(clock * 30) * 3;
+    legs.fn = [sx + 30, sy + 2];  legs.ff = [sx + 27, sy];
+    legs.hn = [hx + 10 + scr, hy + 32]; legs.hf = [hx + 4 - scr, hy + 33];
+  } else if (standing) {
+    legs.fn = [sx + 3, 0]; legs.ff = [sx - 3, 0]; legs.hn = [hx + 3, 0]; legs.hf = [hx - 3, 0];
+  } else if (inAir) {
+    const k = smooth(Math.min(1, Math.max(0, (u - 0.35) / 0.4)));
+    const fr = leap ? 1.25 : 1;
+    // front: tucked -> reaching for landing; hind: pushing back -> tucked
+    legs.fn = [lerp(sx + 14, sx + 22 * fr, k), lerp(sy + 22, sy + 38, k)];
+    legs.ff = [legs.fn[0] - 5, legs.fn[1] - 3];
+    legs.hn = [lerp(hx - 30 * fr, hx + 8, k), lerp(hy + 30, hy + 26, k)];
+    legs.hf = [legs.hn[0] - 4, legs.hn[1] - 3];
+  } else {
+    // feet are keyed to the ground (y=0 locally); only the body springs up and down
+    const toLocal = v => v;
+    legs.fn = toLocal(keyAt(FRONT_KEYS, p));
+    legs.ff = toLocal(keyAt(FRONT_KEYS, p - 0.05)).map((v, i) => i ? v : v - 3);
+    legs.hn = toLocal(keyAt(HIND_KEYS, p));
+    legs.hf = toLocal(keyAt(HIND_KEYS, p - 0.05)).map((v, i) => i ? v : v - 3);
+  }
+
+  return { p, inAir, standing, u, leap, gathering, s, bob, sx, sy, hx, hy, legs, climbK };
+}
+
+function drawCat() {
+  const { p, inAir, standing, u, leap, gathering, s, bob, sx, sy, hx, hy, legs, climbK } = catPose();
+
+  ctx.save();
+  ctx.translate(CAT_X + cat.crashX, GROUND - cat.h);
+  ctx.scale(CS, CS);
+  // pitch: nose up going up, nose down coming down
+  const tilt = cat.jumpType === 'high' ? 0.38 : 0.2;   // high jump points the nose up more
+  let rot = cat.air ? lerp(-tilt, tilt + 0.02, smooth(u)) : 0;
+  if (cat.air && cat.climbTarget) rot = lerp(-0.3, -1.1, smooth(u));   // reaching up the wall
+  if (cat.hang) rot = -1.1;
+  if (cat.climbing) rot = lerp(-1.1, 0, climbK);
+  ctx.translate(0, -40); ctx.rotate(rot); ctx.translate(0, 40);
+
+  // ---- far legs ----
+  drawFrontLeg(sx - 2, sy + 2, legs.ff[0], legs.ff[1], FUR_FAR, PAW_FAR, '#9a4c18', false);
+  drawHindLeg(hx + 2, hy + 2, legs.hf[0], legs.hf[1], FUR_FAR, PAW_FAR, '#9a4c18', false);
+
+  // ---- tail (striped, swaying) ----
+  const tailBase = [hx - 10, hy - 6];
+  let ang = Math.PI + lerp(0.35, 0.95, cat.tailLift);
+  const segs = 11, segL = 5.6, pts = [tailBase];
+  const time = performance.now() / 1000;
+  for (let i = 0; i < segs; i++) {
+    ang += lerp(-0.06, 0.04, cat.tailLift) + 0.09 * Math.sin(time * 5 - i * 0.55) * (inAir ? 0.4 : 1);
+    const [px, py] = pts[pts.length - 1];
+    pts.push([px + Math.cos(ang) * segL, py + Math.sin(ang) * segL]);
+  }
+  ctx.lineCap = 'round';
+  for (let i = 0; i < segs; i++) {
+    ctx.strokeStyle = i >= segs - 2 ? STRIPE : (i % 3 === 2 ? STRIPE : FUR);
+    ctx.lineWidth = lerp(9, 6, i / segs);
+    ctx.beginPath(); ctx.moveTo(...pts[i]); ctx.lineTo(...pts[i + 1]); ctx.stroke();
+  }
+
+  // ---- body ----
+  const arch = 2 - 3 * s;
+  const top = -55 + bob;
+  ctx.beginPath();
+  ctx.moveTo(hx - 12, hy - 4);
+  ctx.quadraticCurveTo(hx - 8, top + 2, (hx + sx) / 2 - 4, top - arch);
+  ctx.quadraticCurveTo(sx - 4, top + 1, sx + 8, sy - 14);
+  ctx.quadraticCurveTo(sx + 18, sy - 4, sx + 10, sy + 10);
+  ctx.quadraticCurveTo((hx + sx) / 2, sy + 17 + arch * 0.4, hx + 2, hy + 10);
+  ctx.quadraticCurveTo(hx - 15, hy + 6, hx - 12, hy - 4);
+  ctx.closePath();
+  const bg = ctx.createLinearGradient(0, top - 6, 0, sy + 16);
+  bg.addColorStop(0, FUR_DARK); bg.addColorStop(0.35, FUR); bg.addColorStop(0.72, '#f4a65c'); bg.addColorStop(1, CREAM);
+  ctx.fillStyle = bg; ctx.fill();
+
+  // stripes, clipped to the body
+  ctx.save();
+  ctx.clip();
+  ctx.strokeStyle = STRIPE; ctx.lineCap = 'round';
+  for (let i = 0; i < 6; i++) {
+    const x = lerp(hx - 4, sx - 4, i / 5);
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    ctx.moveTo(x - 2, top - 8);
+    ctx.quadraticCurveTo(x + 3, top + 6, x - 1, top + 15);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // ---- near legs ----
+  drawHindLeg(hx + 3, hy + 1, legs.hn[0], legs.hn[1], FUR, PAW, FUR_DARK, true);
+  drawFrontLeg(sx, sy + 1, legs.fn[0], legs.fn[1], FUR, PAW, FUR_DARK, true);
+
+  // haunch + shoulder muscles (near side)
+  ctx.fillStyle = FUR;
+  ctx.beginPath(); ctx.ellipse(hx + 2, hy - 2, 14, 13, -0.3, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = STRIPE; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(hx + 2, hy - 2, 9, -2.4, -1.0); ctx.stroke();
+  ctx.fillStyle = FUR;
+  ctx.beginPath(); ctx.ellipse(sx - 1, sy - 2, 10, 12, 0.2, 0, Math.PI * 2); ctx.fill();
+
+
+  // ---- neck + head ----
+  const headBob = inAir ? 0 : Math.cos(4 * Math.PI * p + 0.6) * 1.5;
+  const hcx = sx + 24, hcy = sy - 24 + headBob + (gathering ? 4 : 0);
+
+  ctx.fillStyle = FUR;
+  ctx.beginPath();
+  ctx.moveTo(sx - 4, sy - 12);
+  ctx.quadraticCurveTo(sx + 8, hcy - 10, hcx - 4, hcy - 6);
+  ctx.lineTo(hcx + 2, hcy + 10);
+  ctx.quadraticCurveTo(sx + 14, sy + 2, sx + 6, sy + 6);
+  ctx.closePath(); ctx.fill();
+  // cream chest ruff
+  ctx.fillStyle = CREAM;
+  ctx.beginPath(); ctx.ellipse(sx + 12, sy + 1, 6, 9, -0.3, 0, Math.PI * 2); ctx.fill();
+
+  // far ear
+  ctx.fillStyle = FUR_DARK;
+  ctx.beginPath(); ctx.moveTo(hcx - 9, hcy - 8); ctx.lineTo(hcx - 11, hcy - 24); ctx.lineTo(hcx - 1, hcy - 12); ctx.fill();
+
+  // head
+  ctx.fillStyle = FUR;
+  ctx.beginPath(); ctx.ellipse(hcx, hcy, 14.5, 12.5, 0, 0, Math.PI * 2); ctx.fill();
+  // cheek fluff
+  ctx.beginPath(); ctx.ellipse(hcx - 4, hcy + 5, 11, 8, 0.2, 0, Math.PI * 2); ctx.fill();
+
+  // near ear
+  ctx.beginPath(); ctx.moveTo(hcx - 3, hcy - 9); ctx.lineTo(hcx + 1, hcy - 27); ctx.lineTo(hcx + 10, hcy - 9); ctx.closePath();
+  ctx.fillStyle = FUR; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(hcx, hcy - 10); ctx.lineTo(hcx + 2, hcy - 21); ctx.lineTo(hcx + 7, hcy - 10); ctx.closePath();
+  ctx.fillStyle = '#f5a8a0'; ctx.fill();
+
+  // muzzle
+  ctx.fillStyle = CREAM;
+  ctx.beginPath(); ctx.ellipse(hcx + 12, hcy + 4, 8, 6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(hcx + 6, hcy + 8, 7, 4, 0, 0, Math.PI * 2); ctx.fill();
+
+  // forehead stripes
+  ctx.strokeStyle = STRIPE; ctx.lineWidth = 2.2; ctx.lineCap = 'round';
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath(); ctx.moveTo(hcx - 4 + i * 4, hcy - 12); ctx.lineTo(hcx - 3 + i * 4, hcy - 6); ctx.stroke();
+  }
+  ctx.beginPath(); ctx.moveTo(hcx - 12, hcy - 1); ctx.lineTo(hcx - 6, hcy + 1); ctx.stroke();
+
+  // eye
+  const ex = hcx + 7, ey = hcy - 2;
+  if (cat.blink > 0) {
+    ctx.strokeStyle = '#3a2410'; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(ex - 4, ey); ctx.quadraticCurveTo(ex, ey + 2, ex + 4, ey); ctx.stroke();
+  } else {
+    ctx.fillStyle = '#8fd14f';
+    ctx.beginPath(); ctx.ellipse(ex, ey, 4.4, 3.6, 0.1, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#3a2410'; ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.fillStyle = '#111';
+    ctx.beginPath(); ctx.ellipse(ex + 1, ey, 1.3, 3.2, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(ex + 2, ey - 1.5, 1, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // nose + mouth
+  ctx.fillStyle = '#e8828a';
+  ctx.beginPath(); ctx.moveTo(hcx + 18, hcy + 0.5); ctx.lineTo(hcx + 21, hcy + 1); ctx.lineTo(hcx + 19, hcy + 4); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#7a4a2a'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(hcx + 19, hcy + 4); ctx.quadraticCurveTo(hcx + 18, hcy + 8, hcx + 14, hcy + 8); ctx.stroke();
+
+  // whiskers
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 0.8;
+  for (let i = 0; i < 3; i++) {
+    ctx.beginPath(); ctx.moveTo(hcx + 14, hcy + 4 + i * 1.5);
+    ctx.quadraticCurveTo(hcx + 24, hcy + 1 + i * 3, hcx + 32, hcy + i * 4.5);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+
+  // a little "?" when kitty stops - curious, not hurt
+  if (state === 'crash' || state === 'over') {
+    const a = Math.min(1, stateTime * 4 + (state === 'over' ? 1 : 0));
+    ctx.globalAlpha = a;
+    ctx.fillStyle = '#fff';
+    ctx.font = '900 30px "Trebuchet MS", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('?', CAT_X + cat.crashX + 40, GROUND - cat.h - 108 + Math.sin(performance.now() / 250) * 3);
+    ctx.globalAlpha = 1;
+  }
+
+  // ground shadow
+  {
+    const floor = surfaceUnderCat();
+    const sh = Math.max(0.3, 1 - (cat.h - floor) / 180);
+    ctx.fillStyle = `rgba(30,20,90,${0.22 * sh})`;
+    ctx.beginPath(); ctx.ellipse(CAT_X, GROUND - floor + 3, 34 * sh, 4 * sh, 0, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+// ---------- loop ----------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(1 / 30, (now - last) / 1000);
+  last = now;
+  update(dt);
+
+  ctx.setTransform(S, 0, 0, S, 0, 0);
+  drawBackground();
+  drawGround();
+  for (const o of obstacles) drawObstacle(o);
+  drawParticles();
+  drawCat();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
 </body>
 </html>
