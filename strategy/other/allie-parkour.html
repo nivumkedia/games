@@ -97,10 +97,13 @@ const TYPES = {
   // land: wide platform -> a basic jump that LANDS on top; the cat hops off the far end by itself
   land:  { key: 'S1', w: 230, h: 62, late: -0.05, early: 0.87, T: 0.55, H: 112, name: 'Land On It', land: true, hopT: 0.42 },
   // tower: tall wide platform -> a HIGH jump that lands on top; auto hop off the end
-  tower: { key: 'S3', w: 200, h: 130, late: -0.05, early: 0.60, T: 0.72, H: 178, name: 'High Land', land: true, hopT: 0.55 },
+  // ...or, standing on a higher block in front of it, 2 leaps down onto it
+  tower: { key: 'S3', alt: '2', altT: 1.0, altEarly: 1.15, altJump: 'leap', altA: 30, w: 200, h: 130, late: -0.05, early: 0.60, T: 0.72, H: 178, name: 'High Land', land: true, hopT: 0.55 },
   // climb: VERY high block -> high jump (3) grabs the edge, then press 4 within CLIMB_WINDOW to climb up
-  climb: { key: '3', w: 150, h: 205, late: -0.05, early: 0.60, T: 0.50, H: 0, name: 'Climb Up', land: true, climb: true, hopT: 0.65 },
+  // ...or, standing on a platform right in front of it, Shift+3 jumps straight onto the top
+  climb: { key: '3', alt: 'S3', altT: 0.72, altJump: 'tower', altA: 60, w: 150, h: 205, late: -0.05, early: 0.60, T: 0.50, H: 0, name: 'Climb Up', land: true, climb: true, hopT: 0.65 },
 };
+const DROP_T = 0.38;            // quick drop off a high block when she doesn't leap across
 const CLIMB_WINDOW = 0.25;      // seconds to press 4 while hanging on the edge
 const HANG_GAP = 17;            // the wall stops this far in front of the cat's centre while she hangs
 const HANG_DROP = 72;           // how far below the top edge the cat's body hangs
@@ -118,12 +121,12 @@ for (const t of Object.values(TYPES)) {
 const KEY_TYPE = {};
 for (const [name, t] of Object.entries(TYPES)) if (!KEY_TYPE[t.key]) KEY_TYPE[t.key] = name;
 const BLOCK_LOOK = {
-  basic: { top: '#f4f1ff', bottom: '#b9adf7', edge: '#6d5fd0', text: '#6a3fe0' },
-  leap:  { top: '#dff3ff', bottom: '#8fb8f7', edge: '#4f7fd6', text: '#2f6fe0' },
-  high:  { top: '#ffe9fb', bottom: '#e0a3f0', edge: '#a24fc4', text: '#a24fc4' },
-  land:  { top: '#e6fff8', bottom: '#93d8c8', edge: '#3a9c87', text: '#2f8f7c' },
-  tower: { top: '#eef0ff', bottom: '#9aa6ef', edge: '#4f5bc4', text: '#4f5bc4' },
-  climb: { top: '#ffeef3', bottom: '#f2a7bf', edge: '#c4567d', text: '#c4567d' },
+  basic: { top: '#f4f1ff', bottom: '#b9adf7', edge: '#6d5fd0', text: '#6a3fe0', neon: '#c3b2ff' },
+  leap:  { top: '#dff3ff', bottom: '#8fb8f7', edge: '#4f7fd6', text: '#2f6fe0', neon: '#6fe3ff' },
+  high:  { top: '#ffe9fb', bottom: '#e0a3f0', edge: '#a24fc4', text: '#a24fc4', neon: '#ff86ee' },
+  land:  { top: '#e6fff8', bottom: '#93d8c8', edge: '#3a9c87', text: '#2f8f7c', neon: '#5effc8' },
+  tower: { top: '#eef0ff', bottom: '#9aa6ef', edge: '#4f5bc4', text: '#4f5bc4', neon: '#9aa8ff' },
+  climb: { top: '#ffeef3', bottom: '#f2a7bf', edge: '#c4567d', text: '#c4567d', neon: '#ff7aa8' },
 };
 
 // ---------- the course (in order) ----------
@@ -154,6 +157,10 @@ const COURSE = [
   { type: 'high',  chain: 0.4 },
   { type: 'tower' },
   { type: 'climb' },
+  // after the checkpoint: no basics
+  { type: 'land' },
+  { type: 'climb', adjacent: true },   // Shift+1 onto the platform, then Shift+3 onto the top (or 3 + 4)
+  { type: 'tower', adjacent: true, gap: 260 },  // from the top of the climb block, 2 leaps across onto it; miss it and you drop down -> Shift+3
 ];
 
 // ---------- state ----------
@@ -179,10 +186,16 @@ function buildCourse() {
         ? prev.x + pt.w - 6 + SPEED * pt.hopT + FRONT            // after hopping off the platform
         : prev.x + pt.w / 2 + SPEED * pt.T / 2 + FRONT;          // after a jump centred on the block
       x = landFront + SPEED * item.chain + t.late * SPEED;
+    } else if (prev && obstacles.length === CHECKPOINT_BLOCK - 1) {
+      // checkpoint flag 1s after the previous block, then CHECKPOINT_GAP seconds of running to this block
+      flag.x = prev.x + TYPES[prev.type].w + SPEED * 1.0;
+      x = flag.x + SPEED * CHECKPOINT_GAP + FRONT;
+    } else if (prev && item.adjacent) {
+      x = prev.x + TYPES[prev.type].w + (item.gap || 30);   // right behind the previous block
     } else if (prev) {
       x = prev.x + TYPES[prev.type].w + SPEED * 2.1;
     }
-    const o = { type: item.type, x, cleared: false, passed: false, chain: item.chain || 0, deadline: -1,
+    const o = { type: item.type, x, cleared: false, passed: false, chain: item.chain || 0, deadline: -1, adjacent: !!item.adjacent,
                 showKey: !seen[item.type] };   // number only on the first block of each kind
     seen[item.type] = true;
     obstacles.push(o);
@@ -190,13 +203,43 @@ function buildCourse() {
   }
 }
 
-function reset() {
+// test shortcut: allie-parkour.html#block=22 starts at block 22
+const START_BLOCK = Math.max(1, Math.min(COURSE.length, parseInt((location.hash.match(/block=(\d+)/) || [])[1]) || 1));
+
+// ---------- checkpoint ----------
+const CHECKPOINT_BLOCK = 22;    // checkpoint sits right before this block; after it everything gets cooler
+const CHECKPOINT_GAP = 3;      // seconds of running from the checkpoint flag to the next block
+let checkpointHit = false;      // reached this session -> retries start here
+let coolT = 0;                  // 0 = normal look, 1 = cool look (blends smoothly)
+let cpFlash = 0, cpToast = 0;
+const flag = { x: 0, reached: false };
+
+function reset(fromBlock = START_BLOCK) {
   cat = { h: 0, air: false, tAir: 0, T: 0, H: 0, jumpType: 'basic', queued: null,
           p: 0, squash: 0, climbTarget: null, hang: null, climbing: null, h0: 0, h1: 0, A: 0, mount: null, onBlock: null, crashX: 0, crashTarget: 0, stopRemain: 0, tailLift: 0, blink: 0 };
   particles = [];
   passedCount = 0;
   stateTime = 0;
   buildCourse();
+  flag.reached = false;                             // flag.x is placed by buildCourse
+  if (fromBlock > 1) {
+    const skip = obstacles.slice(0, fromBlock - 1);
+    obstacles = obstacles.slice(fromBlock - 1);
+    const shift = obstacles[0].x - (CAT_X + SPEED * 3.0);
+    for (const o of obstacles) o.x -= shift;
+    flag.x -= shift;
+    obstacles[0].chain = 0;
+    obstacles[0].showKey = true;
+    passedCount = skip.length;
+  }
+  if (fromBlock >= CHECKPOINT_BLOCK) {             // respawn just past the flag: same 3s run-up to the block
+    flag.reached = true; coolT = 1;
+    const shift = obstacles[0].x - (flag.x + SPEED * CHECKPOINT_GAP + FRONT) + (flag.x - (CAT_X - 1));
+    for (const o of obstacles) o.x -= shift;
+    flag.x -= shift;
+  }
+  else coolT = 0;
+  cpFlash = 0; cpToast = 0;
 }
 reset();
 
@@ -249,7 +292,9 @@ function pastLate(o) { return timeUntil(o) < TYPES[o.type].late && clock > o.dea
 
 function press(k) {
   if (state === 'start' || state === 'over' || state === 'done') {
-    if (k === '1' && stateTime > 0.4) { reset(); state = 'run'; stateTime = 0; hideOverlay(); updateHud(); }
+    if (k === '1' && stateTime > 0.4) {
+      if (state === 'done') checkpointHit = false;      // finished: play again from the start
+      reset(checkpointHit ? CHECKPOINT_BLOCK : START_BLOCK); state = 'run'; stateTime = 0; hideOverlay(); updateHud(); }
     return;
   }
   if (state !== 'run') return;
@@ -263,14 +308,17 @@ function press(k) {
   if (cat.air || cat.queued || cat.hang || cat.climbing) return;
   if (!KEY_TYPE[k]) return;
 
-  const o = nextObstacle();
-  if (o && !o.cleared) {
+  const o = obstacles.find(b => !b.passed && !b.cleared);
+  if (o) {
     const t = TYPES[o.type], tu = timeUntil(o);
-    if (tu <= t.early && !pastLate(o)) {
-      if (k === t.key) {
+    const alt = !!(t.alt && k === t.alt && cat.onBlock);   // shortcut jump from on top of another block
+    if (tu <= (alt && t.altEarly || t.early) && !pastLate(o)) {
+      if (k === t.key || alt) {
         o.cleared = true;
-        if (tu > t.ideal) cat.queued = o;        // early: wait for the perfect moment (cat gathers itself)
-        else launch(o.type, t.T - (t.ideal - tu), o); // late: quicker, steeper jump that lands in the same spot
+        const T = alt ? t.altT : t.T;
+        const ideal = alt ? t.altT - (LAND_SPOT + FRONT) / SPEED : t.ideal;
+        if (tu > ideal) { cat.queued = o; cat.queuedIdeal = ideal; cat.queuedAlt = alt; }   // early: wait for the perfect moment
+        else launch(o.type, T - (ideal - tu), o, alt); // late: quicker, steeper jump that lands in the same spot
       } else {
         crash(`Kitty wasn't sure what to do! That block needed <span class="key">${t.label}</span>`);
       }
@@ -293,33 +341,40 @@ overlay.addEventListener('pointerdown', () => press('1'));
 
 // arc from height h0 to h1 with an extra bump A in the middle
 function jumpArc(type, T, h0, h1, A) {
+  cat.onBlock = null; cat.queuedAlt = false;
   cat.air = true; cat.tAir = 0; cat.T = T; cat.h0 = h0; cat.h1 = h1; cat.A = A; cat.jumpType = type; cat.queued = null;
 }
-function launch(type, T, target) {
+function launch(type, T, target, alt) {
   const t = TYPES[type];
-  T = Math.max(0.35, T || t.T);
-  if (t.climb && target) {                  // jump up the wall and grab the edge
+  const h0 = cat.h;                         // 0 on the ground, or the platform's height
+  T = Math.max(0.35, T || (alt ? t.altT : t.T));
+  if (alt && target) {                      // shortcut from on top of a block: straight onto this one
+    jumpArc(t.altJump, T, h0, t.h, t.altA);
+    cat.mount = target;
+  } else if (t.climb && target) {           // jump up the wall and grab the edge
     const toWall = Math.max(0, target.x - (CAT_X + HANG_GAP)) / SPEED;
-    jumpArc(type, Math.max(0.35, toWall), 0, t.h - HANG_DROP, 25);
+    jumpArc(type, Math.max(0.35, toWall), h0, t.h - HANG_DROP, 25);
     cat.climbTarget = target;
   } else if (t.land && target) {            // jump up onto the platform
-    jumpArc(type, T, 0, t.h, t.H - t.h / 2);
+    jumpArc(type, T, h0, t.h, t.H - t.h / 2);
     cat.mount = target;
-  } else jumpArc(type, T, 0, 0, t.H);
+  } else jumpArc(type, T, h0, 0, t.H);
   beep(type === 'leap' ? 380 : 480, type === 'leap' ? 900 : 1000, 0.18, 'triangle', 0.12);
-  dust(CAT_X - 20, GROUND, 6);
+  dust(CAT_X - 20, GROUND - h0, 6);
 }
 
 // The cat never gets hurt: it just stops safely in front of the block.
-function crash(msg) {
+// floor: height to stay at (e.g. on top of a block); back: how far to step back (px, negative)
+function crash(msg, floor, back) {
   state = 'crash'; stateTime = 0;
   crashMsg = msg;
   cat.queued = null; cat.air = false; cat.mount = null; cat.onBlock = null;
   cat.climbTarget = null; cat.hang = null; cat.climbing = null;
   const o = nextObstacle();
   const gap = o ? timeUntil(o) * SPEED - 8 : 0;   // distance from nose to block
-  cat.stopRemain = Math.max(0, gap);               // glide to a stop before it
-  cat.crashTarget = Math.min(0, gap);              // or step back if already touching it
+  cat.stopRemain = floor !== undefined ? 0 : Math.max(0, gap);   // glide to a stop before it
+  cat.crashTarget = floor !== undefined ? back : Math.min(0, gap); // or step back if already touching it
+  cat.crashFloor = floor || 0;
   beep(520, 760, 0.16, 'sine', 0.08);              // soft little "mrrp?"
   setTimeout(() => beep(700, 560, 0.14, 'sine', 0.06), 160);
 }
@@ -357,12 +412,13 @@ function update(dt) {
     cat.p = (cat.p + move / (STRIDE * CS)) % 1;
     for (const o of obstacles) o.x -= move;
     cat.crashX += (cat.crashTarget - cat.crashX) * Math.min(1, dt * 6);
-    cat.h = Math.max(0, cat.h - 260 * dt);
+    cat.h = Math.max(cat.crashFloor || 0, cat.h - 260 * dt);
     cat.tailLift += (0 - cat.tailLift) * Math.min(1, dt * 8);
     if (stateTime > 0.9) {
       state = 'over'; stateTime = 0;
       showOverlay(`<h1>Oops!</h1><p>${crashMsg}</p>
         <p>Blocks cleared: ${passedCount} / ${COURSE.length}</p>
+        ${checkpointHit ? '<p>✨ You\'ll start again at the checkpoint ✨</p>' : ''}
         <div class="go">Press <span class="key">1</span> to try again</div>`);
     }
     return;
@@ -384,6 +440,21 @@ function update(dt) {
   if (state !== 'run' && state !== 'done') return;
 
   for (const o of obstacles) o.x -= move;
+  flag.x -= move;
+  if (!flag.reached && flag.x <= CAT_X) {           // CHECKPOINT!
+    flag.reached = true; checkpointHit = true; cpFlash = 1; cpToast = 2.6;
+    [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, f * 1.01, 0.22, 'triangle', 0.1), i * 90));
+  }
+  if (flag.reached) coolT = Math.min(1, coolT + dt * 1.2);
+  cpFlash = Math.max(0, cpFlash - dt * 1.6);
+  cpToast = Math.max(0, cpToast - dt);
+  // sparkle trail once things are cool
+  if (coolT > 0.3 && !cat.hang && Math.random() < dt * 22) {
+    const cols = ['#8ff3ff', '#ff9bf0', '#ffffff', '#b9a4ff'];
+    particles.push({ x: CAT_X - 28 + Math.random() * 10, y: GROUND - cat.h - 30 + Math.random() * 18,
+                     vx: -40 - Math.random() * 60, vy: -10 + Math.random() * 20, r: 2 + Math.random() * 2.5,
+                     life: 0.7 + Math.random() * 0.4, t: 0, spark: cols[(Math.random() * cols.length) | 0] });
+  }
 
   // hanging on the edge: press 4 in time, or kitty lets go (safely)
   if (cat.hang && clock > cat.hang.until) {
@@ -398,7 +469,7 @@ function update(dt) {
   }
 
   // queued jump: take off at the ideal moment
-  if (cat.queued && timeUntil(cat.queued) <= TYPES[cat.queued.type].ideal) launch(cat.queued.type, 0, cat.queued);
+  if (cat.queued && timeUntil(cat.queued) <= cat.queuedIdeal) launch(cat.queued.type, 0, cat.queued, cat.queuedAlt);
 
   // jump arc
   if (cat.air) {
@@ -422,9 +493,16 @@ function update(dt) {
   // running along a platform: hop off the far end automatically
   if (!cat.air && cat.onBlock) {
     const b = cat.onBlock, bt = TYPES[b.type];
-    if (CAT_X + 6 >= b.x + bt.w) {
+    const nb = obstacles[obstacles.indexOf(b) + 1];
+    const pending = nb && nb.adjacent && !nb.cleared;
+    // a TALLER block right behind (a wall): stay up here and wait for the jump
+    const blocked = pending && TYPES[nb.type].h >= bt.h;
+    // a LOWER block across a gap: if she doesn't leap by the edge, kitty drops down and keeps running
+    const drop = pending && !blocked;
+    if (!blocked && CAT_X + 6 >= b.x + bt.w) {
       cat.onBlock = null;
-      jumpArc('basic', bt.hopT, bt.h, 0, 22);
+      if (drop) jumpArc('basic', DROP_T, bt.h, 0, 4);
+      else jumpArc('basic', bt.hopT, bt.h, 0, 22);
       beep(520, 760, 0.12, 'triangle', 0.08);
     }
   }
@@ -436,7 +514,7 @@ function update(dt) {
     const t = TYPES[o.type];
     if (!o.passed && o.x + t.w < CAT_X - REAR) {
       o.passed = true; passedCount++; updateHud();
-      if (passedCount > best) { best = passedCount; localStorage.setItem('allieParkour_best', best); updateHud(); }
+      if (passedCount > best && START_BLOCK === 1) { best = passedCount; localStorage.setItem('allieParkour_best', best); updateHud(); }
     }
     if (!o.cleared && !o.passed && pastLate(o) && o.x + t.w > CAT_X - REAR + 4 && cat.h < t.h - 4) {
       crash(`Kitty stopped just in time! Press <span class="key">${t.label}</span> just before you reach the block.`);
@@ -527,6 +605,49 @@ function drawBackground() {
 
   drawSkyline(farCity, 0.12, GROUND - 20, 'rgba(98, 80, 210, 0.75)', 'rgba(255, 236, 170, 0.35)');
   drawSkyline(nearCity, 0.32, GROUND, 'rgba(70, 52, 170, 0.92)', 'rgba(255, 230, 150, 0.55)');
+  if (coolT > 0) { ctx.globalAlpha = coolT; drawCoolBackground(); ctx.globalAlpha = 1; }
+}
+
+// ---------- the COOL world (after the checkpoint) ----------
+const hash01 = n => { const v = Math.sin(n * 12.9898) * 43758.5453; return v - Math.floor(v); };
+const STARS = Array.from({ length: 110 }, (_, i) => ({ x: hash01(i + 1), y: hash01(i + 500) * 0.62, r: 0.6 + hash01(i + 900) * 1.6, ph: i * 1.7 }));
+function drawCoolBackground() {
+  const a0 = ctx.globalAlpha;
+  const g = ctx.createLinearGradient(0, 0, 0, LH);
+  g.addColorStop(0, '#121a5c'); g.addColorStop(0.45, '#3a1f93'); g.addColorStop(0.8, '#7b2bc9'); g.addColorStop(1, '#c552e3');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, LW, LH);
+  // twinkling stars
+  for (const st of STARS) {
+    ctx.globalAlpha = a0 * (0.45 + 0.55 * Math.abs(Math.sin(clock * 1.6 + st.ph)));
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.arc(((st.x * LW - scroll * 0.02) % LW + LW) % LW, st.y * LH, st.r, 0, Math.PI * 2); ctx.fill();
+  }
+  // aurora ribbons
+  for (let band = 0; band < 3; band++) {
+    ctx.globalAlpha = a0 * 0.22;
+    const ag = ctx.createLinearGradient(0, 60, 0, 230);
+    ag.addColorStop(0, band === 1 ? '#ff8ff0' : '#7ff7ff'); ag.addColorStop(1, 'rgba(120,255,255,0)');
+    ctx.fillStyle = ag;
+    ctx.beginPath(); ctx.moveTo(0, 230);
+    for (let x = 0; x <= LW + 20; x += 20) ctx.lineTo(x, 90 + band * 28 + Math.sin(x / 140 + clock * 0.7 + band * 2) * 26 + Math.sin(x / 57 + clock * 1.3) * 8);
+    ctx.lineTo(LW + 20, 230); ctx.closePath(); ctx.fill();
+  }
+  // big glowing moon with a ring
+  ctx.globalAlpha = a0;
+  const mx = LW * 0.78, my = 150;
+  const mg = ctx.createRadialGradient(mx, my, 20, mx, my, 190);
+  mg.addColorStop(0, 'rgba(200,240,255,0.55)'); mg.addColorStop(1, 'rgba(200,240,255,0)');
+  ctx.fillStyle = mg; ctx.fillRect(mx - 190, my - 190, 380, 380);
+  ctx.fillStyle = '#f4f7ff'; ctx.beginPath(); ctx.arc(mx, my, 44, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(190,200,240,0.5)';
+  ctx.beginPath(); ctx.arc(mx - 14, my - 8, 8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(mx + 12, my + 14, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(150,240,255,0.6)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.ellipse(mx, my, 80, 16, -0.25, 0, Math.PI * 2); ctx.stroke();
+  // neon skyline
+  drawSkyline(farCity, 0.12, GROUND - 20, 'rgba(40, 24, 120, 0.9)', 'rgba(120, 240, 255, 0.7)');
+  drawSkyline(nearCity, 0.32, GROUND, 'rgba(26, 14, 84, 0.96)', 'rgba(255, 130, 235, 0.85)');
+  ctx.globalAlpha = a0;
 }
 
 function drawGround() {
@@ -548,6 +669,61 @@ function drawGround() {
   }
   ctx.fillStyle = 'rgba(255,255,255,0.35)';
   ctx.fillRect(0, GROUND, LW, 2);
+  if (coolT > 0) {
+    ctx.save();
+    ctx.globalAlpha = coolT;
+    ctx.fillStyle = '#1f1563'; ctx.fillRect(0, GROUND, LW, LH - GROUND);
+    // glowing grid
+    ctx.strokeStyle = 'rgba(255, 110, 230, 0.45)'; ctx.lineWidth = 1.5;
+    const off2 = scroll % 48;
+    for (let x = -off2; x < LW + 48; x += 48) { ctx.beginPath(); ctx.moveTo(x, GROUND + 6); ctx.lineTo(x - 30, LH); ctx.stroke(); }
+    for (let y = GROUND + 22; y < LH; y += 22) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(LW, y); ctx.stroke(); }
+    // neon edge
+    ctx.shadowColor = '#7ff7ff'; ctx.shadowBlur = 16;
+    ctx.fillStyle = '#9ff9ff'; ctx.fillRect(0, GROUND, LW, 4);
+    ctx.restore();
+  }
+}
+
+function drawFlag() {
+  const x = flag.x;
+  if (x < -60 || x > LW + 60) return;
+  const top = GROUND - 110, wave = Math.sin(clock * 6);
+  ctx.save();
+  ctx.fillStyle = '#e8e4ff'; ctx.fillRect(x - 2, top, 4, 110);
+  ctx.beginPath(); ctx.arc(x, top, 5, 0, Math.PI * 2); ctx.fill();
+  if (flag.reached) { ctx.shadowColor = '#7ff7ff'; ctx.shadowBlur = 20; }
+  const fg = ctx.createLinearGradient(x, top, x + 60, top);
+  fg.addColorStop(0, flag.reached ? '#7ff7ff' : '#ffffff'); fg.addColorStop(1, flag.reached ? '#ff8ff0' : '#d8ccff');
+  ctx.fillStyle = fg;
+  ctx.beginPath(); ctx.moveTo(x + 2, top + 4);
+  ctx.quadraticCurveTo(x + 30, top + 2 + wave * 5, x + 60, top + 18 + wave * 3);
+  ctx.quadraticCurveTo(x + 30, top + 28 - wave * 4, x + 2, top + 36);
+  ctx.closePath(); ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = flag.reached ? '#2a1670' : '#6a3fe0';
+  ctx.font = '900 13px "Trebuchet MS", sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('★', x + 24, top + 19 + wave * 2);
+  ctx.restore();
+}
+
+function drawCheckpointFx() {
+  if (cpFlash > 0) { ctx.fillStyle = `rgba(255,255,255,${cpFlash * 0.75})`; ctx.fillRect(0, 0, LW, LH); }
+  if (cpToast > 0) {
+    const a = Math.min(1, cpToast * 2, (2.6 - cpToast) * 4);
+    const pop = 1 + Math.max(0, 0.3 - (2.6 - cpToast)) * 1.5;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.translate(LW / 2, 105); ctx.scale(pop, pop);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.shadowColor = '#7ff7ff'; ctx.shadowBlur = 24;
+    ctx.fillStyle = '#ffffff'; ctx.font = '900 64px "Trebuchet MS", sans-serif';
+    ctx.fillText('CHECKPOINT!', 0, 0);
+    ctx.shadowColor = '#ff8ff0'; ctx.shadowBlur = 14;
+    ctx.font = '800 24px "Trebuchet MS", sans-serif';
+    ctx.fillText('Everything just got cooler ✨', 0, 52);
+    ctx.restore();
+  }
 }
 
 function roundTopBlock(x, w, h, r) {
@@ -580,6 +756,21 @@ function drawObstacle(o) {
   // shine
   ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.moveTo(o.x + 8, GROUND - t.h + r * 0.9); ctx.lineTo(o.x + 8, GROUND - 10); ctx.stroke();
+  if (coolT > 0) {                                   // neon glow + moving shimmer
+    ctx.save();
+    roundTopBlock(o.x, t.w, t.h, r);
+    const cg = ctx.createLinearGradient(0, GROUND - t.h, 0, GROUND);
+    cg.addColorStop(0, look.neon); cg.addColorStop(1, '#2a1670');
+    ctx.globalAlpha = coolT * 0.6; ctx.fillStyle = cg; ctx.fill();
+    ctx.globalAlpha = coolT;
+    ctx.shadowColor = look.neon; ctx.shadowBlur = 18; ctx.lineWidth = 3; ctx.strokeStyle = look.neon; ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.clip();
+    const band = ((clock * 180 + o.x * 0.3) % (t.w + 160) + t.w + 160) % (t.w + 160) - 80;
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ctx.beginPath(); ctx.moveTo(o.x + band, GROUND); ctx.lineTo(o.x + band + 24, GROUND); ctx.lineTo(o.x + band + 24 + t.h * 0.5, GROUND - t.h); ctx.lineTo(o.x + band + t.h * 0.5, GROUND - t.h); ctx.fill();
+    ctx.restore();
+  }
 
   // number badge (only on the first block of each kind)
   if (o.passed || !o.showKey) return;
@@ -612,6 +803,16 @@ function drawObstacle(o) {
 
 function drawParticles() {
   for (const p of particles) {
+    if (p.spark) {                                   // little 4-point star
+      const a = 1 - p.t / p.life, r = p.r * (1.4 - p.t);
+      ctx.globalAlpha = a; ctx.fillStyle = p.spark;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - r * 2); ctx.quadraticCurveTo(p.x, p.y, p.x + r * 2, p.y);
+      ctx.quadraticCurveTo(p.x, p.y, p.x, p.y + r * 2); ctx.quadraticCurveTo(p.x, p.y, p.x - r * 2, p.y);
+      ctx.quadraticCurveTo(p.x, p.y, p.x, p.y - r * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+      continue;
+    }
     ctx.fillStyle = `rgba(230, 220, 255, ${0.6 * (1 - p.t / p.life)})`;
     ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (1 + p.t), 0, Math.PI * 2); ctx.fill();
   }
@@ -782,6 +983,13 @@ function drawCat() {
   if (cat.climbing) rot = lerp(-1.1, 0, climbK);
   ctx.translate(0, -40); ctx.rotate(rot); ctx.translate(0, 40);
 
+  // cool mode: soft neon glow around kitty
+  if (coolT > 0) {
+    const ag = ctx.createRadialGradient(0, -40, 10, 0, -40, 75);
+    ag.addColorStop(0, `rgba(140, 240, 255, ${0.35 * coolT})`); ag.addColorStop(1, 'rgba(140, 240, 255, 0)');
+    ctx.fillStyle = ag; ctx.fillRect(-80, -120, 160, 160);
+  }
+
   // ---- far legs ----
   drawFrontLeg(sx - 2, sy + 2, legs.ff[0], legs.ff[1], FUR_FAR, PAW_FAR, '#9a4c18', false);
   drawHindLeg(hx + 2, hy + 2, legs.hf[0], legs.hf[1], FUR_FAR, PAW_FAR, '#9a4c18', false);
@@ -844,6 +1052,28 @@ function drawCat() {
   ctx.fillStyle = FUR;
   ctx.beginPath(); ctx.ellipse(sx - 1, sy - 2, 10, 12, 0.2, 0, Math.PI * 2); ctx.fill();
 
+
+  // ---- cool mode: a flowing neon scarf ----
+  if (coolT > 0) {
+    ctx.save();
+    ctx.globalAlpha = coolT;
+    const pts = [];
+    for (let i = 0; i <= 9; i++) {
+      pts.push([sx + 4 - i * 8, sy - 13 - i * 2.2 + Math.sin(clock * 11 - i * 0.75) * (0.5 + i * 0.55) - (inAir ? i * 0.8 : 0)]);
+    }
+    ctx.lineCap = 'round';
+    for (let i = 0; i < pts.length - 1; i++) {
+      ctx.strokeStyle = i % 2 ? '#7ff7ff' : '#b06cff';
+      ctx.lineWidth = lerp(9, 4, i / pts.length);
+      ctx.beginPath(); ctx.moveTo(...pts[i]); ctx.lineTo(...pts[i + 1]); ctx.stroke();
+    }
+    // the knot around the neck
+    ctx.fillStyle = '#b06cff';
+    ctx.beginPath(); ctx.ellipse(sx + 9, sy - 9, 6, 9, -0.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#7ff7ff';
+    ctx.beginPath(); ctx.ellipse(sx + 10, sy - 9, 2.5, 7, -0.5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
 
   // ---- neck + head ----
   const headBob = inAir ? 0 : Math.cos(4 * Math.PI * p + 0.6) * 1.5;
@@ -949,9 +1179,11 @@ function frame(now) {
   ctx.setTransform(S, 0, 0, S, 0, 0);
   drawBackground();
   drawGround();
+  drawFlag();
   for (const o of obstacles) drawObstacle(o);
   drawParticles();
   drawCat();
+  drawCheckpointFx();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
