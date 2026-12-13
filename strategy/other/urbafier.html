@@ -31,7 +31,7 @@
             background: #FFF8E7; border-radius: 10px; padding: 4px 10px;
         }
         #bill-row.due { background: #FFF0C2; color: #8A5A00; }
-        #bill-row.overdue { background: #FFE0E0; color: #C62828; }
+        #bill-row .bill-next { font-weight: 700; opacity: 0.7; }
         #bill-row button {
             border: none; border-radius: 8px; padding: 3px 10px; font-weight: 800; font-size: 12px;
             background: #43A047; color: #fff; cursor: pointer;
@@ -55,7 +55,7 @@
         /* Floor camera: the grid leans back like a floor seen from the front.
            The vanishing point follows the middle of the screen (see updateFloorCamera). */
         #grid-wrap { perspective: 650px; }
-        #grid { --tilt: 52deg; transform: rotateX(var(--tilt)); transform-style: preserve-3d; }
+        #grid { --tilt: 52deg; transform: rotateX(var(--tilt)); transform-style: preserve-3d; will-change: transform; }
         #grid {
             display: grid;
             grid-template-columns: repeat(80, 56px);
@@ -208,6 +208,12 @@
         }
         .sprite-in { position: absolute; bottom: 0; }
         .sprite-in svg { display: block; overflow: visible; }
+        .bboard {
+            position: absolute; left: 0; width: 0; height: 0; transform-origin: 0 0;
+            transform: rotateX(calc(-1 * var(--tilt))); transform-style: flat; pointer-events: none;
+        }
+        .bscene, .bholder { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform-style: preserve-3d; }
+        .bscene { transform: rotateX(var(--tilt)); }
         /* Timer / supply / stars float above the roof, facing you */
         .house-ui {
             position: absolute; width: 0; height: 0; transform-style: preserve-3d;
@@ -229,7 +235,7 @@
             0%, 100% { box-shadow: 0 0 0 0 rgba(255,193,7,0.55); }
             50%       { box-shadow: 0 0 0 6px rgba(255,193,7,0); }
         }
-        .tile.farm-ready { animation: farm-pulse 1.2s ease-in-out infinite; }
+        .tile.farm-ready { box-shadow: 0 0 0 3px rgba(255,193,7,0.7); }
 
         /* Build previews */
         .tile.preview-ok  { outline: 3px solid #43A047; outline-offset: -3px; background: rgba(76,175,80,0.35) !important; }
@@ -246,8 +252,8 @@
             0%, 100% { box-shadow: 0 0 0 0 rgba(156,39,176,0.5); }
             50%       { box-shadow: 0 0 0 5px rgba(156,39,176,0); }
         }
-        .tile.ready       { animation: pulse-border 1.4s ease-in-out infinite; }
-        .tile.ready.beans { animation: pulse-border-beans 1.4s ease-in-out infinite; }
+        .tile.ready       { box-shadow: inset 0 0 0 2px rgba(67,160,71,0.8); }
+        .tile.ready.beans { box-shadow: inset 0 0 0 2px rgba(156,39,176,0.7); }
 
         @keyframes tileReveal {
             from { opacity: 0; transform: scale(0.5); }
@@ -1516,30 +1522,22 @@ const SUPPLY_CONFIG = {
 };
 
 // ── City bill ─────────────────────────────────────────────────────────────────
-// Every 5 minutes of play a bill arrives for all your buildings. You then have
-// 5 more minutes to pay it; only if it's still unpaid after that do buildings pause.
+// Every 5 minutes of play a bill for all your buildings is added to what you owe.
+// There's no deadline — the total just builds up until you pay it.
 const BILL_EVERY_MS = 5 * 60 * 1000;
-const BILL_GRACE_MS = 5 * 60 * 1000;
-let billTimer = BILL_EVERY_MS;   // play time until the next bill
-let billDue = 0;                 // amount owed right now (0 = nothing due)
-let billGrace = 0;               // time left to pay before it's overdue
-let billOverdue = false;
+let billTimer = BILL_EVERY_MS;   // play time until the next bill is added
+let billDue = 0;                 // total owed
 function billAmount() {
     return tiles.reduce((sum, t) => sum + (t?.state === 'house' && t.role === 'main'
         ? Math.max(3, Math.round(BUILDING_DEFS[t.buildingType].cost * 0.10 * (1 + 0.25 * (t.upgradeLevel || 0)))) : 0), 0);
 }
 const fmtTime = ms => { const sec = Math.max(0, Math.ceil(ms / 1000)); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
 function updateBill(dt) {
-    const hasBuildings = tiles.some(t => t?.state === 'house');
-    if (!billDue) {
-        if (hasBuildings) billTimer -= dt;
-        if (billTimer <= 0) {
-            billDue = billAmount(); billGrace = BILL_GRACE_MS; billTimer = BILL_EVERY_MS;
-            if (billDue > 0) showAchievement('🧾', `City bill arrived: ${billDue}🪙 — pay within 5 min`);
-        }
-    } else if (!billOverdue) {
-        billGrace -= dt;
-        if (billGrace <= 0) { billOverdue = true; showAchievement('⚠️', 'Bill overdue! Buildings paused until you pay'); }
+    if (tiles.some(t => t?.state === 'house')) billTimer -= dt;
+    if (billTimer <= 0) {
+        billTimer = BILL_EVERY_MS;
+        const amt = billAmount();
+        if (amt > 0) { billDue += amt; showAchievement('🧾', `City bill +${amt}🪙 (you owe ${billDue}🪙)`); }
     }
     renderBill();
 }
@@ -1547,16 +1545,12 @@ function renderBill() {
     const el = document.getElementById('bill-row');
     if (!el) return;
     const hasBuildings = tiles.some(t => t?.state === 'house');
-    let html;
-    if (billDue) {
-        html = billOverdue
-            ? `<span>⚠️ Bill overdue — buildings paused</span><button onclick="payBill()">Pay ${billDue}🪙</button>`
-            : `<span>🧾 Bill due in ${fmtTime(billGrace)}</span><button onclick="payBill()">Pay ${billDue}🪙</button>`;
-    } else {
-        html = hasBuildings ? `<span>🧾 Next bill ~${billAmount()}🪙 in ${fmtTime(billTimer)}</span>` : '';
-    }
+    const next = hasBuildings ? `<span class="bill-next">next +${billAmount()}🪙 in ${fmtTime(billTimer)}</span>` : '';
+    const html = billDue
+        ? `<span>🧾 You owe ${billDue}🪙</span><button onclick="payBill()">Pay</button>${next}`
+        : (next ? `<span>🧾 No bills owed</span>${next}` : '');
     if (el._html !== html) { el.innerHTML = html; el._html = html; }
-    el.className = billOverdue ? 'overdue' : billDue ? 'due' : '';
+    el.className = billDue ? 'due' : '';
     el.style.display = html ? '' : 'none';
 }
 function payBill() {
@@ -1564,7 +1558,7 @@ function payBill() {
     if (coins < billDue) { popup(document.getElementById('bill-row'), `Need ${billDue}🪙`, '#F44336'); return; }
     coins -= billDue; updateCoins();
     popup(document.getElementById('bill-row'), `-${billDue}🪙 Paid!`, '#43A047');
-    billDue = 0; billGrace = 0; billOverdue = false;
+    billDue = 0;
     renderBill();
 }
 
@@ -2718,21 +2712,23 @@ function cementStyle(el, i) {
 function renderTile(i, reveal = false) {
     const el = document.getElementById(`tile-${i}`);
     const t  = tiles[i];
-    el.className = 'tile' + (reveal ? ' reveal' : '');
+    // Build the class list first and only touch the element if it actually changed
+    // (re-setting classes every tick forced the whole 3D floor to repaint).
+    let cls = 'tile' + (reveal ? ' reveal' : '');
 
     if (t === 'hidden') {
-        el.className += ' hidden'; el.innerHTML = '';
+        cls += ' hidden'; if (el.innerHTML) el.innerHTML = '';
     } else if (t === 'locked') {
-        el.className += ' locked'; el.innerHTML = '';
+        cls += ' locked'; if (el.innerHTML) el.innerHTML = '';
         cementStyle(el, i);
     } else if (t === null) {
-        el.className += ' empty';
+        cls += ' empty';
         el.innerHTML = `<div style="font-size:18px">🌱</div><div class="tile-label">Plant·10🪙</div>`;
     } else if (t.state === 'growing') {
         const elapsed  = Date.now() - t.plantedAt;
         const progress = Math.min(elapsed / GROW_MS, 1);
         const remaining = Math.max(0, Math.ceil((GROW_MS - elapsed) / 1000));
-        el.className += ` growing${t.cropType === 'beans' ? ' beans' : ''}`;
+        cls += ` growing${t.cropType === 'beans' ? ' beans' : ''}`;
         // Keep the same tree element between ticks so it grows smoothly.
         let tree = el.querySelector('.tree');
         if (!tree) {
@@ -2747,7 +2743,7 @@ function renderTile(i, reveal = false) {
         el.querySelector('.tree-tag').textContent = `${remaining}s · ${t.boosted ? '⚡✓' : `⚡${SPEED_COST}🪙`}`;
     } else if (t.state === 'ready') {
         const crop = CROP_DEFS[t.cropType || 'grass'];
-        el.className += ` ready${t.cropType === 'beans' ? ' beans' : ''}`;
+        cls += ` ready${t.cropType === 'beans' ? ' beans' : ''}`;
         if (!el.querySelector('.tree-stand.is-ready')) {   // build once so the sway keeps going
             el.innerHTML = treeHTML(t.cropType, true);
             el.querySelector('.tree-stand').classList.add('is-ready');
@@ -2759,14 +2755,14 @@ function renderTile(i, reveal = false) {
             const iconW = def.cols * TILE_SIZE + (def.cols - 1) * TILE_GAP;
             const iconH = def.rows * TILE_SIZE + (def.rows - 1) * TILE_GAP;
             const fontSize = Math.round(Math.min(iconW, iconH) * 0.65);
-            el.className += ' house-main';
+            cls += ' house-main';
             let timerHTML = '';
             if (def.incomeMs && t.lastIncome !== undefined) {
                 const secs = Math.ceil((def.incomeMs - (Date.now() - t.lastIncome)) / 1000);
                 timerHTML = `<div class="office-timer">${Math.max(0, secs)}s</div>`;
             } else if (def.produceMs) {
                 if (t.productReady) {
-                    el.classList.add('farm-ready');
+                    cls += ' farm-ready';
                     timerHTML = `<div class="office-timer" style="background:rgba(76,175,80,0.85);color:#fff;font-size:15px">${def.productEmoji}</div>`;
                 } else if (t.lastProduced !== undefined) {
                     const secs = Math.ceil((def.produceMs - (Date.now() - t.lastProduced)) / 1000);
@@ -2779,7 +2775,9 @@ function renderTile(i, reveal = false) {
             let model = el.querySelector('.bmodel');
             if (!model || model.dataset.type !== t.buildingType) {
                 const m = buildingModel(def, t.buildingType);
-                el.innerHTML = m.html + `<div class="house-ui" style="left:${iconW/2}px;top:${iconH/2}px;transform:translateZ(${m.top + 6}px) rotateX(calc(-1 * var(--tilt)))"><div class="house-ui-box"></div></div>`;
+                // The building is drawn in its own little 3D scene that stands on the floor like a
+                // billboard, so Chrome sorts ONE plane per building instead of dozens (much faster, no flicker).
+                el.innerHTML = `<div class="bboard" style="top:${iconH}px"><div class="bscene"><div class="bholder" style="top:${-iconH}px">${m.html}</div></div></div>` + `<div class="house-ui" style="left:${iconW/2}px;top:${iconH/2}px;transform:translateZ(${m.top + 6}px) rotateX(calc(-1 * var(--tilt)))"><div class="house-ui-box"></div></div>`;
                 model = el.querySelector('.bmodel');
                 if (buildAnims.delete(i)) animateBuild(model, m);
             }
@@ -2787,16 +2785,17 @@ function renderTile(i, reveal = false) {
             const uiBox = el.querySelector('.house-ui-box');
             if (uiBox._html !== uiHTML) { uiBox.innerHTML = uiHTML; uiBox._html = uiHTML; }
         } else {
-            el.className += ' house-part'; el.innerHTML = '';
+            cls += ' house-part'; if (el.innerHTML) el.innerHTML = '';
         }
     }
+    if (el.className !== cls) el.className = cls;
 }
 
 // ── Save / Load ────────────────────────────────────────────────────────────────
 function saveGame() {
     localStorage.setItem('urbafier', JSON.stringify({
         coins, population, score, level, firstHarvest, firstUpgradeDone, currentCrop,
-        workers, billTimer, billDue, billGrace, billOverdue,
+        workers, billTimer, billDue,
         tiles: [...tiles], unseenBuildings: [...unlockedUnseenBuildings]
     }));
     const btn = document.getElementById('save-btn');
@@ -2824,7 +2823,7 @@ function loadGame() {
         firstUpgradeDone = d.firstUpgradeDone ?? false;
         currentCrop = d.currentCrop ?? 'grass';
         if (d.workers) Object.keys(workers).forEach(k => { workers[k] = d.workers[k] ?? 0; });
-        billTimer = d.billTimer ?? BILL_EVERY_MS; billDue = d.billDue ?? 0; billGrace = d.billGrace ?? 0; billOverdue = !!d.billOverdue;
+        billTimer = d.billTimer ?? BILL_EVERY_MS; billDue = d.billDue ?? 0;
         if (d.tiles) d.tiles.forEach((t, i) => { tiles[i] = t; });
         unlockedUnseenBuildings = new Set(d.unseenBuildings || []);
         return true;
@@ -2917,7 +2916,13 @@ function updateFloorCamera() {
     wrap.style.perspectiveOrigin = `${ox}px ${oy}px`;
     grid.style.transformOrigin   = `${ox}px ${oy}px`;
 }
-window.addEventListener('scroll', updateFloorCamera, { passive: true });
+// Re-aim the camera only once scrolling pauses: re-aiming on every scroll frame made
+// Chrome redraw the whole 3D city constantly (very laggy + flickery).
+let camTimer = null;
+window.addEventListener('scroll', () => {
+    clearTimeout(camTimer);
+    camTimer = setTimeout(() => requestAnimationFrame(updateFloorCamera), 180);
+}, { passive: true });
 window.addEventListener('resize', updateFloorCamera);
 requestAnimationFrame(updateFloorCamera);
 
@@ -2963,7 +2968,7 @@ setInterval(() => {
         if (t.state === 'house' && t.role === 'main') {
             const def = BUILDING_DEFS[t.buildingType];
 
-            const hasSupply = !billOverdue;   // an unpaid, overdue city bill pauses buildings
+            const hasSupply = true;
 
             if (def.incomeMs && now - (t.lastIncome || 0) >= def.incomeMs) {
                 t.lastIncome = now;

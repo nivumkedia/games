@@ -1321,10 +1321,8 @@
 
     function neonLabel(e, text){
         if (e.simon){
-            // one letter at a time with a blink between, then a pause
-            const step = Math.floor(gameTime / 0.8) % (e.simon.length + 2);
-            const lit = step < e.simon.length && gameTime % 0.8 < 0.6;
-            return 'COPY ME (' + e.simon.length + ' KEYS) · ' + (step >= e.simon.length ? '— — —' : lit ? (step + 1) + ': ' + e.simon[step].toUpperCase() : '·');
+            // the whole sequence, with a count of how far you've got
+            return 'COPY ME: ' + e.simon.toUpperCase().split('').join(' ') + ' · ' + (e.pressedKeys || []).length + '/' + e.simon.length;
         }
         if (e.cloakTag && Math.hypot(e.x - player.x, e.y - player.y) < 150) return 'TOO CLOSE TO READ';
         if (e.liar) return 'LIAR Z↔X A↔S · BLOCKS ' + e.blocks.map(b => b.split('').map(c => KEY_PAIRS[c]).join('').toUpperCase()).join(', ');
@@ -1361,7 +1359,11 @@
         if (e.windDir){
             e.windTimer -= dt;
             if (e.windTimer <= 0){ e.windDir *= -1; e.windTimer = 2.4; }
-            if (here) player.x += e.windDir * 130 * dt;
+            // only shoves you while you stand still, and never off the roof
+            const rb = buildingAt(e.x + e.w / 2);
+            if (here && player.vx === 0 && player.onGround){
+                player.x = Math.max(rb.x + 2 - player.w / 2, Math.min(rb.x + rb.width - 2 - player.w / 2, player.x + e.windDir * 130 * dt));
+            }
         }
         if (e.quake){
             if (!here){ e.quakeTimer = 2.2; return; }
@@ -1369,10 +1371,7 @@
             if (e.quakeTimer <= 0){
                 e.quakeTimer = 2.2;
                 spawnEffect(e.x + e.w / 2, e.y + e.h, '#ff8a1f', 0.4);
-                if (player.onGround){
-                    spawnEffect(player.x + player.w / 2, player.y + player.h * 0.8, '#ff3030', 0.35);
-                    respawnPlayer();
-                }
+                if (player.onGround) wipeCombo(e); // caught on the ground: combo shaken loose
             }
         }
     }
@@ -1487,7 +1486,7 @@
                     <li><kbd>Z</kbd> block, <kbd>X</kbd> counter, <kbd>A</kbd> slash. These work from the start.</li>
                     <li>New moves unlock only when you reach the enemy that introduces them, so a key that does nothing yet just hasn't been unlocked.</li>
                     <li><kbd>S</kbd> flank: strike from the side.</li>
-                    <li><kbd>C</kbd> flip: leap over to the enemy's other side. Once you land, you have <b>1 second</b> to finish the combo.</li>
+                    <li><kbd>C</kbd> flip: leap over to the enemy's other side. Once you land, you have <b>1 second</b> to finish the combo, or it starts over.</li>
                     <li><kbd>Q</kbd> and <kbd>W</kbd> are ducks. More on those next.</li>
                     <li>Six more moves unlock in the Neon District: <kbd>R</kbd> <kbd>E</kbd> <kbd>D</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>V</kbd>.</li>
                 </ul>`
@@ -1495,7 +1494,7 @@
         {
             title: 'Tricky Enemies',
             body: `<ul>
-                    <li><b>Head swingers</b> wind up a big swing when you get close. Duck it within about a second or it hits you. Backing away mid-windup also dodges it. What you do after the duck, and how fast, depends on the enemy.</li>
+                    <li><b>Head swingers</b> wind up a big swing when you get close. Duck it within about a second to open them up. Miss it and the swing just passes. What you do after the duck depends on the enemy.</li>
                     <li><b>Openers:</b> some enemies only accept one specific first move.</li>
                     <li><span class="tut-tag">RESISTS W</span> means that key can't be the final blow. It still lands, so finish with something else. Some enemies won't go down until a certain move has landed somewhere in the combo.</li>
                     <li><b>Movers</b> keep walking or charge at you. Stay in range while you fight.</li>
@@ -1505,7 +1504,7 @@
             title: 'Tougher Enemies',
             body: `<ul>
                     <li><b>Shifters</b> change their block every few seconds, and a change wipes any combo you've started. Be quick, or be patient.</li>
-                    <li><b>Clockers</b> show a time on their tag. That's all you get between keys. Hesitate and they strike.</li>
+                    <li><b>Clockers</b> show a time on their tag. That's all you get between keys. Hesitate and your combo starts over.</li>
                     <li><b>Pairs:</b> when two enemies share a roof, every key hits both. Your combo has to get past both tags at once.</li>
                     <li><b>The boss</b> fights in phases, using everything above. Die at any point and it starts over.</li>
                 </ul>`
@@ -1530,7 +1529,7 @@
                     <li><b>ANY ORDER</b> means the letters count as a block however they're arranged.</li>
                     <li><b>Partners:</b> Z goes with X, A goes with S. Some bots care about that, so read their tag.</li>
                     <li><b>Out of reach?</b> Some bots move in and out of range. Strike while they're level with you.</li>
-                    <li><b>Lasers:</b> when the dot flares, get low or get airborne.</li>
+                    <li><b>Lasers:</b> when the dot flares, get low or get airborne, or your combo is knocked loose.</li>
                     <li><b>EXACTLY</b> means your combo must be exactly that long.</li>
                     <li><b>In the dark</b>, your keys still work. Remember what you saw.</li>
                     <li><b>The skyline boss</b> never forgets a block. Every phase adds one more.</li>
@@ -1541,9 +1540,9 @@
             body: `<p>Past the skyline, every bot has a rule of its own. Read the whole tag.</p>
                 <ul>
                     <li><b>How you move matters:</b> some bots can only be hit in the air, on the run, or from the side without a shield.</li>
-                    <li><b>The roof fights back:</b> lean into the wind, and jump when the roof flashes.</li>
-                    <li><b>Timing:</b> one fuse can cover your whole combo, and some bots punish going too fast.</li>
-                    <li><b>COPY ME</b> bots flash a sequence. Play it back exactly.</li>
+                    <li><b>The roof fights back:</b> wind shoves you around while you stand still, and a stomp knocks your combo loose unless you jump when the roof flashes.</li>
+                    <li><b>Timing:</b> one fuse can cover your whole combo, and some bots punish going too fast. Running out of time just starts the combo over.</li>
+                    <li><b>COPY ME</b> bots show a sequence. Type exactly that, in order.</li>
                     <li><b>Liars</b> swap partners on their tag: Z means X, and A means S.</li>
                     <li><b>Can't read a tag?</b> Try backing away.</li>
                     <li><b>New moves:</b> <kbd>R</kbd> rocket up, <kbd>E</kbd> EMP, <kbd>D</kbd> dash through, <kbd>F</kbd> fling from afar, <kbd>G</kbd> ground slam, <kbd>V</kbd> undo a key.</li>
@@ -1567,7 +1566,7 @@
                     <li>Read the tag and plan the whole combo <b>before</b> you get close.</li>
                     <li>Check it backwards too. That's the usual trap.</li>
                     <li>When an enemy introduces a new key, it's probably the key that enemy wants.</li>
-                    <li>Losing costs nothing. Experiment.</li>
+                    <li>Only a wrong key can take you down. Losing costs nothing, so experiment.</li>
                 </ul>
                 <p>Open this again anytime with the <b>Tutorial</b> button or <kbd>H</kbd>.</p>`
         }
@@ -1773,7 +1772,7 @@
                 e.comboWindowTimer -= dt;
                 if (e.comboWindowTimer <= 0){
                     e.comboWindowTimer = 0;
-                    if (!(deathSequence && deathSequence.phase)) startPunishSequence(e);
+                    wipeCombo(e); // too slow: start the combo over, no death
                 }
             }
 
@@ -1803,7 +1802,7 @@
             if (e.sniper && e.alive){
                 const dxp = (e.x + e.w / 2) - (player.x + player.w / 2);
                 const dist = Math.hypot(dxp, (e.y + e.h / 2) - (player.y + player.h / 2));
-                e.aiming = player.x >= e.aimFrom && dist > SWORD_REACH + 10 && !(deathSequence && deathSequence.phase);
+                e.aiming = player.x >= e.aimFrom && player.x <= e.x + e.w && dist > SWORD_REACH + 10 && !(deathSequence && deathSequence.phase);
                 if (!e.aiming){
                     e.aimTimer = Math.max(e.aimTimer, 1.0);
                     e.charging = false;
@@ -1814,10 +1813,7 @@
                         const dodged = player.combatPose === 'duck' || !player.onGround;
                         if (dodged){
                             spawnEffect(player.x + player.w / 2, player.y + 6, '#ffcf3d', 0.25);
-                        } else {
-                            spawnEffect(player.x + player.w / 2, player.y + player.h * 0.4, '#ff3030', 0.35);
-                            respawnPlayer();
-                        }
+                        } else wipeCombo(e); // a hit knocks your combo loose, but never kills
                         e.aimTimer = randRange(1.3, 2.0);
                         e.charging = false;
                     }
@@ -1980,10 +1976,8 @@
                         e.swingTimer = randRange(1, 3);
                         // only actually connects if you're still in range —
                         // walking away mid-telegraph is a valid way to dodge it
-                        if (playerInRange){
-                            spawnEffect(player.x + player.w / 2, player.y + player.h * 0.3, '#ff3030', 0.35);
-                            respawnPlayer();
-                        }
+                        // a missed duck just lets the swing pass: only wrong keys kill
+                        if (playerInRange) spawnEffect(player.x + player.w / 2, player.y + player.h * 0.3, '#ffcf3d', 0.3);
                     }
                 } else if (e.swingState === 'open'){
                     e.swingStateTimer -= dt;
@@ -1992,9 +1986,6 @@
                             // no follow-up key needed — once you're back on
                             // your feet from the duck, the kick lands itself
                             killSwingerEnemy(e, e.finishPose);
-                        } else if (e.openWindowKills && !(deathSequence && deathSequence.phase)){
-                            spawnEffect(player.x + player.w / 2, player.y + player.h * 0.3, '#ff3030', 0.35);
-                            respawnPlayer();
                         } else {
                             e.swingState = 'idle';
                             e.swingTimer = randRange(1, 3);
@@ -2013,6 +2004,20 @@
     const effects = []; // transient visual-only fx: {x,y,color,start,duration}
     function spawnEffect(x, y, color, duration){
         effects.push({ x, y, color, start: gameTime, duration: duration || 0.35 });
+    }
+
+    // Only a wrong key kills you. Running out of time, missing a duck,
+    // a stomp or a laser hit just throws away the combo you'd built.
+    function wipeCombo(e){
+        const lead = (e.squad && e.squad.leader) || e;
+        for (const m of [lead, lead.twin].filter(Boolean)){
+            m.pressedKeys = [];
+            m.echoSeq = [];
+            m.comboStep = 0;
+            m.comboWindowTimer = 0;
+        }
+        if (e.squad) e.squad.lastHit = null;
+        spawnEffect(e.x + e.w / 2, e.y - 6, '#ffcf3d', 0.35);
     }
 
     function killComboEnemy(e){
