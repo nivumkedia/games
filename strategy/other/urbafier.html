@@ -4,14 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Urbafier</title>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
             background: linear-gradient(160deg, #87CEEB 0%, #C8E6C9 100%);
             font-family: 'Segoe UI', Tahoma, sans-serif;
-            display: flex; align-items: center; justify-content: center;
-            min-height: 100vh; min-width: max-content; user-select: none;
-            overflow: auto; padding: 96px 24px 80px; box-sizing: border-box;
+            min-height: 100vh; user-select: none; overflow: hidden;
         }
 
         /* ── Top bar ───────────────────────── */
@@ -51,212 +50,48 @@
         }
         #top-bar.level-up-anim { animation: levelUp 0.4s ease; }
 
-        /* ── Grid ──────────────────────────── */
-        /* Floor camera: the grid leans back like a floor seen from the front.
-           The vanishing point follows the middle of the screen (see updateFloorCamera). */
-        #grid-wrap { perspective: 650px; }
-        #grid { --tilt: 52deg; transform: rotateX(var(--tilt)); transform-style: preserve-3d; }
-        #grid {
-            display: grid;
-            grid-template-columns: repeat(80, 56px);
-            grid-template-rows: repeat(80, 56px);
-            gap: 2px;
+        /* ── 3D world ──────────────────────── */
+        /* The whole map is one WebGL canvas (see "Render: the 3D world" in the script). */
+        #view { position: fixed; top: 0; right: 0; bottom: 0; left: 0; touch-action: none; }
+        body.has-sidebar #view { left: 340px; }
+        #world { display: block; width: 100%; height: 100%; outline: none; }
+        #view.can-click { cursor: pointer; }
+        #view.build-mode { cursor: crosshair; }
+        #view.panning { cursor: grabbing; }
+        #labels { position: fixed; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; --ls: 1; }
+        .wlabel {
+            position: absolute; left: 0; top: 0; transform-origin: 0 0; white-space: nowrap;
+            display: flex; gap: 3px; align-items: center; will-change: transform;
         }
-        #grid.build-mode { cursor: crosshair; }
-        /* While placing a building the cement lies flat, so the preview doesn't jump around */
-
-        .tile {
-            width: 56px; height: 56px;
-            display: flex; flex-direction: column;
-            align-items: center; justify-content: center;
-            cursor: pointer; position: relative;
-            transition: transform 0.1s;
+        .wlabel.tag {
+            font-size: 10px; font-weight: 800; color: #fff; line-height: 1.3;
+            background: rgba(40,25,10,0.72); border-radius: 7px; padding: 1px 6px;
         }
-        /* Press feedback without moving the tile (moving it made clicks miss) */
-        .tile::after {
-            content: ''; position: absolute; inset: 0; border-radius: inherit;
-            background: rgba(255,255,255,0.28); opacity: 0; pointer-events: none;
-            transition: opacity 0.15s;
+        .wlabel.tag.ready { background: #2E7D32; }
+        .wlabel.tag.ready.beans { background: #6A1B9A; }
+        .wlabel .tmr {
+            background: rgba(0,0,0,0.6); color: #FFD700; font-size: 11px; font-weight: 800;
+            padding: 2px 7px; border-radius: 7px; line-height: 1.4;
         }
-        .tile.pressed::after { opacity: 1; transition: none; }
-
-        /* Empty farm tile: a 3D brown floor tile (raised top, darker sides) */
-        .tile.empty {
-            background:
-                linear-gradient(135deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0) 45%),
-                repeating-linear-gradient(90deg, rgba(0,0,0,0.05) 0 2px, transparent 2px 9px),
-                linear-gradient(180deg, #B07A4C 0%, #96633A 100%);
-            box-shadow:
-                inset 0 2px 0 rgba(255,235,205,0.40),
-                inset 0 -2px 0 rgba(70,40,18,0.55),
-                inset 2px 0 0 rgba(255,235,205,0.18),
-                inset -2px 0 0 rgba(70,40,18,0.35);
+        .wlabel .tmr.prod { background: rgba(76,175,80,0.92); color: #fff; font-size: 16px; padding: 1px 6px; }
+        .wlabel.farm-ready .tmr.prod { animation: prodBounce 1s ease-in-out infinite; }
+        @keyframes prodBounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+        .wlabel .star {
+            background: rgba(255,193,7,0.95); color: #333; font-size: 10px; font-weight: 800;
+            padding: 1px 5px; border-radius: 5px; line-height: 1.4;
         }
-        .tile.empty .tile-label { font-size: 8px; font-weight: 700; color: rgba(255,248,235,0.95); margin-top: 2px; text-shadow: 0 1px 1px rgba(0,0,0,0.4); }
-
-        /* Planted tiles: dark soil floor with a tree standing up on it */
-        .tile.growing, .tile.ready {
-            background:
-                radial-gradient(ellipse 60% 45% at 50% 60%, rgba(40,22,8,0.45), transparent 70%),
-                linear-gradient(180deg, #8A5A33 0%, #73492A 100%);
-            box-shadow:
-                inset 0 2px 0 rgba(255,235,205,0.30),
-                inset 0 -2px 0 rgba(50,28,10,0.6);
-            transform-style: preserve-3d;
+        #zoom-ctrl {
+            position: fixed; right: 16px; bottom: 16px; z-index: 20;
+            display: flex; flex-direction: column; gap: 6px;
         }
-        /* Stands upright on the tilted floor (undoes the floor tilt) */
-        .tree-stand {
-            position: absolute; left: 50%; bottom: 18px; width: 0; height: 0;
-            transform: rotateX(calc(-1 * var(--tilt)));
-            transform-origin: 0 0; transform-style: preserve-3d;
-            pointer-events: none;
+        #zoom-ctrl button {
+            width: 40px; height: 40px; border-radius: 12px; border: 2px solid #ddd;
+            background: rgba(255,255,255,0.95); font-size: 22px; font-weight: 800; color: #555;
+            cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.1);
         }
-        .tree {
-            position: absolute; left: -36px; bottom: -2px; width: 72px; height: 99px;
-            transform-origin: 50% 100%;
-            transform: scale(0.05);
-            transition: transform 0.5s linear;
-            filter: drop-shadow(0 2px 1px rgba(0,0,0,0.25));
-        }
-        .tree svg { width: 100%; height: 100%; display: block; overflow: visible; }
-        /* ⚡ boost: shoots up very fast for one second */
-        .tree.boosting { transition: transform 1s cubic-bezier(0.2, 0.9, 0.3, 1.25); }
-        .tree.boosting svg { animation: boostGlow 1s ease-out; }
-        @keyframes boostGlow {
-            0%   { filter: brightness(1.8) drop-shadow(0 0 6px #FFEB3B); }
-            100% { filter: brightness(1)   drop-shadow(0 0 0 transparent); }
-        }
-        .tile.ready .tree { transform: scale(1); animation: treeSway 2.4s ease-in-out infinite; }
-        @keyframes treeSway {
-            0%, 100% { transform: scale(1) rotate(-1.5deg); }
-            50%      { transform: scale(1.03) rotate(1.5deg); }
-        }
-        .tree-tag {
-            position: absolute; left: -26px; bottom: 0; width: 52px;
-            transform: translateZ(16px);   /* stands on the ground just in front of the trunk */
-            text-align: center; font-size: 8px; font-weight: 800; line-height: 1.2;
-            color: #fff; background: rgba(40,25,10,0.7); border-radius: 6px; padding: 1px 0;
-        }
-        .tile.ready .tree-tag { background: #2E7D32; }
-        .tile.ready.beans .tree-tag { background: #6A1B9A; }
-
-        /* Outer land: bright, cheerful poured cement slabs. Each slab gets its own
-           shade, texture offset and slight height (see cementStyle). */
-        .tile.locked {
-            cursor: pointer;
-            background-image:
-                linear-gradient(rgba(90,70,40,var(--dark, 0)), rgba(90,70,40,var(--dark, 0))),
-                url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0.6 -0.28'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E"),
-                url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='b'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.035' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 0.97 0 0 0 0 0.9 0 0 0 0.7 -0.25'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23b)'/%3E%3C/svg%3E"),
-                linear-gradient(160deg, #F1ECE2 0%, #E6E0D4 55%, #DCD5C8 100%);
-            background-size: 100% 100%, 120px 120px, 240px 240px, 100% 100%;
-            background-position: 0 0, var(--np, 0 0), var(--bp, 0 0), 0 0;
-            border-radius: var(--r1, 1px) var(--r2, 2px) var(--r3, 1px) var(--r4, 2px);
-            box-shadow:
-                inset 0 2px 0 rgba(255,255,255,0.75),
-                inset 0 -2px 1px rgba(150,130,100,0.30),
-                inset 2px 0 0 rgba(255,255,255,0.45),
-                inset -2px 0 1px rgba(150,130,100,0.20);
-        }
-        .tile.hidden  { display: none; }   /* not drawn at all until its land unlocks (keeps the 3D floor fast) */
-
-        /* Office timer */
-        .office-timer {
-            position: absolute;
-            bottom: 4px; right: 4px;
-            background: rgba(0,0,0,0.55);
-            color: #FFD700;
-            font-size: 10px; font-weight: 800;
-            padding: 2px 6px; border-radius: 6px;
-            z-index: 10; pointer-events: none;
-            line-height: 1.4;
-        }
-
-        /* House tiles */
-        /* Building lot: the uneven cement levels out into one smooth, even slab */
-        .tile.house-main, .tile.house-part {
-            background: linear-gradient(160deg, #F6F2EA 0%, #ECE6DA 100%);
-            box-shadow: 0 0 0 1px #EFE9DE;   /* hides the gaps so the lot looks like one slab */
-            cursor: pointer;
-        }
-        .tile.house-main { position: relative; overflow: visible; transform-style: preserve-3d; }
-
-        /* 3D buildings (built from faces, like the trees) */
-        .bmodel, .bmodel * { pointer-events: none; }
-        .bmodel, .bsolid, .bcubes, .bcube { position: absolute; left: 0; top: 0; transform-style: preserve-3d; }
-        .bface { position: absolute; }
-        .bface .bdoor {
-            position: absolute; bottom: 0; left: 50%; transform: translateX(-50%);
-            width: 13px; height: 19px; background: #8D5A3B; border-radius: 6px 6px 0 0;
-            box-shadow: inset 0 0 0 2px #6D4329;
-        }
-        .bface .bsign {
-            position: absolute; top: 3px; left: 50%; transform: translateX(-50%);
-            line-height: 1; filter: drop-shadow(0 1px 1px rgba(0,0,0,0.3));
-        }
-        .lawn-tree, .lawn-tree > div { position: absolute; left: 0; top: 0; transform-style: preserve-3d; }
-        .lawn { transform: translateZ(1px); }
-        .lawn-tree .tree { transform: scale(0.75); transition: none; }
-        .lawn-tree .tree-tag { display: none; }
-        .lawn-tree .tree-stand { bottom: auto; }
-        .sprite {
-            position: absolute; width: 0; height: 0; transform-origin: 0 0; transform-style: preserve-3d;
-            transform: translateZ(1px) rotateX(calc(-1 * var(--tilt)));
-        }
-        .sprite-in { position: absolute; bottom: 0; }
-        .sprite-in svg { display: block; overflow: visible; }
-        .bboard {
-            position: absolute; left: 0; width: 0; height: 0; transform-origin: 0 0;
-            transform: rotateX(calc(-1 * var(--tilt))); transform-style: flat; pointer-events: none;
-        }
-        .bscene, .bholder { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform-style: preserve-3d; }
-        .bscene { transform: rotateX(var(--tilt)); }
-        /* Timer / supply / stars float above the roof, facing you */
-        .house-ui {
-            position: absolute; width: 0; height: 0; transform-style: preserve-3d;
-            pointer-events: none;
-        }
-        .house-ui-box {
-            position: absolute; bottom: 0; left: -45px; width: 90px;
-            display: flex; flex-direction: column; align-items: center; gap: 2px;
-        }
-        .house-ui-row { display: flex; gap: 3px; align-items: center; }
-        .house-ui .office-timer, .house-ui .upgrade-badge, .house-ui .supply-empty-overlay { position: static; }
-        .house-ui .supply-empty-overlay { background: none; font-size: 16px; }
-        .house-ui .supply-bar-wrap {
-            position: static; width: 48px; height: 5px; border-radius: 3px; overflow: hidden;
-            background: rgba(0,0,0,0.18);
-        }
-        .tile.farm-ready { cursor: pointer !important; }
-        @keyframes farm-pulse {
-            0%, 100% { box-shadow: 0 0 0 0 rgba(255,193,7,0.55); }
-            50%       { box-shadow: 0 0 0 6px rgba(255,193,7,0); }
-        }
-        .tile.farm-ready { box-shadow: 0 0 0 3px rgba(255,193,7,0.7); }
-
-        /* Build previews */
-        .tile.preview-ok  { outline: 3px solid #43A047; outline-offset: -3px; background: rgba(76,175,80,0.35) !important; }
-        .tile.preview-bad { outline: 3px solid #E53935; outline-offset: -3px; background: rgba(229,57,53,0.25) !important; }
-
-        .progress-wrap { width: 42px; height: 4px; background: #ccc; border-radius: 3px; margin-top: 3px; overflow: hidden; }
-        .progress-fill { height: 100%; background: #43A047; border-radius: 3px; transition: width 0.5s linear; }
-
-        @keyframes pulse-border {
-            0%, 100% { box-shadow: 0 0 0 0 rgba(67,160,71,0.5); }
-            50%       { box-shadow: 0 0 0 5px rgba(67,160,71,0); }
-        }
-        @keyframes pulse-border-beans {
-            0%, 100% { box-shadow: 0 0 0 0 rgba(156,39,176,0.5); }
-            50%       { box-shadow: 0 0 0 5px rgba(156,39,176,0); }
-        }
-        .tile.ready       { box-shadow: inset 0 0 0 2px rgba(67,160,71,0.8); }
-        .tile.ready.beans { box-shadow: inset 0 0 0 2px rgba(156,39,176,0.7); }
-
-        @keyframes tileReveal {
-            from { opacity: 0; transform: scale(0.5); }
-            to   { opacity: 1; transform: scale(1); }
-        }
-        .tile.reveal { animation: tileReveal 0.35s cubic-bezier(0.34,1.56,0.64,1) backwards; }
+        #zoom-ctrl button:hover { border-color: #aaa; }
+        #no-webgl { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 400;
+            background: #fff; font-size: 18px; font-weight: 700; color: #555; text-align: center; padding: 30px; }
 
         /* ── Popup ─────────────────────────── */
         .popup {
@@ -320,7 +155,6 @@
             display: none; flex-direction: column;
         }
         #build-panel.open { display: flex; }
-        body.has-sidebar { padding-left: 364px; }
         #sidebar-title {
             padding: 14px 16px 8px; font-size: 18px; font-weight: 800; color: #E65100;
             background: #fafafa;
@@ -534,19 +368,6 @@
         }
         .comp-opt:hover { background: #FFE0B2; }
 
-        /* ── Supply bar on tile ────────────── */
-        .supply-bar-wrap {
-            position: absolute; bottom: 0; left: 0; right: 0; height: 4px;
-            background: rgba(0,0,0,0.10); z-index: 6; pointer-events: none;
-        }
-        .supply-bar-fill { height: 100%; transition: width 0.8s linear; }
-        .supply-empty-overlay {
-            position: absolute; inset: 0;
-            background: rgba(244,67,54,0.22);
-            display: flex; align-items: center; justify-content: center;
-            font-size: 18px; pointer-events: none; z-index: 7;
-        }
-
         /* ── Upgrade badge on tile ─────────── */
         .upgrade-badge {
             position: absolute; top: 2px; left: 2px;
@@ -624,7 +445,10 @@
 <button id="save-btn" onclick="saveGame()">💾 Save</button>
 <button id="reset-btn" onclick="resetGame()">↺</button>
 
-<div id="grid-wrap"><div id="grid"></div></div>
+<div id="view"><canvas id="world"></canvas></div>
+<div id="labels"></div>
+<div id="zoom-ctrl"><button onclick="zoomBy(0.8)" title="Zoom in">+</button><button onclick="zoomBy(1.25)" title="Zoom out">−</button></div>
+<div id="no-webgl">Urbafier needs 3D graphics (WebGL) and an internet connection the first time it loads.<br>Please reload the page in Chrome.</div>
 
 <div id="build-panel">
     <div id="sidebar-title">🔨 Build</div>
@@ -890,6 +714,7 @@
             <div class="build-item-info"><div class="build-item-name">Hyperloop <span class="lv-badge">Lv 15</span></div><div class="build-item-desc">4×4 · +900🪙/60s</div></div>
             <div class="build-item-cost">12000🪙</div>
         </div>
+    </div>
     <!-- ── Workers ── -->
     <div id="tab-workers" class="tab-content">
         <div style="font-size:11px;color:#888;font-weight:700;margin-bottom:10px">Hire workers to automate your city. Salary is paid every minute from your 🪙 coins.</div>
@@ -1303,21 +1128,9 @@ let tutAutoTimer = null;
 
 function getTutRect(spot) {
     if (!spot) return null;
-    if (spot === 'center') {
-        const tl = document.getElementById(`tile-${39*80+39}`);
-        const br = document.getElementById(`tile-${40*80+40}`);
-        if (!tl || !br) return null;
-        const r1 = tl.getBoundingClientRect(), r2 = br.getBoundingClientRect();
-        return { left: r1.left, top: r1.top, right: r2.right, bottom: r2.bottom };
-    }
-    if (spot === 'planted' && tutPlantedTile >= 0) {
-        const el = document.getElementById(`tile-${tutPlantedTile}`);
-        return el ? el.getBoundingClientRect() : null;
-    }
-    if (spot === 'placed' && tutPlacedTile >= 0) {
-        const el = document.getElementById(`tile-${tutPlacedTile}`);
-        return el ? el.getBoundingClientRect() : null;
-    }
+    if (spot === 'center') return blockScreenRect(39, 39, 2, 2, 0);
+    if (spot === 'planted' && tutPlantedTile >= 0) return tileScreenRect(tutPlantedTile);
+    if (spot === 'placed' && tutPlacedTile >= 0) return tileScreenRect(tutPlacedTile);
     const el = document.querySelector(spot);
     return el ? el.getBoundingClientRect() : null;
 }
@@ -1406,11 +1219,10 @@ function closeTutorial() {
     document.getElementById('tut-card').style.display = 'none';
 }
 
+// Until Level 3 the camera stays on your little farm (it zooms out as land unlocks).
 function enableScrollLock() {
-    lockedScrollX = Math.round((document.body.scrollWidth - window.innerWidth) / 2);
-    lockedScrollY = Math.round((document.body.scrollHeight - window.innerHeight) / 2);
-    window.scrollTo({ left: lockedScrollX, top: lockedScrollY });
     scrollLocked = true;
+    cam.tx = cam.tz = 0; cam.tdist = lockedZoom();
 }
 function disableScrollLock() { scrollLocked = false; }
 
@@ -1427,10 +1239,7 @@ function startGame() {
     const ss = document.getElementById('start-screen');
     ss.classList.add('hide');
     setTimeout(() => ss.remove(), 500);
-    if (!firstUpgradeDone) enableScrollLock(); else window.scrollTo({
-        left: (document.body.scrollWidth - window.innerWidth) / 2,
-        top:  (document.body.scrollHeight - window.innerHeight) / 2,
-    });
+    if (!firstUpgradeDone) enableScrollLock(); else { cam.tx = cam.tz = 0; cam.tdist = 16; clampCamera(); }
 }
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -1770,7 +1579,7 @@ function collectFromPanel() {
     t.lastProduced = Date.now();
     coins += earned;
     updateCoins();
-    popup(document.getElementById(`tile-${upgradePanelTile}`), `+${earned}🪙`, '#43A047');
+    popup(tileAnchor(upgradePanelTile), `+${earned}🪙`, '#43A047');
     renderTile(upgradePanelTile);
     showUpgradePanel(upgradePanelTile);
 }
@@ -1972,7 +1781,7 @@ function clickTile(i) {
     if (buildMode) { placeBuildingAt(i); return; }
     const t = tiles[i];
     if (t === 'hidden' || t === 'locked') return;
-    const el = document.getElementById(`tile-${i}`);
+    const el = tileAnchor(i);
     if (t && t.state === 'house') {
         if (t.role === 'main') showUpgradePanel(i);
         return;
@@ -2031,12 +1840,12 @@ function selectBuilding(type) {
     document.querySelectorAll('.build-item').forEach(el => el.classList.remove('selected'));
     document.getElementById(`item-${type.replace(/_/g, '-')}`).classList.add('selected');
     closeBuildPanel();
-    document.getElementById('grid').classList.add('build-mode');
+    viewEl.classList.add('build-mode'); hoverMesh.visible = false;
 }
 
 function exitBuildMode() {
     buildMode = null;
-    document.getElementById('grid').classList.remove('build-mode');
+    viewEl.classList.remove('build-mode');
     document.querySelectorAll('.build-item').forEach(el => el.classList.remove('selected'));
     clearBuildPreview();
 }
@@ -2069,14 +1878,13 @@ function showBuildPreview(i) {
     const spot = buildSpotFor(i, BUILDING_DEFS[buildMode]);
     if (!spot) return;
     buildHoverTiles = spot.block;
-    spot.block.forEach(j => document.getElementById(`tile-${j}`).classList.add(spot.valid ? 'preview-ok' : 'preview-bad'));
+    const def = BUILDING_DEFS[buildMode], a = spot.block[0];
+    previewMesh.material.color.set(spot.valid ? '#43A047' : '#E53935');
+    highlightBlock(previewMesh, Math.floor(a / GRID_SIZE), a % GRID_SIZE, def.rows, def.cols);
 }
 
 function clearBuildPreview() {
-    buildHoverTiles.forEach(j => {
-        const el = document.getElementById(`tile-${j}`);
-        if (el) el.classList.remove('preview-ok', 'preview-bad');
-    });
+    previewMesh.visible = false;
     buildHoverTiles = [];
     previewTile = -1;
 }
@@ -2085,10 +1893,10 @@ function placeBuildingAt(i) {
     const def = BUILDING_DEFS[buildMode];
     const spot = buildSpotFor(i, def);
     if (!spot || !spot.valid) {
-        popup(document.getElementById(`tile-${i}`), 'No room here', '#F44336'); return;
+        popup(tileAnchor(i), 'No room here', '#F44336'); return;
     }
     const block = spot.block;
-    if (coins < def.cost) { popup(document.getElementById(`tile-${i}`), `Need ${def.cost}🪙`, '#F44336'); return; }
+    if (coins < def.cost) { popup(tileAnchor(i), `Need ${def.cost}🪙`, '#F44336'); return; }
 
     coins -= def.cost; population += def.pop;
     const type = buildMode;
@@ -2103,7 +1911,7 @@ function placeBuildingAt(i) {
         renderTile(j);
     });
     updateCoins(); updatePopulation(); addScore(def.score);
-    popup(document.getElementById(`tile-${block[0]}`), `+${def.score} score`, '#7B1FA2');
+    popup(tileAnchor(block[0]), `+${def.score} score`, '#7B1FA2');
     if (tutWaiting === 'building-placed') { tutPlacedTile = block[0]; tutWaiting = null; closeBuildPanel(); setTimeout(() => tutAdvance(), 700); }
     if (companionWaiting === 'comp-office-placed' && BUILDING_CATEGORY[type] === 'working') {
         compLastOfficeTile = block[0]; companionWaiting = null; closeBuildPanel(); setTimeout(() => advanceCompanionGuide(), 700);
@@ -2134,59 +1942,456 @@ function switchTab(id) {
 }
 
 
-// ── Render ─────────────────────────────────────────────────────────────────────
-// A standing tree: tapered trunk with branches and a full, shaded leafy crown.
-// Beans trees are a deeper green with purple pods; ready trees show fruit.
-function treeHTML(cropType, ready = false) {
+if (typeof THREE === 'undefined') { document.getElementById('no-webgl').style.display = 'flex'; throw new Error('three.js did not load'); }
+// ── Render: the 3D world ──────────────────────────────────────────────────────
+// The whole map is drawn into ONE WebGL canvas with three.js. (It used to be
+// thousands of 3D-tilted page elements, which made Chrome slow, flickery and crashy.)
+const S      = 1 / 58;   // old pixel sizes → world units (one tile plus its gap = 1)
+const SLAB   = 0.08;     // thickness of a floor slab; everything stands on top of it
+const ELEV   = 0.74;     // camera angle above the floor ("tilted, straight on")
+const FOV    = 38;
+const viewEl = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('world'), antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#BFE6F7');
+scene.fog = new THREE.Fog('#CFEBDD', 45, 120);
+const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 400);
+
+const hemi = new THREE.HemisphereLight('#FFFFFF', '#E3EBD5', 1.75);
+const sun  = new THREE.DirectionalLight('#FFF5E3', 2.1);
+const fill = new THREE.DirectionalLight('#EAF2FF', 0.7);
+fill.position.set(9, 5, 7);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.02;
+sun.shadow.camera.near = 1; sun.shadow.camera.far = 90;
+scene.add(hemi, sun, sun.target, fill);
+
+const _colCache = {};
+const col = hex => _colCache[hex] || (_colCache[hex] = new THREE.Color(hex));
+const VC_MAT  = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+const _m4 = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _v3 = new THREE.Vector3();
+const ZERO_M = new THREE.Matrix4().makeScale(0, 0, 0);
+
+// ── Model kit: builds one merged, vertex-colored mesh from simple shapes ──
+// Kit coordinates match the old 2D designs: x → right, y → toward you (front), z → up.
+class Kit {
+    constructor(u = S) { this.u = u; this.o = [0, 0, 0]; this.stack = []; this.P = []; this.N = []; this.C = []; }
+    at(x, y, z, fn) { this.stack.push(this.o); this.o = [this.o[0] + x, this.o[1] + y, this.o[2] + z]; fn(); this.o = this.stack.pop(); return this; }
+    v(p) { return [(p[0] + this.o[0]) * this.u, (p[2] + this.o[2]) * this.u, (p[1] + this.o[1]) * this.u]; }
+    tri3(a, b, c, color, n) {   // three-space points
+        this.P.push(...a, ...b, ...c);
+        this.N.push(n.x, n.y, n.z, n.x, n.y, n.z, n.x, n.y, n.z);
+        const C = col(color); this.C.push(C.r, C.g, C.b, C.r, C.g, C.b, C.r, C.g, C.b);
+    }
+    poly(pts, color) {
+        const v = pts.map(p => this.v(p));
+        const n = new THREE.Vector3();
+        for (let k = 0; k < v.length; k++) {   // Newell normal
+            const a = v[k], b = v[(k + 1) % v.length];
+            n.x += (a[1] - b[1]) * (a[2] + b[2]); n.y += (a[2] - b[2]) * (a[0] + b[0]); n.z += (a[0] - b[0]) * (a[1] + b[1]);
+        }
+        n.normalize();
+        for (let k = 1; k < v.length - 1; k++) this.tri3(v[0], v[k], v[k + 1], color, n);
+        return this;
+    }
+    box(x, y, z, w, d, h, c) {
+        const C = typeof c === 'string' ? { top: c, front: c, side: c } : c;
+        const side = C.side || C.front, side2 = C.side2 || side, top = C.top || C.front, back = C.back || side;
+        const X = x + w, Y = y + d, Z = z + h;
+        this.poly([[x, y, Z], [X, y, Z], [X, Y, Z], [x, Y, Z]], top);
+        this.poly([[x, Y, z], [X, Y, z], [X, Y, Z], [x, Y, Z]], C.front);
+        this.poly([[x, y, z], [x, Y, z], [x, Y, Z], [x, y, Z]], side);
+        this.poly([[X, y, z], [X, Y, z], [X, Y, Z], [X, y, Z]], side2);
+        this.poly([[x, y, z], [X, y, z], [X, y, Z], [x, y, Z]], back);
+        return this;
+    }
+    // A thick sloped panel (roofs): the top surface is the quad q; it is t thick.
+    slab(q, t, color, edge) {
+        const b = q.map(p => [p[0], p[1], p[2] - t]);
+        this.poly(q, color);
+        for (let k = 0; k < 4; k++) { const k2 = (k + 1) % 4; this.poly([q[k], q[k2], b[k2], b[k]], edge || color); }
+        return this;
+    }
+    // Rectangle (w×d at the bottom) rising to a smaller rectangle (w1×d1): hip roofs, pyramids.
+    frustum(cx, cy, z, w, d, w1, d1, h, c, c2) {
+        const B = [[cx - w / 2, cy - d / 2, z], [cx + w / 2, cy - d / 2, z], [cx + w / 2, cy + d / 2, z], [cx - w / 2, cy + d / 2, z]];
+        const T = [[cx - w1 / 2, cy - d1 / 2, z + h], [cx + w1 / 2, cy - d1 / 2, z + h], [cx + w1 / 2, cy + d1 / 2, z + h], [cx - w1 / 2, cy + d1 / 2, z + h]];
+        this.poly([B[3], B[2], T[2], T[3]], c);    // front
+        this.poly([B[0], B[1], T[1], T[0]], c);    // back
+        this.poly([B[0], B[3], T[3], T[0]], c2);   // left
+        this.poly([B[1], B[2], T[2], T[1]], c2);   // right
+        if (w1 > 0.5) this.poly(T, c2);
+        return this;
+    }
+    // N-sided column (round walls, silos, cones). Facet 0 faces you. sy squashes it into an oval.
+    cyl(cx, cy, z, r, h, n, c, c2 = c, rTop = r, sy = 1, capColor) {
+        const pt = (k, rr, zz) => { const a = Math.PI / 2 + (k - 0.5) * 2 * Math.PI / n; return [cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * sy, zz]; };
+        for (let k = 0; k < n; k++)
+            this.poly([pt(k, r, z), pt(k + 1, r, z), pt(k + 1, rTop, z + h), pt(k, rTop, z + h)], k % 2 ? c2 : c);
+        if (rTop > 0.5) this.poly(Array.from({ length: n }, (_, k) => pt(k, rTop, z + h)), capColor || c);
+        return this;
+    }
+    blob(x, y, z, r, color, sz = 1) {   // low-poly ball (tree crowns, bushes)
+        const g = new THREE.IcosahedronGeometry(r * this.u, 0);
+        g.scale(1, sz, 1);
+        const p = this.v([x, y, z]); g.translate(p[0], p[1], p[2]);
+        return this.geo(g, color);
+    }
+    geo(g, color) {   // any three.js geometry already placed in world-local space
+        const gg = g.index ? g.toNonIndexed() : g;
+        const a = gg.attributes.position.array;
+        const A = new THREE.Vector3(), B = new THREE.Vector3(), Cc = new THREE.Vector3(), n = new THREE.Vector3();
+        for (let k = 0; k < a.length; k += 9) {
+            A.fromArray(a, k); B.fromArray(a, k + 3); Cc.fromArray(a, k + 6);
+            n.subVectors(Cc, B).cross(_v3.subVectors(A, B)).normalize();
+            this.tri3([A.x, A.y, A.z], [B.x, B.y, B.z], [Cc.x, Cc.y, Cc.z], color, n);
+        }
+        return this;
+    }
+    // Flat shapes painted on a wall. face: 'front' (wall at y = P), 'left' / 'right' (wall at x = P).
+    // a = position along the wall, z = height, off = how far it sits out from the wall.
+    rectOn(face, P, a, z, w, h, color, off = 0.6) {
+        if (face === 'front') return this.poly([[a, P + off, z], [a + w, P + off, z], [a + w, P + off, z + h], [a, P + off, z + h]], color);
+        const x = face === 'left' ? P - off : P + off;
+        return this.poly([[x, a, z], [x, a + w, z], [x, a + w, z + h], [x, a, z + h]], color);
+    }
+    discOn(face, P, ca, cz, r, color, off = 0.6, n = 12, half = false) {
+        const pts = [];
+        for (let k = 0; k <= (half ? n : n - 1); k++) {
+            const t = half ? Math.PI * k / n : 2 * Math.PI * k / n;
+            const a = ca + Math.cos(t) * r, zz = cz + Math.sin(t) * r;
+            pts.push(face === 'front' ? [a, P + off, zz] : [face === 'left' ? P - off : P + off, a, zz]);
+        }
+        return this.poly(pts, color);
+    }
+    // A window with a white frame and cross bars.
+    win(face, P, a, z, w = 14, h = 13, glass = '#A9DDF7') {
+        this.rectOn(face, P, a - 2, z - 2, w + 4, h + 4, '#FFFFFF', 0.5);
+        this.rectOn(face, P, a, z, w, h, glass, 0.9);
+        this.rectOn(face, P, a + w / 2 - 1, z, 2, h, '#FFFFFF', 1.2);
+        this.rectOn(face, P, a, z + h / 2 - 1, w, 2, '#FFFFFF', 1.2);
+        return this;
+    }
+    // An arched door with a gold knob.
+    door(face, P, ca, h, color = '#9A5B32', w = 16) {
+        const r = w / 2;
+        this.rectOn(face, P, ca - r - 1.5, 0, w + 3, h - r, '#6B3F22', 0.4);
+        this.discOn(face, P, ca, h - r, r + 1.5, '#6B3F22', 0.4, 10, true);
+        this.rectOn(face, P, ca - r, 0, w, h - r, color, 0.8);
+        this.discOn(face, P, ca, h - r, r, color, 0.8, 10, true);
+        this.rectOn(face, P, ca + r - 5, h * 0.45, 3, 3, '#F6C453', 1.1);
+        return this;
+    }
+    geometry() {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(this.P, 3));
+        g.setAttribute('normal', new THREE.Float32BufferAttribute(this.N, 3));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(this.C, 3));
+        g.computeBoundingSphere();
+        return g;
+    }
+    mesh() {
+        const m = new THREE.Mesh(this.geometry(), VC_MAT);
+        m.castShadow = true; m.receiveShadow = true; m.userData.own = true;
+        return m;
+    }
+}
+
+// ── Textures drawn on small canvases (windows, signs, the cement…) ──
+const _texCache = {};
+function canvasTex(key, w, h, draw, scale = 4) {
+    if (_texCache[key]) return _texCache[key];
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(2, Math.round(w * scale)); cv.height = Math.max(2, Math.round(h * scale));
+    const g = cv.getContext('2d'); g.scale(scale, scale);
+    draw(g, w, h);
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    return (_texCache[key] = t);
+}
+const _matCache = {};
+function texMat(key, makeTex, opts = {}) {
+    return _matCache[key] || (_matCache[key] = new THREE.MeshLambertMaterial({ map: makeTex(), ...opts }));
+}
+const colorMat = hex => _matCache['c' + hex] || (_matCache['c' + hex] = new THREE.MeshLambertMaterial({ color: hex }));
+// Wall covered in a grid of windows (each cell: wall strip + glass pane), sized for a w×h face.
+function windowsMat(wall, glass, gx, gy, w, h, glass2) {
+    const cw = gx + 9, ch = gy + 10;
+    const key = `win|${wall}|${glass}|${glass2}|${gx}|${gy}|${Math.round(w)}|${Math.round(h)}`;
+    return _matCache[key] || (_matCache[key] = (() => {
+        const base = canvasTex(`wincell|${wall}|${glass}|${glass2}|${gx}|${gy}`, cw, ch, g => {
+            const gr = g.createLinearGradient(0, 0, 0, ch);
+            gr.addColorStop(0, glass); gr.addColorStop(1, glass2 || glass);
+            g.fillStyle = gr; g.fillRect(0, 0, cw, ch);
+            g.fillStyle = 'rgba(255,255,255,0.35)'; g.fillRect(gx + 1, 1, 3, ch - gy - 3);
+            g.fillStyle = wall; g.fillRect(0, 0, gx, ch); g.fillRect(0, ch - gy, cw, gy);
+        }, 6);
+        const t = base.clone(); t.needsUpdate = true;
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(Math.max(1, Math.round(w / cw)), Math.max(1, Math.round(h / ch)));
+        return new THREE.MeshLambertMaterial({ map: t });
+    })());
+}
+// A box whose faces use materials (windows, signs). mats: { top, front, side, side2, back }.
+function texBox(group, x, y, z, w, d, h, mats) {
+    const g = new THREE.BoxGeometry(w * S, h * S, d * S);
+    const side = mats.side, side2 = mats.side2 || side;
+    const m = new THREE.Mesh(g, [side2, side, mats.top, mats.top, mats.front, mats.back || side]);
+    m.position.set((x + w / 2) * S, (z + h / 2) * S, (y + d / 2) * S);
+    m.castShadow = true; m.receiveShadow = true; m.userData.own = true;
+    group.add(m);
+    return m;
+}
+// A flat picture on a wall, facing you (signs, screens, shop fronts).
+function decal(group, mat, x, y, z, w, h) {
+    const m = new THREE.Mesh(PLANE_GEO, mat);
+    m.scale.set(w * S, h * S, 1);
+    m.position.set((x + w / 2) * S, (z + h / 2) * S, (y + 0.7) * S);
+    group.add(m);
+    return m;
+}
+const PLANE_GEO = new THREE.PlaneGeometry(1, 1);
+function textTex(key, w, h, draw) { return canvasTex('txt|' + key, w, h, draw, 6); }
+const emojiMat = e => texMat('emoji' + e, () => textTex('emoji' + e, 40, 40, g => {
+    g.font = '32px "Apple Color Emoji","Segoe UI Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.shadowColor = 'rgba(0,0,0,0.3)'; g.shadowBlur = 2; g.shadowOffsetY = 1; g.fillText(e, 20, 22);
+}), { transparent: true, alphaTest: 0.05 });
+
+// Pictures that always face you (animals, reeds, the bee): drawn from little SVGs.
+function svgTex(key, svg, vw, vh) {
+    if (_texCache['svg' + key]) return _texCache['svg' + key];
+    const cv = document.createElement('canvas'); cv.width = vw * 6; cv.height = vh * 6;
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+    const img = new Image();
+    img.onload = () => { cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); t.needsUpdate = true; };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${vw} ${vh}" width="${vw * 6}" height="${vh * 6}">${svg}</svg>`);
+    return (_texCache['svg' + key] = t);
+}
+const _spriteMats = {};
+function sprite3(group, key, x, y, z, w, h, vw, vh) {
+    const mat = _spriteMats[key] || (_spriteMats[key] = new THREE.SpriteMaterial({ map: svgTex(key, SVG[key], vw, vh), alphaTest: 0.1 }));
+    const s = new THREE.Sprite(mat);
+    s.center.set(0.5, 0);
+    s.scale.set(w * S, h * S, 1);
+    s.position.set(x * S, z * S, y * S);
+    group.add(s);
+    return s;
+}
+
+// ── Trees (crops) ──
+function makeTreeGeo(cropType, ready) {
     const beans = cropType === 'beans';
-    const dark  = beans ? '#1B5E20' : '#2E6B26';
-    const mid   = beans ? '#2E7D32' : '#3F8F33';
-    const light = beans ? '#43A047' : '#5DAE45';
-    const shine = beans ? '#66BB6A' : '#86C95E';
-    const fruit = beans ? '#8E24AA' : '#D32F2F';
-    // crown = clusters of leaves, drawn back (dark) to front (light)
-    const back  = [[22,46,15],[58,46,15],[40,30,17],[28,30,12],[52,30,12],[40,52,16]];
-    const front = [[26,40,11],[54,40,11],[40,22,11],[33,48,10],[47,48,10],[40,38,12]];
-    const tips  = [[30,26,6],[47,18,6],[22,38,5],[56,34,5],[38,42,6]];
-    const c = (arr, fill) => arr.map(([x,y,r]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}"/>`).join('');
-    const fruits = ready
-        ? [[24,46],[36,36],[50,44],[44,26],[30,30],[56,38],[40,52]].map(([x,y]) =>
-            beans
-              ? `<ellipse cx="${x}" cy="${y}" rx="2.2" ry="4" fill="${fruit}" stroke="rgba(0,0,0,0.25)" stroke-width="0.6"/>`
-              : `<circle cx="${x}" cy="${y}" r="3.2" fill="${fruit}"/><circle cx="${x-1}" cy="${y-1}" r="1" fill="rgba(255,255,255,0.6)"/>`).join('')
-        : '';
-    return `<div class="tree-stand"><div class="tree"><svg viewBox="0 0 80 110">
-        <ellipse cx="40" cy="107" rx="18" ry="3" fill="rgba(0,0,0,0.25)"/>
-        <path d="M33 108 Q35 100 36 90 L36 62 Q38 56 40 52 Q42 56 44 62 L44 90 Q45 100 47 108 Z" fill="#6B4423"/>
-        <path d="M40 52 L40 108 L47 108 Q45 100 44 90 L44 62 Q42 56 40 52 Z" fill="#4E301A"/>
-        <path d="M38 80 Q30 72 24 60 M42 74 Q50 66 56 56 M39 66 Q34 58 32 48 M41 64 Q46 56 48 46"
-              stroke="#5A3820" stroke-width="3" fill="none" stroke-linecap="round"/>
-        <path d="M37 96 L35 99 M43 92 L45 95" stroke="#3E2614" stroke-width="1" />
-        ${c(back, dark)}
-        ${c(front, mid)}
-        ${c(tips, light)}
-        <circle cx="34" cy="20" r="4" fill="${shine}"/><circle cx="24" cy="34" r="3" fill="${shine}"/><circle cx="48" cy="14" r="3" fill="${shine}"/>
-        ${fruits}
-    </svg></div><div class="tree-tag"></div></div>`;
+    const dark = beans ? '#1B5E20' : '#2E6B26', mid = beans ? '#2E7D32' : '#3F8F33';
+    const light = beans ? '#43A047' : '#5DAE45', shine = beans ? '#66BB6A' : '#86C95E';
+    const k = new Kit(1);
+    k.cyl(0, 0, 0, 0.075, 0.62, 6, '#6B4423', '#4E301A', 0.045);
+    k.blob(0, -0.02, 0.80, 0.33, dark);
+    k.blob(-0.22, 0.04, 0.68, 0.23, mid);
+    k.blob(0.23, 0.0, 0.70, 0.23, mid);
+    k.blob(0.03, 0.17, 0.66, 0.21, mid);
+    k.blob(-0.08, 0.10, 0.98, 0.22, light);
+    k.blob(0.14, 0.06, 0.93, 0.19, light);
+    k.blob(0.0, 0.02, 1.12, 0.15, shine);
+    if (ready) {
+        const fruit = beans ? '#8E24AA' : '#D32F2F';
+        [[-0.25, 0.2, 0.66], [0.05, 0.33, 0.70], [0.27, 0.17, 0.78], [-0.12, 0.26, 0.92], [0.18, 0.22, 1.0], [-0.3, 0.05, 0.85], [0.33, 0.0, 0.62]]
+            .forEach(([x, y, z]) => k.blob(x, y, z, beans ? 0.055 : 0.065, fruit, beans ? 1.8 : 1));
+    }
+    return k.geometry();
+}
+const TREE_GEO = {
+    grass: makeTreeGeo('grass', false), grassReady: makeTreeGeo('grass', true),
+    beans: makeTreeGeo('beans', false), beansReady: makeTreeGeo('beans', true),
+};
+
+// ── The floor: one slab per tile, all drawn in a single batch ──
+const cementTex = canvasTex('cement', 64, 64, (g, w, h) => {
+    g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 900; k++) {   // fine grit
+        const v = 225 + Math.floor(Math.random() * 30);
+        g.fillStyle = `rgba(${v},${v - 3},${v - 8},0.55)`;
+        g.fillRect(Math.random() * w, Math.random() * h, 0.6, 0.6);
+    }
+    for (let k = 0; k < 6; k++) {     // soft blotches
+        const x = Math.random() * w, y = Math.random() * h, r = 6 + Math.random() * 14;
+        const gr = g.createRadialGradient(x, y, 0, x, y, r);
+        gr.addColorStop(0, 'rgba(200,188,165,0.16)'); gr.addColorStop(1, 'rgba(200,188,165,0)');
+        g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    }
+    g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillRect(0, 0, w, 1.4); g.fillRect(0, 0, 1.4, h);
+    g.fillStyle = 'rgba(150,130,100,0.30)'; g.fillRect(0, h - 1.4, w, 1.4); g.fillRect(w - 1.4, 0, 1.4, h);
+}, 4);
+const floorGeo = new THREE.BoxGeometry(56 * S, SLAB, 56 * S); floorGeo.translate(0, SLAB / 2, 0);
+const floor = new THREE.InstancedMesh(floorGeo, new THREE.MeshLambertMaterial({ map: cementTex }), GRID_SIZE * GRID_SIZE);
+floor.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+floor.receiveShadow = true; floor.frustumCulled = false;
+scene.add(floor);
+const LOT_COLOR = new THREE.Color('#F6F1E8');
+const FLOOR_COLORS = { empty: new THREE.Color('#B07A4C'), growing: new THREE.Color('#8A5A33'), ready: new THREE.Color('#8A5A33') };
+const _cc = new THREE.Color();
+const CEMENT_DARK = new THREE.Color('#B3A386');
+function cementColor(i, out = _cc) {
+    return out.set('#F4EFE6').lerp(CEMENT_DARK, cementRand(i, 1) * 0.16);
+}
+// Stable per-tile random numbers, so each cement slab always looks the same.
+function cementRand(i, k) {
+    const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
+    return x - Math.floor(x);
+}
+function setFloor(i, scale = 1, lift = 0, wide = 1) {
+    const r = Math.floor(i / GRID_SIZE), c = i % GRID_SIZE;
+    _p.set(c - 39.5, lift, r - 39.5); _q.identity(); _s.set(wide * scale, scale, wide * scale);
+    floor.setMatrixAt(i, _m4.compose(_p, _q, _s));
+    floor.instanceMatrix.needsUpdate = true;
+}
+function setFloorColor(i, c) { floor.setColorAt(i, c); floor.instanceColor.needsUpdate = true; }
+
+// The grassy meadow all around, a light grout under the unlocked land, and scattered trees and bushes.
+const grassTex = canvasTex('grass', 64, 64, (g, w, h) => {
+    g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, w, h);
+    for (let k = 0; k < 14; k++) {   // soft lighter / darker patches
+        const x = Math.random() * w, y = Math.random() * h, r = 6 + Math.random() * 12;
+        const gr = g.createRadialGradient(x, y, 0, x, y, r);
+        const c = Math.random() < 0.5 ? '90,140,40' : '255,255,220';
+        gr.addColorStop(0, `rgba(${c},0.10)`); gr.addColorStop(1, `rgba(${c},0)`);
+        g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    }
+    for (let k = 0; k < 500; k++) {  // tiny blades
+        g.fillStyle = Math.random() < 0.5 ? 'rgba(70,120,30,0.10)' : 'rgba(255,255,220,0.14)';
+        g.fillRect(Math.random() * w, Math.random() * h, 0.5, 1);
+    }
+}, 2);
+grassTex.wrapS = grassTex.wrapT = THREE.RepeatWrapping; grassTex.repeat.set(90, 90);
+const meadow = new THREE.Mesh(new THREE.PlaneGeometry(700, 700), new THREE.MeshLambertMaterial({ color: '#A6DA78', map: grassTex }));
+meadow.rotation.x = -Math.PI / 2; meadow.receiveShadow = true;
+scene.add(meadow);
+const grout = new THREE.Mesh(PLANE_GEO, new THREE.MeshLambertMaterial({ color: '#DAD3C4' }));
+grout.rotation.x = -Math.PI / 2; grout.position.y = 0.004; grout.receiveShadow = true;
+scene.add(grout);
+let maxRing = -1;
+function growLand(i) {
+    const ring = tileRing(i);
+    if (ring <= maxRing) return;
+    maxRing = ring;
+    const size = 2 * (maxRing + 1) + 0.12;
+    grout.scale.set(size, size, 1);
+    if (scrollLocked) cam.tdist = lockedZoom();
+    clampCamera();
+}
+const decor = (() => {
+    const trunk = new THREE.CylinderGeometry(0.06, 0.09, 0.5, 6); trunk.translate(0, 0.25, 0);
+    const crown = new THREE.IcosahedronGeometry(0.42, 0); crown.translate(0, 0.78, 0);
+    const bush = new THREE.IcosahedronGeometry(0.3, 0); bush.scale(1, 0.7, 1); bush.translate(0, 0.16, 0);
+    const spots = [];
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+        if (tileRing(i) < 4) continue;
+        const r = cementRand(i, 40);
+        if (r > 0.11) continue;
+        spots.push({ i, x: i % GRID_SIZE - 39.5 + (cementRand(i, 41) - 0.5) * 0.6, z: Math.floor(i / GRID_SIZE) - 39.5 + (cementRand(i, 42) - 0.5) * 0.6, tree: r < 0.055, s: 0.8 + cementRand(i, 43) * 0.6 });
+    }
+    for (let k = 0; k < 1400; k++) {
+        const x = (rnd() - 0.5) * 220, z = (rnd() - 0.5) * 220;
+        if (Math.abs(x) < 41 && Math.abs(z) < 41) continue;
+        spots.push({ i: -1, x, z, tree: rnd() < 0.55, s: 0.8 + rnd() * 0.8 });
+    }
+    const trees = spots.filter(s => s.tree), bushes = spots.filter(s => !s.tree);
+    const mk = (geo, color, n) => { const m = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color, flatShading: true }), n); m.frustumCulled = false; scene.add(m); return m; };
+    const mTrunk = mk(trunk, '#7A5230', trees.length), mCrown = mk(crown, '#FFFFFF', trees.length), mBush = mk(bush, '#FFFFFF', bushes.length);
+    mCrown.castShadow = true;
+    const byTile = new Map();
+    const greens = ['#4E9F3D', '#5DAE45', '#3F8F33', '#6BBF4E'];
+    const put = (m, idx, s, color) => {
+        _p.set(s.x, 0, s.z); _q.setFromAxisAngle(_v3.set(0, 1, 0), s.s * 7); _s.set(s.s, s.s, s.s);
+        m.setMatrixAt(idx, _m4.compose(_p, _q, _s));
+        if (color) m.setColorAt(idx, col(color));
+        if (s.i >= 0) { if (!byTile.has(s.i)) byTile.set(s.i, []); byTile.get(s.i).push([m, idx]); }
+    };
+    trees.forEach((s, k) => { put(mTrunk, k, s); put(mCrown, k, s, greens[k % 4]); });
+    bushes.forEach((s, k) => put(mBush, k, s, greens[(k + 1) % 4]));
+    return { clear(i) {
+        const list = byTile.get(i); if (!list) return;
+        list.forEach(([m, idx]) => { m.setMatrixAt(idx, ZERO_M); m.instanceMatrix.needsUpdate = true; });
+        byTile.delete(i);
+    } };
+})();
+
+// Hover / press highlight and the placement preview.
+const hoverMesh = new THREE.Mesh(PLANE_GEO, new THREE.MeshBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.25, depthWrite: false }));
+hoverMesh.rotation.x = -Math.PI / 2; hoverMesh.visible = false; hoverMesh.renderOrder = 2;
+const previewMesh = new THREE.Mesh(PLANE_GEO, new THREE.MeshBasicMaterial({ color: '#43A047', transparent: true, opacity: 0.45, depthWrite: false }));
+previewMesh.rotation.x = -Math.PI / 2; previewMesh.visible = false; previewMesh.renderOrder = 2;
+scene.add(hoverMesh, previewMesh);
+function highlightBlock(mesh, r0, c0, rows, cols) {
+    mesh.position.set(c0 - 40 + cols / 2, SLAB + 0.012, r0 - 40 + rows / 2);
+    mesh.scale.set(cols - 0.04, rows - 0.04, 1);
+    mesh.visible = true;
 }
 
-// ── 3D buildings ──────────────────────────────────────────────────────────────
+// ── Labels (timers, crop tags, stars) float over the 3D world as normal page elements ──
+const labelLayer = document.getElementById('labels');
+const labels = new Set();
+let labelsMoved = true;
+function makeLabel(cls) {
+    const el = document.createElement('div');
+    el.className = 'wlabel ' + cls;
+    labelLayer.appendChild(el);
+    const L = { el, pos: new THREE.Vector3(), html: null, x: NaN, y: NaN, shown: true, hidden: false };
+    labels.add(L); labelsMoved = true;
+    return L;
+}
+function setLabel(L, html, cls) {
+    if (L.html !== html) { L.el.innerHTML = html; L.html = html; }
+    if (cls !== undefined && L.cls !== cls) { L.el.className = 'wlabel ' + cls; L.cls = cls; }
+    const hide = !html;
+    if (hide !== L.hidden) { L.hidden = hide; labelsMoved = true; }
+}
+function removeLabel(L) { L.el.remove(); labels.delete(L); }
+let viewRect = viewEl.getBoundingClientRect();
+function updateLabels() {
+    const r = viewRect;
+    labelLayer.style.setProperty('--ls', Math.max(0.55, Math.min(1.15, 13 / cam.dist)).toFixed(3));
+    for (const L of labels) {
+        _v3.copy(L.pos).project(camera);
+        const vis = !L.hidden && _v3.z < 1 && Math.abs(_v3.x) < 1.15 && Math.abs(_v3.y) < 1.15;
+        if (!vis) { if (L.shown) { L.el.style.display = 'none'; L.shown = false; } continue; }
+        if (!L.shown) { L.el.style.display = ''; L.shown = true; }
+        const x = Math.round(r.left + (_v3.x + 1) / 2 * r.width), y = Math.round(r.top + (1 - _v3.y) / 2 * r.height);
+        if (x !== L.x || y !== L.y) { L.el.style.transform = `translate(${x}px,${y}px) scale(var(--ls)) translate(-50%,-100%)`; L.x = x; L.y = y; }
+    }
+}
+
+// Screen rectangle of a tile (or of the whole building on it) — used by popups and the tutorial.
+function blockScreenRect(r0, c0, rows, cols, h) {
+    const r = viewRect;
+    let l = Infinity, t = Infinity, R = -Infinity, B = -Infinity;
+    for (const [x, z] of [[c0 - 40, r0 - 40], [c0 - 40 + cols, r0 - 40], [c0 - 40, r0 - 40 + rows], [c0 - 40 + cols, r0 - 40 + rows]])
+        for (const y of [SLAB, SLAB + h]) {
+            _v3.set(x, y, z).project(camera);
+            const sx = r.left + (_v3.x + 1) / 2 * r.width, sy = r.top + (1 - _v3.y) / 2 * r.height;
+            l = Math.min(l, sx); R = Math.max(R, sx); t = Math.min(t, sy); B = Math.max(B, sy);
+        }
+    return { left: l, top: t, right: R, bottom: B, width: R - l, height: B - t };
+}
+function tileScreenRect(i) {
+    if (i < 0) return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+    const t = tiles[i];
+    if (t && t.state === 'house') {
+        const m = mainTileOf(i), def = BUILDING_DEFS[tiles[m].buildingType], o = objs.get(m);
+        return blockScreenRect(Math.floor(m / GRID_SIZE), m % GRID_SIZE, def.rows, def.cols, (o?.top || 40) * S * 0.7);
+    }
+    const h = t && (t.state === 'growing' || t.state === 'ready') ? 0.9 : 0;
+    return blockScreenRect(Math.floor(i / GRID_SIZE), i % GRID_SIZE, 1, 1, h);
+}
+function tileAnchor(i) { return { getBoundingClientRect: () => tileScreenRect(i) }; }
+
+// ── Buildings ──
 const buildAnims = new Set();   // main tiles that should play the build animation
-
-function bface(w, h, left, top, origin, transform, style = '', inner = '') {
-    return `<div class="bface" style="width:${w}px;height:${h}px;left:${left}px;top:${top}px;transform-origin:${origin};transform:${transform};${style}">${inner}</div>`;
-}
-// A box standing on the floor: top + front + left + right faces (the back is never seen).
-function bbox(W, D, H, z0, c) {
-    return bface(W, D, 0, 0, 'center', `translateZ(${z0 + H}px)`, `background:${c.top}`) +
-           bface(W, H, 0, D - H, '50% 100%', `translateZ(${z0}px) rotateX(-90deg)`, `background:${c.front}`, c.frontInner || '') +
-           bface(H, D, -H, 0, '100% 50%', `translateZ(${z0}px) rotateY(90deg)`, `background:${c.side}`) +
-           bface(H, D, W, 0, '0 50%', `translateZ(${z0}px) rotateY(-90deg)`, `background:${c.side2 || c.side}`);
-}
-function windowsBg(wall, glass, gapX, gapY) {
-    return `repeating-linear-gradient(90deg, ${wall} 0 ${gapX}px, transparent ${gapX}px ${gapX + 9}px),` +
-           `repeating-linear-gradient(0deg, ${wall} 0 ${gapY}px, transparent ${gapY}px ${gapY + 10}px), ${glass}`;
-}
 const BUILD_STYLES = {
     housing:   { wall: '#FFE7C2', wall2: '#F5D8AC', glass: '#9AD3F5', roof: '#EF7B5F', roof2: '#D9654A' },
     tower:     { wall: '#FFF1D9', wall2: '#F3DFC0', glass: '#8CCBF2', roof: '#E9DCC6', roof2: '#D8C8AE' },
@@ -2194,127 +2399,81 @@ const BUILD_STYLES = {
     farming:   { wall: '#F07167', wall2: '#D95C52', glass: '#FFF3E0', roof: '#8D6E63', roof2: '#795548' },
     transport: { wall: '#FFD966', wall2: '#F2C744', glass: '#FFFFFF', roof: '#F6F1E7', roof2: '#E4DCCB' },
 };
-// ── Buildings modeled to look like their emoji ──
-function grp(x, y, z, inner) {
-    return `<div class="bcube" style="transform:translate3d(${x}px, ${y}px, ${z}px)">${inner}</div>`;
-}
-// A sloped face around a center point (cx, cy): used for hip roofs, cones and pyramids.
-// deg 0 faces you, 90 faces left, 180 away, 270 right.
-function slopeFace(cx, cy, deg, bw, tw, rb, rt, z, h, bg) {
-    const s = Math.hypot(rb - rt, h), a = Math.atan2(h, rb - rt);
-    return `<div class="bface" style="width:${bw}px;height:${s}px;left:${cx - bw / 2}px;top:${cy - s}px;transform-origin:50% 100%;` +
-           `transform:translateZ(${z}px) rotateZ(${deg}deg) translateY(${rb}px) rotateX(${-a}rad);background:${bg};` +
-           `clip-path:polygon(${(bw - tw) / 2}px 0, ${(bw + tw) / 2}px 0, ${bw}px ${s}px, 0 ${s}px)"></div>`;
-}
-// Four-sided roof that rises from a W×D rectangle (centered on cx, cy) to a small flat cap.
-function hipRoof(cx, cy, W, D, z, h, over, cap, bg, bg2) {
-    const cw = Math.max(1, W * cap), cd = Math.max(1, D * cap);
-    return slopeFace(cx, cy, 0,   W + 2 * over, cw, D / 2 + over, cd / 2, z, h, bg) +
-           slopeFace(cx, cy, 180, W + 2 * over, cw, D / 2 + over, cd / 2, z, h, bg) +
-           slopeFace(cx, cy, 90,  D + 2 * over, cd, W / 2 + over, cw / 2, z, h, bg2) +
-           slopeFace(cx, cy, 270, D + 2 * over, cd, W / 2 + over, cw / 2, z, h, bg2) +
-           `<div class="bface" style="width:${cw}px;height:${cd}px;left:${cx - cw / 2}px;top:${cy - cd / 2}px;transform:translateZ(${z + h}px);background:${bg2}"></div>`;
-}
-// Round wall (an N-sided prism) standing on the floor; the face toward you can hold a door.
-function roundWall(cx, cy, r, z, h, n, bg, bg2, frontInner = '') {
-    const w = 2 * r * Math.sin(Math.PI / n) + 1, d = r * Math.cos(Math.PI / n);
-    let out = '';
-    for (let k = 0; k < n; k++) {
-        const deg = k * 360 / n;
-        out += `<div class="bface" style="width:${w}px;height:${h}px;left:${cx - w / 2}px;top:${cy - h}px;transform-origin:50% 100%;` +
-               `transform:translateZ(${z}px) rotateZ(${deg}deg) translateY(${d}px) rotateX(-90deg);background:${k % 2 ? bg2 : bg}">${k === 0 ? frontInner : ''}</div>`;
-    }
-    return out;
-}
-function cone(cx, cy, r, z, h, n, bg) {
-    let out = '';
-    const bw = 2 * r * Math.tan(Math.PI / n) + 1;
-    for (let k = 0; k < n; k++) out += slopeFace(cx, cy, k * 360 / n, bw, 0.6, r, 0.3, z, h, bg);
-    return out;
-}
-const winHTML = (left, top, w = 14, h = 13, glass = '#A9DDF7') =>
-    `<div style="position:absolute;left:${left}px;top:${top}px;width:${w}px;height:${h}px;background:${glass};border:2px solid #fff;border-radius:2px;box-shadow:0 0 0 1px rgba(0,0,0,0.12)">` +
-    `<div style="position:absolute;left:50%;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff"></div>` +
-    `<div style="position:absolute;top:50%;left:0;right:0;height:2px;margin-top:-1px;background:#fff"></div></div>`;
-const doorHTML = (cx, h, color = '#9A5B32', w = 16) =>
-    `<div style="position:absolute;left:${cx - w / 2}px;bottom:0;width:${w}px;height:${h}px;background:${color};border-radius:${w / 2}px ${w / 2}px 0 0;box-shadow:inset 0 0 0 2px rgba(0,0,0,0.2)">` +
-    `<div style="position:absolute;right:3px;top:55%;width:3px;height:3px;border-radius:50%;background:#F6C453"></div></div>`;
 
-// 🏠-style house: walls, gable roof whose pointed end faces you, door, windows, chimney.
-function emojiHouse3D(W, D, H, R, c = {}) {
+// 🏠-style house: walls, a gable roof whose pointed end faces you, door, windows, chimney.
+function emojiHouse(k, W, D, H, R, c = {}) {
     const wall = c.wall || '#F6E3C3', wallSide = c.wallSide || '#E9D2AC';
     const roof = c.roof || '#E2533C', roofDark = c.roofDark || '#C8432F', roofLine = c.roofLine || '#B23A28';
-    const phi = Math.atan(R / (W / 2)), L = Math.hypot(W / 2, R) + 3;
-    const roofBg = side => `repeating-linear-gradient(90deg, ${side ? roofDark : roof} 0 7px, ${side ? roofLine : roofDark} 7px 9px)`;
-    const roundWin = `<div style="position:absolute;left:${W / 2 - 6}px;top:${R * 0.45}px;width:12px;height:12px;border-radius:50%;background:#A9DDF7;border:2px solid #fff"></div>`;
-    const sideWin = winHTML(H * 0.3, D * 0.35, 13, 14);
-    const winTop = R + H * 0.22;
-    return bface(W, H + R, 0, D - (H + R), '50% 100%', 'rotateX(-90deg)',
-            `background:${wall};clip-path:polygon(0 ${R}px, ${W / 2}px 0, ${W}px ${R}px, ${W}px ${H + R}px, 0 ${H + R}px)`,
-            c.frontInner ?? (doorHTML(W / 2, Math.min(26, H * 0.62), c.door) + winHTML(W * 0.14, winTop) + winHTML(W * 0.86 - 18, winTop) + roundWin)) +
-        bface(H, D, -H, 0, '100% 50%', 'rotateY(90deg)', `background:${wallSide}`, sideWin) +
-        bface(H, D, W, 0, '0 50%', 'rotateY(-90deg)', `background:${wallSide}`, sideWin) +
-        bface(L, D + 6, -3, -3, '3px 50%', `translateZ(${H}px) rotateY(${-phi}rad)`, `background:${roofBg(false)};border-radius:2px`) +
-        bface(L, D + 6, W - L + 3, -3, `${L - 3}px 50%`, `translateZ(${H}px) rotateY(${phi}rad)`, `background:${roofBg(true)};border-radius:2px`) +
-        (c.noChimney ? '' : grp(W * 0.68, D * 0.3, 0, bbox(9, 9, R * 0.55 + 8, H + R * 0.45, { top: '#5A3A2A', front: '#B5523B', side: '#9C4431' })));
+    k.poly([[0, D, 0], [W, D, 0], [W, D, H], [W / 2, D, H + R], [0, D, H]], wall);
+    k.poly([[0, 0, 0], [W, 0, 0], [W, 0, H], [W / 2, 0, H + R], [0, 0, H]], wallSide);
+    k.poly([[0, 0, 0], [0, D, 0], [0, D, H], [0, 0, H]], wallSide);
+    k.poly([[W, 0, 0], [W, D, 0], [W, D, H], [W, 0, H]], wallSide);
+    const o = 4, ze = H - o * R / (W / 2), top = H + R + 1.5;
+    k.slab([[-o, -o, ze], [W / 2, -o, top], [W / 2, D + o, top], [-o, D + o, ze]], 3, roof, roofLine);
+    k.slab([[W + o, -o, ze], [W / 2, -o, top], [W / 2, D + o, top], [W + o, D + o, ze]], 3, roofDark, roofLine);
+    for (const f of [0.3, 0.6]) {   // shingle lines
+        const z = ze + (top - ze) * f + 0.5, xl = -o + (W / 2 + o) * f, xr = W + o - (W / 2 + o) * f;
+        k.poly([[xl, -o, z], [xl + 2.5, -o, z + 2.5 * R / (W / 2)], [xl + 2.5, D + o, z + 2.5 * R / (W / 2)], [xl, D + o, z]], roofLine);
+        k.poly([[xr, -o, z], [xr - 2.5, -o, z + 2.5 * R / (W / 2)], [xr - 2.5, D + o, z + 2.5 * R / (W / 2)], [xr, D + o, z]], roofLine);
+    }
+    if (c.front) c.front(k);
+    else {
+        const winZ = H * 0.78 - 13;
+        k.door('front', D, W / 2, Math.min(26, H * 0.62), c.door);
+        k.win('front', D, W * 0.14, winZ).win('front', D, W * 0.86 - 18, winZ);
+        k.discOn('front', D, W / 2, H + R - R * 0.45 - 8, 8, '#FFFFFF', 0.5).discOn('front', D, W / 2, H + R - R * 0.45 - 8, 6, '#A9DDF7', 0.9);
+    }
+    if (!c.noSideWin) { k.win('left', 0, D * 0.35, H * 0.3, 13, 14); k.win('right', W, D * 0.35, H * 0.3, 13, 14); }
+    if (!c.noChimney) k.box(W * 0.68, D * 0.3, H + R * 0.45, 9, 9, R * 0.55 + 8, { top: '#5A3A2A', front: '#B5523B', side: '#9C4431' });
+    return k;
 }
-
-// Flat ground covering (grass, mud, pavement) sitting just above the lot.
-function groundPatch(x, y, w, d, bg) {
-    return `<div class="lawn" style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${d}px;border-radius:6px;background:${bg}"></div>`;
-}
-// Wooden fence around a rectangle: posts plus two rails.
-function fence(x, y, w, d, h, color) {
-    const dark = 'rgba(0,0,0,0.15)';
-    const post = (px, py) => grp(px, py, 0, bbox(3, 3, h, 0, { top: color, front: color, side: `linear-gradient(${dark},${dark}), ${color}` }));
-    let out = '';
+function fence3(k, x, y, w, d, h, color) {
+    const dark = new THREE.Color(color).multiplyScalar(0.85).getStyle();
+    const post = (px, py) => k.box(px, py, 0, 3, 3, h, { top: color, front: color, side: dark });
     const nx = Math.max(2, Math.round(w / 18)), ny = Math.max(2, Math.round(d / 18));
-    for (let k = 0; k <= nx; k++) { out += post(x + k * (w - 3) / nx, y); out += post(x + k * (w - 3) / nx, y + d - 3); }
-    for (let k = 1; k < ny; k++) { out += post(x, y + k * (d - 3) / ny); out += post(x + w - 3, y + k * (d - 3) / ny); }
+    for (let i = 0; i <= nx; i++) { post(x + i * (w - 3) / nx, y); post(x + i * (w - 3) / nx, y + d - 3); }
+    for (let i = 1; i < ny; i++) { post(x, y + i * (d - 3) / ny); post(x + w - 3, y + i * (d - 3) / ny); }
     for (const z of [h * 0.35, h * 0.75]) {
-        const rail = { top: color, front: color, side: color };
-        out += grp(x, y, 0, bbox(w, 2, 2, z, rail)) + grp(x, y + d - 2, 0, bbox(w, 2, 2, z, rail)) +
-               grp(x, y, 0, bbox(2, d, 2, z, rail)) + grp(x + w - 2, y, 0, bbox(2, d, 2, z, rail));
+        k.box(x, y + 0.5, z, w, 2, 2, color).box(x, y + d - 2.5, z, w, 2, 2, color)
+         .box(x + 0.5, y, z, 2, d, 2, color).box(x + w - 2.5, y, z, 2, d, 2, color);
     }
-    return out;
 }
-// A flat picture that stands up and faces you (like the trees): animals, reeds, a bee…
-function sprite(x, y, w, h, svg, vw, vh) {
-    return `<div class="sprite" style="left:${x}px;top:${y}px"><div class="sprite-in" style="left:${-w / 2}px;width:${w}px;height:${h}px">` +
-           `<svg viewBox="0 0 ${vw} ${vh}" width="${w}" height="${h}">${svg}</svg></div></div>`;
-}
-function wheels(x, y, len, wid, n = 2) {
-    const wh = { top: '#212121', front: '#212121', side: '#424242' };
-    let out = '';
-    for (let k = 0; k < n; k++) {
-        const px = x + 6 + k * (len - 18) / (n - 1);
-        out += grp(px, y - 2, 0, bbox(10, 4, 10, 0, wh)) + grp(px, y + wid - 2, 0, bbox(10, 4, 10, 0, wh));
+const ground = (k, x, y, w, d, color, h = 1.2) => k.box(x, y, 0, w, d, h, color);
+function wheels3(k, x, y, len, wid, n = 2) {
+    for (let i = 0; i < n; i++) {
+        const px = x + 6 + i * (len - 18) / (n - 1);
+        k.box(px, y - 2, 0, 10, 4, 10, { top: '#212121', front: '#212121', side: '#424242' });
+        k.box(px, y + wid - 2, 0, 10, 4, 10, { top: '#212121', front: '#212121', side: '#424242' });
     }
-    return out;
 }
-// A bus: long box with a band of windows all around.
-function vehicle(x, y, len, wid, h, color, color2) {
-    const win = `linear-gradient(180deg, ${color} 0 30%, #B3E5FC 30% 62%, ${color} 62%)`;
-    return wheels(x, y, len, wid, 3) + grp(x, y, 0, bbox(len, wid, h, 4, { top: '#ECEFF1', front: win, side: `linear-gradient(90deg, ${color2} 0 2px, transparent 2px), ${win}`,
-        frontInner: `<div style="position:absolute;left:6px;bottom:3px;width:10px;height:18px;background:#455A64;border-radius:2px"></div>` }));
+function bus3(k, x, y, len, wid, h, color, color2) {
+    wheels3(k, x, y, len, wid, 3);
+    const lo = h * 0.38, mid = h * 0.32, hi = h - lo - mid;
+    k.box(x, y, 4, len, wid, lo, { top: color, front: color, side: color });
+    k.box(x, y, 4 + lo, len, wid, mid, { top: '#B3E5FC', front: '#B3E5FC', side: '#9FD8F5' });
+    k.box(x, y, 4 + lo + mid, len, wid, hi, { top: '#ECEFF1', front: color, side: color2 });
+    k.rectOn('front', y + wid, x + 6, 4, 10, lo + mid * 0.8, '#455A64');
 }
-// A car: low body with a glass cabin on top (and an optional TAXI sign).
-function car(x, y, len, wid, color, color2, taxi) {
-    const cab = { top: color, front: 'linear-gradient(180deg,#B3E5FC,#81D4FA)', side: `linear-gradient(90deg, ${color2} 0 3px, #B3E5FC 3px calc(100% - 3px), ${color2} 0)` };
-    return wheels(x, y, len, wid, 2) +
-        grp(x, y, 0, bbox(len, wid, 12, 4, { top: color, front: color2, side: color,
-            frontInner: '<div style="position:absolute;left:3px;top:3px;width:6px;height:4px;background:#FFF59D;border-radius:2px"></div><div style="position:absolute;right:3px;top:3px;width:6px;height:4px;background:#FFF59D;border-radius:2px"></div>' })) +
-        grp(x + len * 0.22, y + 3, 0, bbox(len * 0.55, wid - 6, 11, 16, cab)) +
-        (taxi ? grp(x + len * 0.42, y + wid / 2 - 5, 0, bbox(len * 0.16, 10, 5, 27, { top: '#fff', front: '#fff', side: '#eee' })) : '');
+function car3(k, x, y, len, wid, color, color2, taxi) {
+    wheels3(k, x, y, len, wid, 2);
+    k.box(x, y, 4, len, wid, 12, { top: color, front: color2, side: color });
+    k.rectOn('front', y + wid, x + 3, 11, 6, 4, '#FFF59D').rectOn('front', y + wid, x + len - 9, 11, 6, 4, '#FFF59D');
+    k.box(x + len * 0.22, y + 3, 16, len * 0.55, wid - 6, 11, { top: color, front: '#9ED8F7', side: '#B3E5FC' });
+    if (taxi) k.box(x + len * 0.42, y + wid / 2 - 5, 27, len * 0.16, 10, 5, { top: '#FFFFFF', front: '#FFFFFF', side: '#EEEEEE' });
 }
-// Bus shelter: glass back wall and a roof on two posts.
-function shelter(x, y, w, d, h) {
+function shelter3(k, x, y, w, d, h) {
     const post = { top: '#90A4AE', front: '#90A4AE', side: '#78909C' };
-    return grp(x, y, 0, bbox(3, 3, h, 0, post)) + grp(x + w - 3, y, 0, bbox(3, 3, h, 0, post)) +
-           grp(x, y, 0, bbox(w, 2, h - 4, 0, { top: '#B3E5FC', front: 'rgba(179,229,252,0.75)', side: '#B3E5FC',
-                frontInner: '<div style="position:absolute;left:30%;bottom:0;width:40%;height:6px;background:#8D6E63"></div>' })) +
-           grp(x - 3, y - 3, 0, bbox(w + 6, d, 3, h, { top: '#64B5F6', front: '#42A5F5', side: '#1E88E5' }));
+    k.box(x, y, 0, 3, 3, h, post).box(x + w - 3, y, 0, 3, 3, h, post);
+    k.box(x, y, 0, w, 2, h - 4, { top: '#B3E5FC', front: '#C9ECFB', side: '#B3E5FC' });
+    k.rectOn('front', y + 2, x + w * 0.3, 4, w * 0.4, 3, '#8D6E63').box(x + w * 0.3, y + 2, 0, w * 0.4, 6, 6, '#8D6E63');
+    k.box(x - 3, y - 3, h, w + 6, d, 3, { top: '#64B5F6', front: '#42A5F5', side: '#1E88E5' });
 }
+const signTex = (key, w, h, bg, fg, text, font) => textTex(key, w, h, (g) => {
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    g.fillStyle = fg; g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, w / 2, h / 2 + 0.5);
+});
+
+// Little pictures of the animals (drawn as stand-up cutouts that always face you).
 const SVG = {
     chicken: `<ellipse cx="20" cy="38.5" rx="9" ry="1.5" fill="rgba(0,0,0,.2)"/>
         <path d="M17 30 L16 38 M23 30 L24 38" stroke="#F39C12" stroke-width="2"/>
@@ -2373,420 +2532,491 @@ const SVG = {
         <ellipse cx="5" cy="6" rx="1.4" ry="3.5" fill="#6D4C41"/><ellipse cx="10" cy="4" rx="1.4" ry="3.5" fill="#6D4C41"/>`,
 };
 
-// Each entry: (W, D) => { html, body (wall height), top (highest point), wall/wall2/roof colors for the falling cubes }
+// Each model: (kit, W, D, group) → { body (wall height), top (highest point), wall/wall2/roof colors for the falling cubes, anim? }
 const EMOJI_MODELS = {
     // 🏠 cream walls, red gable roof, chimney
-    small_house: (W, D) => {
+    small_house: (k, W, D) => {
         const H = 37, R = Math.round(W * 0.36);
-        return { html: emojiHouse3D(W, D, H, R), body: H, top: H + R, wall: '#F6E3C3', wall2: '#E9D2AC', roof: '#E2533C' };
+        emojiHouse(k, W, D, H, R);
+        return { body: H, top: H + R, wall: '#F6E3C3', wall2: '#E9D2AC', roof: '#E2533C' };
     },
     // 🏡 the little house at the back, a lawn and a tree in front
-    house: (W, D) => {
+    house: (k, W, D, g) => {
         const H = 38, R = Math.round(W * 0.36), houseD = Math.round(D * 0.62);
-        const lawn = `<div class="lawn" style="position:absolute;left:0;top:${houseD}px;width:${W}px;height:${D - houseD}px;` +
-                     `background:radial-gradient(circle at 30% 40%, #8BD36A, #6BBF4E);border-radius:6px"></div>`;
-        const tree = `<div class="lawn-tree"><div style="left:${W * 0.78}px;top:${D - 4}px;width:0;height:0">${treeHTML('grass')}</div></div>`;
-        return { html: lawn + emojiHouse3D(W, houseD, H, R) + tree, body: H, top: H + R, wall: '#F6E3C3', wall2: '#E9D2AC', roof: '#E2533C' };
+        ground(k, 0, houseD, W, D - houseD, '#7CC95B');
+        emojiHouse(k, W, houseD, H, R);
+        const tree = new THREE.Mesh(TREE_GEO.grass, VC_MAT);
+        tree.castShadow = true; tree.scale.setScalar(0.75);
+        tree.position.set(W * 0.8 * S, 1.2 * S, (D - 20) * S);
+        g.add(tree);
+        return { body: H, top: H + R, wall: '#F6E3C3', wall2: '#E9D2AC', roof: '#E2533C' };
     },
     // 🛖 round mud hut with a tall straw cone roof
-    cottage: (W, D) => {
+    cottage: (k, W, D) => {
         const cx = W / 2, cy = D / 2, r = W * 0.33, h = 28, rh = 50;
-        const mud = '#C98B5A', mud2 = '#B57A4B';
-        const straw = 'repeating-linear-gradient(90deg, #EDBE5C 0 3px, #D9A441 3px 5px, #F2CB72 5px 7px)';
-        const door = `<div style="position:absolute;left:50%;bottom:0;width:15px;height:20px;margin-left:-7.5px;background:#5D3A22;border-radius:8px 8px 0 0"></div>`;
-        return { html: roundWall(cx, cy, r, 0, h, 12, mud, mud2, door) + cone(cx, cy, r + 12, h - 2, rh, 12, straw),
-                 body: h, top: h + rh, wall: mud, wall2: mud2, roof: '#E3B04F' };
+        k.cyl(cx, cy, 0, r, h, 12, '#C98B5A', '#B57A4B');
+        k.door('front', cy + r * Math.cos(Math.PI / 12) - 0.5, cx, 20, '#5D3A22', 15);
+        k.cyl(cx, cy, h - 2, r + 12, rh, 12, '#EDBE5C', '#D9A441', 0.6);
+        k.cyl(cx, cy, h - 4, r + 12.5, 3, 12, '#D9A441', '#C99130');
+        return { body: h, top: h + rh, wall: '#C98B5A', wall2: '#B57A4B', roof: '#E3B04F' };
     },
     // 🏘️ two houses: a blue-gray one at the back and a cream/red one in front
-    townhouse: (W, D) => {
-        const back = emojiHouse3D(W, 70, 46, 38, { wall: '#DCE7F1', wallSide: '#C6D4E2', roof: '#5E7189', roofDark: '#4C5D73', roofLine: '#3F4E61', door: '#4C5D73' });
-        const front = grp(12, D - 78, 0, emojiHouse3D(W - 24, 78, 32, 32, { noChimney: true, roof: '#F08A3C', roofDark: '#DB7428', roofLine: '#C0631F' }));
-        return { html: back + front, body: 32, top: 84, wall: '#F6E3C3', wall2: '#DCE7F1', roof: '#5E7189' };
+    townhouse: (k, W, D) => {
+        emojiHouse(k, W, 70, 46, 38, { wall: '#DCE7F1', wallSide: '#C6D4E2', roof: '#5E7189', roofDark: '#4C5D73', roofLine: '#3F4E61', door: '#4C5D73' });
+        k.at(12, D - 78, 0, () => emojiHouse(k, W - 24, 78, 32, 32, { noChimney: true, roof: '#F08A3C', roofDark: '#DB7428', roofLine: '#C0631F' }));
+        return { body: 32, top: 84, wall: '#F6E3C3', wall2: '#DCE7F1', roof: '#5E7189' };
     },
-    // 🏯 Japanese castle: stone base, white walls, two tiers of green flared roofs, gold tips
-    villa: (W, D) => {
-        const cx = W / 2, cy = D / 2;
-        const stone = 'repeating-linear-gradient(0deg, #9AA0A6 0 7px, #868C92 7px 8px)';
-        const roof = '#3FA796', roof2 = '#2F8A7B';
-        const box = (w, d, h, z, c) => grp(cx - w / 2, cy - d / 2, 0, bbox(w, d, h, z, c));
-        const wallWin = (n, w) => Array.from({ length: n }, (_, k) =>
-            `<div style="position:absolute;top:8px;left:${(k + 0.5) * w / n - 5}px;width:10px;height:9px;background:#3B3B3B;border:2px solid #C9A227"></div>`).join('');
-        return {
-            html: box(140, 140, 16, 0, { top: '#8E9499', front: stone, side: stone }) +
-                  box(116, 116, 26, 16, { top: '#fff', front: '#FBFAF6', side: '#ECE9E0', frontInner: wallWin(4, 116) }) +
-                  hipRoof(cx, cy, 116, 116, 42, 20, 14, 0.62, roof, roof2) +
-                  box(72, 72, 24, 62, { top: '#fff', front: '#FBFAF6', side: '#ECE9E0', frontInner: wallWin(2, 72) }) +
-                  hipRoof(cx, cy, 72, 72, 86, 26, 12, 0.08, roof, roof2) +
-                  grp(cx - 3, cy - 3, 0, bbox(6, 6, 10, 110, { top: '#E8C547', front: '#D4AF37', side: '#C29A20' })),
-            body: 42, top: 120, wall: '#FBFAF6', wall2: '#9AA0A6', roof,
-        };
+    // 🏯 Japanese castle: stone base, white walls, two tiers of green flared roofs, gold tip
+    villa: (k, W, D) => {
+        const cx = W / 2, cy = D / 2, roof = '#3FA796', roof2 = '#2F8A7B';
+        const box = (w, d, h, z, c) => k.box(cx - w / 2, cy - d / 2, z, w, d, h, c);
+        const wins = (n, w, z) => { for (let i = 0; i < n; i++) { const a = cx - w / 2 + (i + 0.5) * w / n - 5; k.rectOn('front', cy + w / 2, a - 2, z - 2, 14, 13, '#C9A227', 0.5).rectOn('front', cy + w / 2, a, z, 10, 9, '#3B3B3B', 0.9); } };
+        box(140, 140, 16, 0, { top: '#8E9499', front: '#9AA0A6', side: '#868C92' });
+        for (let z = 4; z < 16; z += 6) k.rectOn('front', cy + 70, cx - 70, z, 140, 1, '#7D838A', 0.4);
+        box(116, 116, 26, 16, { top: '#FFFFFF', front: '#FBFAF6', side: '#ECE9E0' });
+        wins(4, 116, 25);
+        k.frustum(cx, cy, 42, 116 + 28, 116 + 28, 116 * 0.62, 116 * 0.62, 20, roof, roof2);
+        box(72, 72, 24, 62, { top: '#FFFFFF', front: '#FBFAF6', side: '#ECE9E0' });
+        wins(2, 72, 69);
+        k.frustum(cx, cy, 86, 72 + 24, 72 + 24, 6, 6, 26, roof, roof2);
+        box(6, 6, 10, 110, { top: '#E8C547', front: '#D4AF37', side: '#C29A20' });
+        return { body: 42, top: 120, wall: '#FBFAF6', wall2: '#9AA0A6', roof };
     },
     // 🏢 tall gray office tower covered in blue windows
-    small_office: (W, D) => {
+    small_office: (k, W, D, g) => {
         const w = 92, d = 92, h = 118, x = (W - w) / 2, y = (D - d) / 2;
-        const glass = windowsBg('#CFD8DC', 'linear-gradient(180deg, #7CC4F5, #4FA3E0)', 4, 5);
-        const glassSide = windowsBg('#B9C5CA', 'linear-gradient(180deg, #6AB4E8, #3F8FCB)', 4, 5);
-        const entrance = `<div style="position:absolute;left:50%;bottom:0;width:24px;height:16px;margin-left:-12px;background:#37474F;border:2px solid #ECEFF1;border-bottom:0"></div>`;
-        return {
-            html: grp(x, y, 0, bbox(w, d, h, 0, { top: '#B0BEC5', front: glass, side: glassSide, frontInner: entrance })) +
-                  grp(x + w * 0.55, y + d * 0.15, 0, bbox(24, 20, 10, h, { top: '#90A4AE', front: '#B0BEC5', side: '#90A4AE' })),
-            body: h, top: h + 10, wall: '#CFD8DC', wall2: '#7CC4F5', roof: '#B0BEC5',
-        };
+        texBox(g, x, y, 0, w, d, h, { top: colorMat('#B0BEC5'),
+            front: windowsMat('#CFD8DC', '#8FD0F7', 4, 5, w, h, '#4FA3E0'), side: windowsMat('#B9C5CA', '#7CC0EC', 4, 5, d, h, '#3F8FCB') });
+        k.rectOn('front', y + d, W / 2 - 14, 0, 28, 19, '#ECEFF1', 0.8).rectOn('front', y + d, W / 2 - 12, 0, 24, 16, '#37474F', 1.2);
+        k.box(x + w * 0.55, y + d * 0.15, h, 24, 20, 10, { top: '#90A4AE', front: '#B0BEC5', side: '#90A4AE' });
+        return { body: h, top: h + 10, wall: '#CFD8DC', wall2: '#7CC4F5', roof: '#B0BEC5' };
     },
-    // 🏬 department store: wide pink building, striped awning over a glass shop front, sign band on top
-    large_office: (W, D) => {
+    // 🏬 department store: pink building, STORE sign, striped awning over a glass shop front
+    large_office: (k, W, D, g) => {
         const w = W - 12, d = D - 14, h = 72, x = 6, y = 7;
-        const upper = windowsBg('#F6CFD3', '#9AD3F5', 8, 9);
-        const side = windowsBg('#E9B8BE', '#86C3E8', 8, 9);
-        const front = `<div style="position:absolute;left:0;right:0;top:0;height:14px;background:#E94F6A;color:#fff;font:800 9px sans-serif;display:flex;align-items:center;justify-content:center;letter-spacing:2px">STORE</div>` +
-                      `<div style="position:absolute;left:4px;right:4px;bottom:0;height:22px;background:linear-gradient(180deg,#BFE6FB,#7CC4F5);border:2px solid #fff;border-bottom:0"></div>` +
-                      `<div style="position:absolute;left:0;right:0;bottom:22px;height:8px;background:repeating-linear-gradient(90deg,#E94F6A 0 8px,#fff 8px 16px);border-radius:0 0 4px 4px"></div>`;
-        return { html: grp(x, y, 0, bbox(w, d, h, 0, { top: '#F3E5E7', front: upper, side, frontInner: front })),
-                 body: h, top: h, wall: '#F6CFD3', wall2: '#E94F6A', roof: '#F3E5E7' };
+        const front = texMat('large_office_front', () => canvasTex('large_office_front', w, h, (c) => {
+            c.fillStyle = '#F6CFD3'; c.fillRect(0, 0, w, h);
+            for (let yy = 18; yy < h - 34; yy += 19) for (let xx = 8; xx < w - 8; xx += 17) { c.fillStyle = '#9AD3F5'; c.fillRect(xx, yy, 9, 10); }
+            c.fillStyle = '#E94F6A'; c.fillRect(0, 0, w, 14);
+            c.fillStyle = '#fff'; c.font = '800 9px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('S T O R E', w / 2, 7.5);
+            const gr = c.createLinearGradient(0, h - 22, 0, h); gr.addColorStop(0, '#BFE6FB'); gr.addColorStop(1, '#7CC4F5');
+            c.fillStyle = '#fff'; c.fillRect(2, h - 24, w - 4, 24); c.fillStyle = gr; c.fillRect(4, h - 22, w - 8, 22);
+            for (let xx = 0; xx < w; xx += 16) { c.fillStyle = '#E94F6A'; c.fillRect(xx, h - 30, 8, 8); c.fillStyle = '#fff'; c.fillRect(xx + 8, h - 30, 8, 8); }
+        }));
+        texBox(g, x, y, 0, w, d, h, { top: colorMat('#F3E5E7'), front, side: windowsMat('#E9B8BE', '#86C3E8', 8, 9, d, h) });
+        k.slab([[x - 2, y + d + 10, 20], [x + w + 2, y + d + 10, 20], [x + w + 2, y + d, 28], [x - 2, y + d, 28]], 1.5, '#E94F6A', '#C93F58');
+        return { body: h, top: h, wall: '#F6CFD3', wall2: '#E94F6A', roof: '#F3E5E7' };
     },
     // 🏦 bank: white steps, columns across the front, triangle roof with a gold $ sign
-    bank: (W, D) => {
+    bank: (k, W, D, g) => {
         const cx = W / 2;
-        const step = (w, d, z) => grp((W - w) / 2, (D - d) / 2 + 4, 0, bbox(w, d, 5, z, { top: '#F1F1F1', front: '#DADADA', side: '#CFCFCF' }));
-        const colH = 40, z0 = 10, roomW = 84, roomD = 62;
-        let cols = '';
-        for (let k = 0; k < 4; k++) cols += grp(cx - 42 + k * 26 - 4, D / 2 + 30, 0, bbox(8, 8, colH, z0, { top: '#fff', front: 'linear-gradient(90deg,#FFFFFF,#E6E6E6)', side: '#E0E0E0' }));
-        const room = grp(cx - roomW / 2, D / 2 - 32, 0, bbox(roomW, roomD, colH, z0, { top: '#EEE', front: '#F5F0E6', side: '#E8E0D0',
-            frontInner: doorHTML(roomW / 2, 24, '#7A5A3A', 18) }));
-        const slab = grp(cx - 52, D / 2 - 36, 0, bbox(104, 80, 7, z0 + colH, { top: '#F7F7F7', front: '#EDEDED', side: '#DADADA' }));
-        // gable roof (ridge front-to-back) with a triangle front holding the $ sign
-        const rw = 104, rd = 80, R = 24, zr = z0 + colH + 7, phi = Math.atan(R / (rw / 2)), L = Math.hypot(rw / 2, R) + 2;
-        const pediment = bface(rw, R, 0, rd - R, '50% 100%', `translateZ(${zr}px) rotateX(-90deg)`,
-            `background:#FAFAFA;clip-path:polygon(0 ${R}px, ${rw / 2}px 0, ${rw}px ${R}px)`,
-            `<div style="position:absolute;left:50%;top:${R * 0.38}px;transform:translateX(-50%);font:900 12px sans-serif;color:#D4AF37">$</div>`);
-        const roofs = bface(L, rd + 4, -2, -2, '2px 50%', `translateZ(${zr}px) rotateY(${-phi}rad)`, 'background:#D9D9D9') +
-                      bface(L, rd + 4, rw - L + 2, -2, `${L - 2}px 50%`, `translateZ(${zr}px) rotateY(${phi}rad)`, 'background:#C9C9C9');
-        return { html: step(112, 104, 0) + step(100, 94, 5) + room + cols + slab + grp(cx - 52, D / 2 - 36, 0, pediment + roofs),
-                 body: z0 + colH, top: zr + R, wall: '#FAFAFA', wall2: '#E0E0E0', roof: '#D9D9D9' };
+        const step = (w, d, z) => k.box((W - w) / 2, (D - d) / 2 + 4, z, w, d, 5, { top: '#F1F1F1', front: '#DADADA', side: '#CFCFCF' });
+        const colH = 40, z0 = 10;
+        step(112, 104, 0); step(100, 94, 5);
+        k.box(cx - 42, D / 2 - 32, z0, 84, 62, colH, { top: '#EEEEEE', front: '#F5F0E6', side: '#E8E0D0' });
+        k.at(0, 0, z0, () => k.door('front', D / 2 + 30, cx, 24, '#7A5A3A', 18));
+        for (let i = 0; i < 4; i++) k.cyl(cx - 42 + i * 26, D / 2 + 34, z0, 4.5, colH, 8, '#FFFFFF', '#E6E6E6');
+        const sx = cx - 52, sy = D / 2 - 36, rw = 104, rd = 80, R = 24, zr = z0 + colH + 7;
+        k.box(sx, sy, z0 + colH, rw, rd, 7, { top: '#F7F7F7', front: '#EDEDED', side: '#DADADA' });
+        k.poly([[sx, sy + rd, zr], [sx + rw, sy + rd, zr], [sx + rw / 2, sy + rd, zr + R]], '#FAFAFA');
+        k.poly([[sx, sy, zr], [sx + rw, sy, zr], [sx + rw / 2, sy, zr + R]], '#E5E5E5');
+        k.slab([[sx - 3, sy - 2, zr - 1.5], [sx + rw / 2, sy - 2, zr + R + 2], [sx + rw / 2, sy + rd + 2, zr + R + 2], [sx - 3, sy + rd + 2, zr - 1.5]], 2.5, '#D9D9D9', '#C2C2C2');
+        k.slab([[sx + rw + 3, sy - 2, zr - 1.5], [sx + rw / 2, sy - 2, zr + R + 2], [sx + rw / 2, sy + rd + 2, zr + R + 2], [sx + rw + 3, sy + rd + 2, zr - 1.5]], 2.5, '#C9C9C9', '#B5B5B5');
+        decal(g, texMat('bank$', () => textTex('bank$', 16, 16, c => { c.fillStyle = '#D4AF37'; c.font = '900 13px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('$', 8, 9); }), { transparent: true }),
+            cx - 7, sy + rd, zr + 3, 14, 14);
+        return { body: z0 + colH, top: zr + R, wall: '#FAFAFA', wall2: '#E0E0E0', roof: '#D9D9D9' };
     },
     // 🐔 chicken coop: little wooden coop at the back, fenced yard, chickens
-    chicken_coop: (W, D) => {
-        const coopD = 50;
-        const coop = grp(14, 6, 0, emojiHouse3D(W - 28, coopD, 26, 22, { wall: '#C8915F', wallSide: '#B27D50', roof: '#C0392B', roofDark: '#A93226', roofLine: '#922B21', noChimney: true,
-            frontInner: `<div style="position:absolute;left:50%;bottom:0;width:14px;height:14px;margin-left:-7px;background:#4E342E;border-radius:7px 7px 0 0"></div>` +
-                        `<div style="position:absolute;left:50%;bottom:0;width:6px;height:24px;margin-left:16px;background:repeating-linear-gradient(0deg,#8D6E63 0 3px,#A1887F 3px 6px);transform:skewX(-20deg)"></div>` }));
-        return { html: groundPatch(0, 0, W, D, 'radial-gradient(circle at 50% 70%, #E8D9A8, #D8C48A)') + coop + fence(2, 2, W - 4, D - 4, 12, '#D7B98E') +
-                       sprite(W * 0.32, D - 14, 30, 30, SVG.chicken, 40, 40) + sprite(W * 0.68, D - 26, 26, 26, SVG.chicken, 40, 40),
-                 body: 26, top: 48, wall: '#C8915F', wall2: '#B27D50', roof: '#C0392B' };
+    chicken_coop: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#E2D29E');
+        k.at(14, 6, 0, () => emojiHouse(k, W - 28, 50, 26, 22, { wall: '#C8915F', wallSide: '#B27D50', roof: '#C0392B', roofDark: '#A93226', roofLine: '#922B21', noChimney: true, noSideWin: true,
+            front: k => { const cw = W - 28; k.rectOn('front', 50, cw / 2 - 7, 0, 14, 7, '#4E342E', 0.8).discOn('front', 50, cw / 2, 7, 7, '#4E342E', 0.8, 10, true);
+                k.slab([[cw / 2 + 12, 50, 12], [cw / 2 + 20, 50, 12], [cw / 2 + 20, 66, 1], [cw / 2 + 12, 66, 1]], 1.5, '#A1887F', '#8D6E63'); } }));
+        fence3(k, 2, 2, W - 4, D - 4, 12, '#D7B98E');
+        sprite3(g, 'chicken', W * 0.32, D - 14, 1, 30, 30, 40, 40);
+        sprite3(g, 'chicken', W * 0.68, D - 26, 1, 26, 26, 40, 40);
+        return { body: 26, top: 48, wall: '#C8915F', wall2: '#B27D50', roof: '#C0392B' };
     },
-    // 🐄 cow barn: big red barn with white trim and a white X door, a cow in front
-    cow_barn: (W, D) => {
+    // 🐄 cow barn: big red barn with white trim and a white X door, a silo, a cow in front
+    cow_barn: (k, W, D, g) => {
         const barnW = 104, barnD = 74;
-        const xdoor = `<div style="position:absolute;left:50%;bottom:0;width:30px;height:30px;margin-left:-15px;border:3px solid #fff;` +
-            `background:linear-gradient(45deg, transparent 46%, #fff 46% 54%, transparent 54%), linear-gradient(-45deg, transparent 46%, #fff 46% 54%, transparent 54%), #B03A2E"></div>` +
-            `<div style="position:absolute;left:50%;top:12px;width:14px;height:12px;margin-left:-7px;background:#fff;border-radius:2px"></div>`;
-        const barn = grp(8, 4, 0, emojiHouse3D(barnW, barnD, 40, 34, { wall: '#D9443A', wallSide: '#C13A31', roof: '#6D4C41', roofDark: '#5D4037', roofLine: '#4E342E', noChimney: true, frontInner: xdoor }));
-        return { html: groundPatch(0, 0, W, D, 'radial-gradient(circle at 60% 60%, #8BD36A, #6BBF4E)') + barn +
-                       grp(barnW + 16, 20, 0, bbox(34, 34, 56, 0, { top: '#9E9E9E', front: 'linear-gradient(90deg,#CFD8DC,#B0BEC5)', side: '#90A4AE' })) +  // silo
-                       grp(barnW + 16, 20, 0, cone(17, 17, 19, 56, 14, 10, '#78909C')) +
-                       sprite(W * 0.72, D - 8, 46, 32, SVG.cow, 60, 40),
-                 body: 40, top: 74, wall: '#D9443A', wall2: '#C13A31', roof: '#6D4C41' };
+        ground(k, 0, 0, W, D, '#7CC95B');
+        k.at(8, 4, 0, () => emojiHouse(k, barnW, barnD, 40, 34, { wall: '#D9443A', wallSide: '#C13A31', roof: '#6D4C41', roofDark: '#5D4037', roofLine: '#4E342E', noChimney: true,
+            front: k => {
+                const cx = barnW / 2, P = barnD;
+                k.rectOn('front', P, cx - 18, 0, 36, 33, '#FFFFFF', 0.5).rectOn('front', P, cx - 15, 0, 30, 30, '#B03A2E', 0.8);
+                k.poly([[cx - 15, P + 1.1, 0], [cx - 12, P + 1.1, 0], [cx + 15, P + 1.1, 27], [cx + 15, P + 1.1, 30], [cx + 12, P + 1.1, 30], [cx - 15, P + 1.1, 3]], '#FFFFFF');
+                k.poly([[cx + 15, P + 1.1, 0], [cx + 12, P + 1.1, 0], [cx - 15, P + 1.1, 27], [cx - 15, P + 1.1, 30], [cx - 12, P + 1.1, 30], [cx + 15, P + 1.1, 3]], '#FFFFFF');
+                k.rectOn('front', P, cx - 7, 52, 14, 12, '#FFFFFF', 0.8);
+            } }));
+        k.cyl(barnW + 33, 37, 1, 17, 56, 12, '#CFD8DC', '#B0BEC5');
+        for (let z = 12; z < 56; z += 11) k.cyl(barnW + 33, 37, z, 17.4, 1.5, 12, '#90A4AE');
+        k.cyl(barnW + 33, 37, 57, 19, 14, 12, '#78909C', '#6B7F89', 0.6);
+        sprite3(g, 'cow', W * 0.72, D - 8, 1, 46, 32, 60, 40);
+        return { body: 40, top: 74, wall: '#D9443A', wall2: '#C13A31', roof: '#6D4C41' };
     },
     // 🐑 sheep pen: grassy pen with a wooden fence and fluffy sheep
-    sheep_pen: (W, D) => ({
-        html: groundPatch(0, 0, W, D, 'radial-gradient(circle at 40% 40%, #9BDB78, #74C255)') + fence(3, 3, W - 6, D - 6, 14, '#C8A27A') +
-              grp(10, 10, 0, bbox(22, 16, 10, 0, { top: '#E8C547', front: '#D4AF37', side: '#C29A20' })) +   // hay bale
-              sprite(W * 0.35, D * 0.55, 34, 28, SVG.sheep, 44, 36) + sprite(W * 0.7, D * 0.85, 30, 25, SVG.sheep, 44, 36) + sprite(W * 0.72, D * 0.4, 26, 22, SVG.sheep, 44, 36),
-        body: 14, top: 34, wall: '#FAFAFA', wall2: '#C8A27A', roof: '#74C255',
-    }),
+    sheep_pen: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#8ED36C');
+        fence3(k, 3, 3, W - 6, D - 6, 14, '#C8A27A');
+        k.box(10, 10, 1, 22, 16, 10, { top: '#E8C547', front: '#D4AF37', side: '#C29A20' });
+        sprite3(g, 'sheep', W * 0.35, D * 0.55, 1, 34, 28, 44, 36);
+        sprite3(g, 'sheep', W * 0.7, D * 0.85, 1, 30, 25, 44, 36);
+        sprite3(g, 'sheep', W * 0.72, D * 0.4, 1, 26, 22, 44, 36);
+        return { body: 14, top: 34, wall: '#FAFAFA', wall2: '#C8A27A', roof: '#74C255' };
+    },
     // 🐷 pig pen: muddy pen, little shed, pigs
-    pig_pen: (W, D) => ({
-        html: groundPatch(0, 0, W, D, 'radial-gradient(circle at 50% 50%, #A98466, #8D6E58)') +
-              `<div class="lawn" style="position:absolute;left:${W * 0.15}px;top:${D * 0.45}px;width:${W * 0.45}px;height:${D * 0.4}px;border-radius:50%;background:radial-gradient(circle, #6D4C41, #5D4037)"></div>` +
-              grp(W - 62, 6, 0, emojiHouse3D(54, 44, 22, 18, { wall: '#F4B6C2', wallSide: '#E89AAA', roof: '#8D6E63', roofDark: '#795548', roofLine: '#6D4C41', noChimney: true })) +
-              fence(3, 3, W - 6, D - 6, 12, '#BCAAA4') +
-              sprite(W * 0.3, D * 0.75, 34, 26, SVG.pig, 44, 34) + sprite(W * 0.6, D * 0.9, 30, 23, SVG.pig, 44, 34),
-        body: 22, top: 40, wall: '#F4B6C2', wall2: '#BCAAA4', roof: '#8D6E63',
-    }),
+    pig_pen: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#A07B5E');
+        k.cyl(W * 0.375, D * 0.65, 0, W * 0.225, 1.8, 16, '#634336', '#634336', W * 0.225, (D * 0.2) / (W * 0.225));
+        k.at(W - 62, 6, 0, () => emojiHouse(k, 54, 44, 22, 18, { wall: '#F4B6C2', wallSide: '#E89AAA', roof: '#8D6E63', roofDark: '#795548', roofLine: '#6D4C41', noChimney: true, noSideWin: true,
+            front: k => k.rectOn('front', 44, 20, 0, 14, 12, '#6D4C41', 0.8) }));
+        fence3(k, 3, 3, W - 6, D - 6, 12, '#BCAAA4');
+        sprite3(g, 'pig', W * 0.3, D * 0.75, 1, 34, 26, 44, 34);
+        sprite3(g, 'pig', W * 0.6, D * 0.9, 1, 30, 23, 44, 34);
+        return { body: 22, top: 40, wall: '#F4B6C2', wall2: '#BCAAA4', roof: '#8D6E63' };
+    },
     // 🐝 beehive: flower meadow with stacked yellow hive boxes and a big bee
-    beehive: (W, D) => {
-        const flowers = `<div class="lawn" style="position:absolute;left:0;top:0;width:${W}px;height:${D}px;border-radius:6px;background:` +
-            `radial-gradient(circle at 20% 30%, #FF80AB 0 3px, transparent 4px), radial-gradient(circle at 75% 25%, #FFF176 0 3px, transparent 4px),` +
-            `radial-gradient(circle at 60% 80%, #CE93D8 0 3px, transparent 4px), radial-gradient(circle at 15% 85%, #FFF176 0 3px, transparent 4px),` +
-            `radial-gradient(circle at 88% 70%, #FF80AB 0 3px, transparent 4px), radial-gradient(circle at 40% 55%, #fff 0 2px, transparent 3px),` +
-            `radial-gradient(circle at 50% 50%, #9BDB78, #74C255)"></div>`;
-        const hive = (x, y) => grp(x, y, 0,
-            bbox(26, 22, 10, 0, { top: '#F9C74F', front: 'linear-gradient(#F9C74F,#F3B13B)', side: '#E0A030' }) +
-            bbox(26, 22, 10, 11, { top: '#F9C74F', front: 'linear-gradient(#F9C74F,#F3B13B)', side: '#E0A030',
-                frontInner: '<div style="position:absolute;left:50%;bottom:1px;width:8px;height:3px;margin-left:-4px;background:#3E2723;border-radius:2px"></div>' }) +
-            bbox(30, 26, 3, 22, { top: '#8D6E63', front: '#795548', side: '#6D4C41' }));
-        return { html: flowers + hive(16, 18) + hive(W - 46, 24) + hive(W / 2 - 13, D - 46) +
-                       `<div class="bcube" style="transform:translate3d(0,0,44px)">${sprite(W * 0.55, D * 0.45, 30, 24, SVG.bee, 30, 24)}</div>`,
-                 body: 22, top: 60, wall: '#F9C74F', wall2: '#E0A030', roof: '#8D6E63' };
+    beehive: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#8ED36C');
+        [[0.2, 0.3, '#FF80AB'], [0.75, 0.25, '#FFF176'], [0.6, 0.8, '#CE93D8'], [0.15, 0.85, '#FFF176'], [0.88, 0.7, '#FF80AB'], [0.4, 0.55, '#FFFFFF'], [0.9, 0.15, '#CE93D8'], [0.3, 0.12, '#FFFFFF']]
+            .forEach(([fx, fy, c]) => k.box(W * fx - 2.5, D * fy - 2.5, 1.2, 5, 5, 1.5, c));
+        const hive = (x, y) => {
+            k.box(x, y, 1, 26, 22, 10, { top: '#F9C74F', front: '#F6BC45', side: '#E0A030' });
+            k.box(x, y, 12, 26, 22, 10, { top: '#F9C74F', front: '#F6BC45', side: '#E0A030' });
+            k.rectOn('front', y + 22, x + 9, 13, 8, 3, '#3E2723');
+            k.box(x - 2, y - 2, 22, 30, 26, 3, { top: '#8D6E63', front: '#795548', side: '#6D4C41' });
+        };
+        hive(16, 18); hive(W - 46, 24); hive(W / 2 - 13, D - 46);
+        const bee = sprite3(g, 'bee', W * 0.55, D * 0.45, 44, 30, 24, 30, 24);
+        return { body: 22, top: 60, wall: '#F9C74F', wall2: '#E0A030', roof: '#8D6E63',
+                 anim: t => { bee.position.y = (44 + Math.sin(t * 3.1) * 5) * S; bee.position.x = (W * 0.55 + Math.sin(t * 1.3) * 10) * S; } };
     },
     // 🐟 fish pond: blue pond with a stone rim, reeds, and a fish jumping out
-    fish_pond: (W, D) => {
-        const pond = `<div class="lawn" style="position:absolute;left:10px;top:10px;width:${W - 20}px;height:${D - 20}px;border-radius:50%;` +
-            `background:radial-gradient(ellipse at 45% 40%, #81D4FA, #29B6F6 60%, #0288D1);box-shadow:0 0 0 5px #B0BEC5, 0 0 0 7px #90A4AE"></div>`;
-        const reeds = (x, y) => sprite(x, y, 16, 26, SVG.reeds, 16, 26);
-        return { html: groundPatch(0, 0, W, D, 'radial-gradient(circle, #9BDB78, #74C255)') + pond + reeds(16, D * 0.4) + reeds(W - 16, D * 0.7) + reeds(W * 0.25, D - 8) +
-                       `<div class="bcube" style="transform:translate3d(0,0,14px)">${sprite(W * 0.5, D * 0.55, 34, 26, SVG.fish, 40, 30)}</div>`,
-                 body: 8, top: 44, wall: '#29B6F6', wall2: '#B0BEC5', roof: '#81D4FA' };
+    fish_pond: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#8ED36C');
+        const rx = (W - 20) / 2, sy = (D - 20) / (W - 20);
+        k.cyl(W / 2, D / 2, 0, rx + 6, 2.5, 20, '#B0BEC5', '#9EADB5', rx + 6, ((D - 20) / 2 + 6) / (rx + 6));
+        k.cyl(W / 2, D / 2, 0, rx, 3, 20, '#29B6F6', '#29B6F6', rx, sy, '#4FC3F7');
+        k.cyl(W / 2 - 10, D / 2 - 6, 3.05, rx * 0.45, 0.2, 14, '#81D4FA', '#81D4FA', rx * 0.45, sy, '#81D4FA');
+        sprite3(g, 'reeds', 16, D * 0.4, 1, 16, 26, 16, 26);
+        sprite3(g, 'reeds', W - 16, D * 0.7, 1, 16, 26, 16, 26);
+        sprite3(g, 'reeds', W * 0.25, D - 8, 1, 16, 26, 16, 26);
+        const fish = sprite3(g, 'fish', W * 0.5, D * 0.55, 14, 34, 26, 40, 30);
+        return { body: 8, top: 44, wall: '#29B6F6', wall2: '#B0BEC5', roof: '#81D4FA',
+                 anim: t => { fish.position.y = (4 + Math.abs(Math.sin(t * 1.6)) * 22) * S; } };
     },
     // 🚌 bus stop: a yellow bus parked beside a little glass shelter
-    bus_stop: (W, D) => ({
-        html: groundPatch(0, 0, W, D, '#BDBDBD') +
-              `<div class="lawn" style="position:absolute;left:0;right:0;top:${D * 0.45}px;height:3px;background:repeating-linear-gradient(90deg,#fff 0 10px,transparent 10px 18px)"></div>` +
-              vehicle(8, D * 0.5, W - 16, 40, 34, '#F7B731', '#E59F12', true) +
-              shelter(14, 6, W - 28, 30, 34),
-        body: 34, top: 44, wall: '#F7B731', wall2: '#E59F12', roof: '#90CAF9',
-    }),
-    // 🚕 taxi stand: a yellow taxi with a TAXI sign, next to a taxi sign post
-    taxi_stand: (W, D) => ({
-        html: groundPatch(0, 0, W, D, '#BDBDBD') +
-              `<div class="lawn" style="position:absolute;left:6px;top:${D * 0.3}px;width:${W - 12}px;height:${D * 0.6}px;border:2px dashed #FFEB3B;border-radius:4px"></div>` +
-              car(18, D * 0.38, W - 36, 46, '#FFCC00', '#E6B800', true) +
-              grp(W - 16, 10, 0, bbox(4, 4, 38, 0, { top: '#616161', front: '#757575', side: '#616161' }) +
-                  bbox(20, 4, 12, 38, { top: '#FFCC00', front: '#FFCC00', side: '#E6B800',
-                      frontInner: '<div style="font:900 7px sans-serif;color:#222;text-align:center;line-height:12px">TAXI</div>' })),
-        body: 22, top: 50, wall: '#FFCC00', wall2: '#E6B800', roof: '#424242',
-    }),
-    // 🏪 mall / convenience store: cream shop, green sign band "24", striped awning, glass front
-    mall: (W, D) => {
+    bus_stop: (k, W, D) => {
+        ground(k, 0, 0, W, D, '#BDBDBD');
+        for (let x = 0; x < W - 6; x += 18) k.box(x + 2, D * 0.45, 1.2, 10, 3, 0.4, '#FFFFFF');
+        bus3(k, 8, D * 0.5, W - 16, 40, 34, '#F7B731', '#E59F12');
+        shelter3(k, 14, 6, W - 28, 30, 34);
+        return { body: 34, top: 44, wall: '#F7B731', wall2: '#E59F12', roof: '#90CAF9' };
+    },
+    // 🚕 taxi stand: a yellow taxi next to a TAXI sign post
+    taxi_stand: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#BDBDBD');
+        const x0 = 6, y0 = D * 0.3, w = W - 12, d = D * 0.6;
+        for (let x = x0; x < x0 + w - 4; x += 10) { k.box(x, y0, 1.2, 6, 2, 0.4, '#FFEB3B'); k.box(x, y0 + d - 2, 1.2, 6, 2, 0.4, '#FFEB3B'); }
+        for (let y = y0; y < y0 + d - 4; y += 10) { k.box(x0, y, 1.2, 2, 6, 0.4, '#FFEB3B'); k.box(x0 + w - 2, y, 1.2, 2, 6, 0.4, '#FFEB3B'); }
+        car3(k, 18, D * 0.38, W - 36, 46, '#FFCC00', '#E6B800', true);
+        k.box(W - 16, 10, 0, 4, 4, 38, { top: '#616161', front: '#757575', side: '#616161' });
+        k.box(W - 24, 12, 38, 20, 4, 12, { top: '#FFCC00', front: '#FFCC00', side: '#E6B800' });
+        decal(g, texMat('taxiSign', () => signTex('taxi', 20, 12, '#FFCC00', '#222', 'TAXI', '900 7px sans-serif')), W - 24, 16, 38, 20, 12);
+        return { body: 22, top: 50, wall: '#FFCC00', wall2: '#E6B800', roof: '#424242' };
+    },
+    // 🏪 convenience store: cream shop, green "24 SHOP" band, striped awning, glass front
+    mall: (k, W, D, g) => {
         const w = W - 16, d = D - 30, h = 58;
-        const upper = windowsBg('#FFF3DC', '#9AD3F5', 10, 12), side = windowsBg('#F2E2C4', '#86C3E8', 10, 12);
-        const front = `<div style="position:absolute;left:0;right:0;top:0;height:16px;background:#2E9E5B;color:#fff;font:900 10px sans-serif;display:flex;align-items:center;justify-content:center;gap:6px">` +
-                      `<span style="background:#F57C00;border-radius:3px;padding:0 3px">24</span>SHOP</div>` +
-                      `<div style="position:absolute;left:6px;right:6px;bottom:0;height:24px;background:linear-gradient(180deg,#BFE6FB,#7CC4F5);border:2px solid #fff;border-bottom:0"></div>` +
-                      `<div style="position:absolute;left:0;right:0;bottom:24px;height:9px;background:repeating-linear-gradient(90deg,#F57C00 0 9px,#fff 9px 18px);border-radius:0 0 5px 5px"></div>`;
-        return { html: groundPatch(0, 0, W, D, '#D6D6D6') + grp(8, 8, 0, bbox(w, d, h, 0, { top: '#EFE6D2', front: upper, side, frontInner: front })) +
-                       `<div class="lawn" style="position:absolute;left:10px;right:10px;top:${D - 18}px;height:12px;background:repeating-linear-gradient(90deg,#fff 0 3px,transparent 3px 14px)"></div>`,
-                 body: h, top: h, wall: '#FFF3DC', wall2: '#2E9E5B', roof: '#EFE6D2' };
+        ground(k, 0, 0, W, D, '#D6D6D6');
+        const front = texMat('mall_front', () => canvasTex('mall_front', w, h, (c) => {
+            c.fillStyle = '#FFF3DC'; c.fillRect(0, 0, w, h);
+            c.fillStyle = '#2E9E5B'; c.fillRect(0, 0, w, 16);
+            c.fillStyle = '#F57C00'; c.fillRect(w / 2 - 30, 3, 16, 10);
+            c.fillStyle = '#fff'; c.font = '900 8px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.fillText('24', w / 2 - 22, 8.5); c.font = '900 10px sans-serif'; c.fillText('SHOP', w / 2 + 12, 8.5);
+            const gr = c.createLinearGradient(0, h - 24, 0, h); gr.addColorStop(0, '#BFE6FB'); gr.addColorStop(1, '#7CC4F5');
+            c.fillStyle = '#fff'; c.fillRect(4, h - 26, w - 8, 26); c.fillStyle = gr; c.fillRect(6, h - 24, w - 12, 24);
+            c.fillStyle = '#fff'; for (let xx = 6 + (w - 12) / 4; xx < w - 8; xx += (w - 12) / 4) c.fillRect(xx - 1, h - 24, 2, 24);
+        }));
+        texBox(g, 8, 8, 1.2, w, d, h, { top: colorMat('#EFE6D2'), front, side: windowsMat('#F2E2C4', '#86C3E8', 10, 12, d, h) });
+        for (let x = 0; x < w; x += 18) {
+            k.slab([[8 + x, 8 + d + 12, 22], [8 + x + 9, 8 + d + 12, 22], [8 + x + 9, 8 + d, 32], [8 + x, 8 + d, 32]], 1.5, '#F57C00', '#E06C00');
+            k.slab([[8 + x + 9, 8 + d + 12, 22], [Math.min(8 + w, 8 + x + 18), 8 + d + 12, 22], [Math.min(8 + w, 8 + x + 18), 8 + d, 32], [8 + x + 9, 8 + d, 32]], 1.5, '#FFFFFF', '#E0E0E0');
+        }
+        for (let x = 12; x < W - 10; x += 14) k.box(x, D - 18, 1.2, 3, 12, 0.4, '#FFFFFF');
+        return { body: h, top: h, wall: '#FFF3DC', wall2: '#2E9E5B', roof: '#EFE6D2' };
     },
     // 💻 tech campus: a giant laptop on a lawn
-    tech_campus: (W, D) => {
+    tech_campus: (k, W, D, g) => {
         const lw = W - 40, ld = D * 0.5, x = 20, y = D * 0.38;
-        const keys = 'repeating-linear-gradient(90deg, transparent 0 7px, #546E7A 7px 8px), repeating-linear-gradient(0deg, transparent 0 7px, #546E7A 7px 8px), #CFD8DC';
-        const screen = `<div style="position:absolute;inset:5px;border-radius:3px;background:linear-gradient(160deg,#4FC3F7,#1E88E5 60%,#8E24AA);` +
-                       `display:flex;align-items:center;justify-content:center;font:900 16px sans-serif;color:#fff">&lt;/&gt;</div>`;
-        return { html: groundPatch(0, 0, W, D, 'radial-gradient(circle, #9BDB78, #74C255)') +
-                       grp(x, y, 0, bbox(lw, ld, 7, 0, { top: `linear-gradient(#B0BEC5,#B0BEC5) 50% 85% / 30% 18% no-repeat, ${keys}`, front: '#B0BEC5', side: '#90A4AE' }) +
-                           bface(lw, 70, 0, -70, '50% 100%', 'translateZ(7px) rotateX(-78deg)', 'background:#37474F;border-radius:6px 6px 0 0', screen)),
-                 body: 10, top: 80, wall: '#B0BEC5', wall2: '#37474F', roof: '#1E88E5' };
+        ground(k, 0, 0, W, D, '#8ED36C');
+        const keys = texMat('laptopKeys', () => canvasTex('laptopKeys', lw, ld, (c) => {
+            c.fillStyle = '#CFD8DC'; c.fillRect(0, 0, lw, ld);
+            c.fillStyle = '#546E7A';
+            for (let yy = 6; yy < ld * 0.62; yy += 8) for (let xx = 6; xx < lw - 6; xx += 8) c.fillRect(xx, yy, 6.5, 6.5);
+            c.fillStyle = '#B0BEC5'; c.fillRect(lw * 0.35, ld * 0.72, lw * 0.3, ld * 0.2);
+        }));
+        texBox(g, x, y, 1.2, lw, ld, 7, { top: keys, front: colorMat('#B0BEC5'), side: colorMat('#90A4AE') });
+        const tilt = 12 * Math.PI / 180, L = 70;
+        const yt = y - L * Math.sin(tilt), zt = 8.2 + L * Math.cos(tilt);
+        k.slab([[x, y - 0.5, 8.2], [x + lw, y - 0.5, 8.2], [x + lw, yt - 0.5, zt], [x, yt - 0.5, zt]], 3, '#37474F', '#263238');
+        const screen = new THREE.Mesh(PLANE_GEO, texMat('laptopScreen', () => canvasTex('laptopScreen', lw - 10, L - 10, (c, w, h) => {
+            const gr = c.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#4FC3F7'); gr.addColorStop(0.6, '#1E88E5'); gr.addColorStop(1, '#8E24AA');
+            c.fillStyle = gr; c.fillRect(0, 0, w, h);
+            c.fillStyle = '#fff'; c.font = '900 18px monospace'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('</>', w / 2, h / 2);
+        })));
+        screen.scale.set((lw - 10) * S, (L - 10) * S, 1);
+        screen.rotation.x = -tilt;
+        screen.position.set((x + lw / 2) * S, (8.2 + (L / 2) * Math.cos(tilt)) * S, (y - (L / 2) * Math.sin(tilt) + 0.9) * S);
+        g.add(screen);
+        return { body: 10, top: 80, wall: '#B0BEC5', wall2: '#37474F', roof: '#1E88E5' };
     },
 };
 
-function buildingModel(def, type) {
+// Everything without its own model yet: a box tower or a pitched-roof building with the emoji as its sign.
+function genericModel(k, W, D, g, def, type) {
     const cat = BUILDING_CATEGORY[type] || 'housing';
-    const W = def.cols * TILE_SIZE + (def.cols - 1) * TILE_GAP;
-    const D = def.rows * TILE_SIZE + (def.rows - 1) * TILE_GAP;
     const root = Math.sqrt(def.cost);
     const pitched = (cat === 'housing' && def.cost < 300) || cat === 'farming';
-    const styleKey = cat === 'housing' && !pitched ? 'tower' : cat;
-    const st = BUILD_STYLES[styleKey];
+    const st = BUILD_STYLES[cat === 'housing' && !pitched ? 'tower' : cat];
     const H = Math.round(
         cat === 'housing'   ? (pitched ? 30 + root * 1.6 : 40 + root * 2.0) :
         cat === 'working'   ? 44 + root * 2.0 :
         cat === 'farming'   ? 28 + root * 0.6 :
                               30 + root * 1.0);
     const R = pitched ? Math.round(Math.min(D * 0.42, 32)) : 0;
-    const wallFront = windowsBg(st.wall, st.glass, cat === 'working' ? 5 : 9, cat === 'working' ? 6 : 12);
-    const wallSide  = windowsBg(st.wall2, st.glass, cat === 'working' ? 6 : 12, cat === 'working' ? 5 : 9);
-    const signSize = Math.round(Math.min(30, W * 0.28, H * 0.45));
-    const frontInner = `<div class="bsign" style="font-size:${signSize}px">${def.emoji}</div>` +
-                       (cat !== 'working' || H < 90 ? '<div class="bdoor"></div>' : '<div class="bdoor" style="width:20px;background:#5FB4E8;box-shadow:inset 0 0 0 2px #fff"></div>');
-
-    let solid = '';
-    const em = EMOJI_MODELS[type] ? EMOJI_MODELS[type](W, D) : null;
-    if (em) {
-        solid = em.html;
-    } else if (pitched) {
-        const phi = Math.atan(R / (D / 2)), L = Math.hypot(D / 2, R);
-        const roofBg = `repeating-linear-gradient(0deg, ${st.roof} 0 6px, ${st.roof2} 6px 8px)`;
-        solid += bface(W, H, 0, D - H, '50% 100%', 'rotateX(-90deg)', `background:${wallFront}`, frontInner);
-        // gable walls (pentagons) on both sides
-        solid += bface(H + R, D, -(H + R), 0, '100% 50%', 'rotateY(90deg)',
-            `background:${wallSide};clip-path:polygon(${R}px 0, ${H + R}px 0, ${H + R}px ${D}px, ${R}px ${D}px, 0 ${D / 2}px)`);
-        solid += bface(H + R, D, W, 0, '0 50%', 'rotateY(-90deg)',
-            `background:${wallSide};clip-path:polygon(0 0, ${H}px 0, ${H + R}px ${D / 2}px, ${H}px ${D}px, 0 ${D}px)`);
-        solid += bface(W + 6, L + 3, -3, D - L, '50% 100%', `translateZ(${H}px) rotateX(${-phi}rad)`, `background:${roofBg};border-radius:2px`);
-        solid += bface(W + 6, L, -3, 0, '50% 0', `translateZ(${H}px) rotateX(${phi}rad)`, `background:${roofBg};border-radius:2px`);
+    const gx = cat === 'working' ? 5 : 9, gy = cat === 'working' ? 6 : 12;
+    const front = windowsMat(st.wall, st.glass, gx, gy, W, H), side = windowsMat(st.wall2, st.glass, gx, gy, D, H);
+    if (pitched) {
+        texBox(g, 0, 0, 0, W, D, H, { top: colorMat(st.roof2), front, side });
+        k.poly([[0, 0, H], [0, D, H], [0, D / 2, H + R]], st.wall2).poly([[W, 0, H], [W, D, H], [W, D / 2, H + R]], st.wall2);
+        k.slab([[-3, D + 4, H - 4 * R / (D / 2)], [W + 3, D + 4, H - 4 * R / (D / 2)], [W + 3, D / 2, H + R + 1.5], [-3, D / 2, H + R + 1.5]], 3, st.roof, st.roof2);
+        k.slab([[-3, -4, H - 4 * R / (D / 2)], [W + 3, -4, H - 4 * R / (D / 2)], [W + 3, D / 2, H + R + 1.5], [-3, D / 2, H + R + 1.5]], 3, st.roof2, st.roof2);
     } else {
-        solid += bbox(W, D, H, 0, { top: `linear-gradient(160deg, ${st.roof}, ${st.roof2})`, front: wallFront, side: wallSide, frontInner });
-        // a little rooftop box so flat roofs aren't plain
-        const bw = Math.round(W * 0.3), bd = Math.round(D * 0.3);
-        solid += `<div class="bcube" style="transform:translate3d(${W * 0.55}px, ${D * 0.15}px, 0)">` +
-                 bbox(bw, bd, 8, H, { top: st.roof2, front: st.wall2, side: st.wall2 }) + '</div>';
+        texBox(g, 0, 0, 0, W, D, H, { top: colorMat(st.roof), front, side });
+        k.box(W * 0.55, D * 0.15, H, W * 0.3, D * 0.3, 8, { top: st.roof2, front: st.wall2, side: st.wall2 });
     }
+    const sign = Math.round(Math.min(30, W * 0.28, H * 0.45));
+    k.rectOn('front', D, W / 2 - sign / 2 - 3, H - sign - 6, sign + 6, sign + 4, '#FFFFFF', 0.4);
+    decal(g, emojiMat(def.emoji), W / 2 - sign / 2, D + 0.3, H - sign - 4, sign, sign);
+    if (cat === 'working' && H >= 90) k.rectOn('front', D, W / 2 - 12, 0, 24, 20, '#FFFFFF', 0.6).rectOn('front', D, W / 2 - 10, 0, 20, 18, '#5FB4E8', 1);
+    else k.door('front', D, W / 2, 19, '#8D5A3B', 13);
+    return { body: H, top: H + R, wall: st.wall, wall2: st.wall2, roof: st.roof };
+}
 
-    // The tiny cubes (4×4 per floor square) that fall, stack up and fuse.
-    const bodyH = em ? em.body : H, topH = em ? em.top : H + R;
-    const wallC = em ? em.wall : st.wall, wall2C = em ? em.wall2 : st.wall2, roofC = em ? em.roof : st.roof;
-    // tiny cubes, but never so many that the game stutters
-    let per = 4, layers;
+// Things standing on tiles (trees, buildings, the little "plant here" signs) by tile index.
+const objs = new Map();
+const trees = new Set();
+const animated = new Set();
+const pickables = [];
+const HIT_GEO = new THREE.BoxGeometry(1, 1, 1); HIT_GEO.translate(0, 0.5, 0);
+function addHit(o, i, x, z, w, h, d) {
+    const m = new THREE.Mesh(HIT_GEO);
+    m.visible = false; m.userData.tile = i;
+    m.position.set(x, SLAB, z); m.scale.set(w, h, d);
+    scene.add(m); m.updateMatrixWorld();
+    pickables.push(m); o.hit = m;
+}
+function clearObj(i) {
+    const o = objs.get(i);
+    if (!o) return;
+    if (o.group) {
+        scene.remove(o.group);
+        o.group.traverse(n => { if (n.geometry && n.userData.own) n.geometry.dispose(); });
+    }
+    if (o.label) removeLabel(o.label);
+    if (o.hit) { scene.remove(o.hit); pickables.splice(pickables.indexOf(o.hit), 1); }
+    if (o.boostMat) o.boostMat.dispose();
+    trees.delete(o); animated.delete(o); buildingAnims.delete(o);
+    objs.delete(i);
+}
+const tileCenter = i => [i % GRID_SIZE - 39.5, Math.floor(i / GRID_SIZE) - 39.5];
+
+const PLANT_MAT = new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false, map: canvasTex('plantSign', 56, 56, (g, w, h) => {
+    g.strokeStyle = 'rgba(70,40,18,0.35)'; g.lineWidth = 1.2;
+    for (let y = 9; y < h; y += 9) { g.beginPath(); g.moveTo(5, y); g.lineTo(w - 5, y); g.stroke(); }
+    g.font = '20px "Apple Color Emoji","Segoe UI Emoji",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('🌱', w / 2, 22);
+    g.font = '800 9px "Segoe UI",sans-serif'; g.fillStyle = 'rgba(255,248,235,0.98)';
+    g.shadowColor = 'rgba(0,0,0,0.5)'; g.shadowBlur = 2; g.shadowOffsetY = 1;
+    g.fillText('Plant·10🪙', w / 2, 42);
+}, 6) });
+const RING_GEO = new THREE.RingGeometry(0.36, 0.44, 28);
+const RING_MATS = { grass: new THREE.MeshBasicMaterial({ color: '#66BB6A', transparent: true, opacity: 0.85, depthWrite: false }),
+                    beans: new THREE.MeshBasicMaterial({ color: '#AB47BC', transparent: true, opacity: 0.85, depthWrite: false }) };
+
+function createObj(i, kind, t, key) {
+    const [x, z] = tileCenter(i);
+    const o = { key, kind };
+    if (kind === 'empty') {
+        const m = new THREE.Mesh(PLANE_GEO, PLANT_MAT);
+        m.rotation.x = -Math.PI / 2; m.scale.set(0.92, 0.92, 1);
+        m.position.set(x, SLAB + 0.003, z);
+        o.group = m; scene.add(m);
+    } else if (kind === 'growing' || kind === 'ready') {
+        const crop = t.cropType === 'beans' ? 'beans' : 'grass';
+        const g = new THREE.Group(); g.position.set(x, SLAB, z - 0.05);
+        const tree = new THREE.Mesh(TREE_GEO[kind === 'ready' ? crop + 'Ready' : crop], VC_MAT);
+        tree.castShadow = true;
+        g.add(tree);
+        if (kind === 'ready') {
+            const ring = new THREE.Mesh(RING_GEO, RING_MATS[crop]);
+            ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.006, 0.05); ring.renderOrder = 1;
+            g.add(ring);
+        }
+        o.group = g; o.tree = tree; o.tileIdx = i; o.disp = kind === 'ready' ? 1 : 0.05; o.phase = cementRand(i, 9) * 6;
+        tree.scale.setScalar(o.disp);
+        scene.add(g); trees.add(o);
+        o.label = makeLabel('tag');
+        o.label.pos.set(x, SLAB + 0.02, z + 0.42);
+        addHit(o, i, x, z, 0.8, 1.25, 0.8);
+    } else if (kind === 'main') {
+        createBuilding(o, i, t.buildingType);
+    }
+    if (o.group || o.label) objs.set(i, o);
+    return objs.get(i) || null;
+}
+
+function createBuilding(o, i, type) {
+    const def = BUILDING_DEFS[type];
+    const r0 = Math.floor(i / GRID_SIZE), c0 = i % GRID_SIZE;
+    const W = def.cols * TILE_SIZE + (def.cols - 1) * TILE_GAP;
+    const D = def.rows * TILE_SIZE + (def.rows - 1) * TILE_GAP;
+    const g = new THREE.Group();
+    g.position.set(c0 - 40 + S, SLAB, r0 - 40 + S);
+    const k = new Kit();
+    const m = EMOJI_MODELS[type] ? EMOJI_MODELS[type](k, W, D, g) : genericModel(k, W, D, g, def, type);
+    if (k.P.length) g.add(k.mesh());
+    scene.add(g);
+    o.group = g; o.top = m.top + 10;
+    if (m.anim) { o.anim = m.anim; animated.add(o); }
+    o.label = makeLabel('bld');
+    o.label.pos.set(c0 - 40 + def.cols / 2, SLAB + (m.top + 8) * S, r0 - 40 + def.rows / 2);
+    addHit(o, i, c0 - 40 + def.cols / 2, r0 - 40 + def.rows / 2, def.cols - 0.05, Math.max(0.3, m.top * S * 0.9), def.rows - 0.05);
+    if (buildAnims.delete(i)) startBuildAnim(o, m, W, D, def, getBuildingBlock(i, def));
+}
+
+// Lot levels out → tiny cubes drop in, layer by layer → flash → the cubes fuse into the building.
+const CUBE_GEO = new THREE.BoxGeometry(1, 1, 1); CUBE_GEO.translate(0.5, 0.5, 0.5);
+const lotAnims = new Map();   // tile → start time (cement smoothing into one even lot)
+const buildingAnims = new Set();
+const LEVEL_MS = 450, FALL_MS = 420;
+function startBuildAnim(o, m, W, D, def, block) {
+    const now = performance.now();
+    block.forEach(j => lotAnims.set(j, now));
+    const bodyH = m.body, topH = m.top;
+    let per = 6, layers;
     for (; per >= 2; per--) {
         layers = Math.max(2, Math.round(bodyH / (56 / per)));
-        if (def.cols * per * def.rows * per * layers <= 420) break;
+        if (def.cols * per * def.rows * per * layers <= 3200) break;
     }
-    let nx = def.cols * per, ny = def.rows * per;
-    if (nx * ny * layers > 420) layers = Math.max(2, Math.floor(420 / (nx * ny)));
+    const nx = def.cols * per, ny = def.rows * per;
+    if (nx * ny * layers > 3200) layers = Math.max(2, Math.floor(3200 / (nx * ny)));
     const ch = bodyH / layers, cw = W / nx, cd = D / ny;
+    const LAYER_MS = Math.max(55, Math.min(120, 1300 / layers));
     const cubes = [];
-    for (let l = 0; l < layers; l++)
-        for (let r = 0; r < ny; r++)
-            for (let c = 0; c < nx; c++)
-                cubes.push({ x: c * cw, y: r * cd, z: l * ch, w: cw, d: cd, h: ch, layer: l, color: (r + c + l) % 3 ? wallC : wall2C, roof: false });
+    const wallC = col(m.wall), wall2C = col(m.wall2), roofC = col(m.roof);
+    for (let l = 0; l < layers; l++) for (let r = 0; r < ny; r++) for (let c = 0; c < nx; c++)
+        cubes.push({ x: c * cw, y: r * cd, z: l * ch, w: cw, d: cd, h: ch, color: (r + c + l) % 3 ? wallC : wall2C, delay: LEVEL_MS + l * LAYER_MS + Math.random() * 220 });
     const roofH = topH - bodyH;
     if (roofH > 8) for (let r = 1; r < ny - 1; r++) for (let c = 1; c < nx - 1; c++)
-        cubes.push({ x: c * cw, y: r * cd, z: bodyH, w: cw, d: cd, h: Math.min(roofH * 0.6, 24), layer: layers, roof: true });
-
-    // each tiny cube only needs 3 faces: top, front, and the side that faces outward
-    const cubeHTML = cubes.map(q => {
-        const w = q.w - 0.6, d = q.d - 0.6, h = q.h - 0.6;
-        const top = q.roof ? roofC : q.color, front = q.roof ? roofC : q.color, side = q.roof ? roofC : (q.color === wallC ? wall2C : wallC);
-        const sideFace = q.x + q.w / 2 < W / 2
-            ? bface(h, d, -h, 0, '100% 50%', 'rotateY(90deg)', `background:${side}`)
-            : bface(h, d, w, 0, '0 50%', 'rotateY(-90deg)', `background:${side}`);
-        return `<div class="bcube" data-layer="${q.layer}" data-x="${q.x}" data-y="${q.y}" data-z="${q.z}" style="transform:translate3d(${q.x}px, ${q.y}px, ${q.z}px)">` +
-            bface(w, d, 0, 0, 'center', `translateZ(${h}px)`, `background:${top}`) +
-            bface(w, h, 0, d - h, '50% 100%', 'rotateX(-90deg)', `background:${front}`) + sideFace + '</div>';
-    }).join('');
-
-    return {
-        top: topH + 10, layers: layers + (roofH > 8 ? 1 : 0),
-        html: `<div class="bmodel" data-type="${type}" style="width:${W}px;height:${D}px">` +
-              `<div class="bsolid">${solid}</div><div class="bcubes" style="display:none">${cubeHTML}</div></div>`,
-    };
+        cubes.push({ x: c * cw, y: r * cd, z: bodyH, w: cw, d: cd, h: Math.min(roofH * 0.6, 24), color: roofC, delay: LEVEL_MS + layers * LAYER_MS + Math.random() * 220 });
+    const mat = new THREE.MeshLambertMaterial({ transparent: true, emissive: '#FFFFFF', emissiveIntensity: 0 });
+    const inst = new THREE.InstancedMesh(CUBE_GEO, mat, cubes.length);
+    inst.frustumCulled = false; inst.castShadow = true; inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    cubes.forEach((q, n) => { inst.setColorAt(n, q.color); inst.setMatrixAt(n, ZERO_M); });
+    const parts = o.group.children.slice();
+    parts.forEach(p => { p.visible = false; });
+    o.group.add(inst);
+    o.label.el.style.visibility = 'hidden';
+    o.build = { start: now, cubes, inst, mat, parts, last: Math.max(...cubes.map(q => q.delay)) + FALL_MS, phase: 0 };
+    buildingAnims.add(o);
 }
-// Lot levels out → cubes drop in layer by layer → flash → cubes fuse into the building.
-// (Only transforms on the 3D groups; fades/flashes go on the flat faces, because
-// opacity or filter on a 3D group would flatten it.)
-function animateBuild(model, m) {
-    const solid = model.querySelector('.bsolid');
-    const cubesWrap = model.querySelector('.bcubes');
-    solid.style.visibility = 'hidden';
-    cubesWrap.style.display = '';
-    const LEVEL_MS = 450, LAYER_MS = 120, FALL_MS = 420;
-    let last = 0;
-    cubesWrap.querySelectorAll('.bcube').forEach(cube => {
-        const { x, y, z, layer } = cube.dataset;
-        const delay = LEVEL_MS + layer * LAYER_MS + Math.random() * 220;
-        last = Math.max(last, delay + FALL_MS);
-        cube.style.visibility = 'hidden';
-        setTimeout(() => { cube.style.visibility = ''; }, delay);
-        cube.animate([
-            { transform: `translate3d(${x}px, ${y}px, ${+z + 130}px)` },
-            { transform: `translate3d(${x}px, ${y}px, ${z}px)`, offset: 0.85 },
-            { transform: `translate3d(${x}px, ${y}px, ${+z + 4}px)`, offset: 0.93 },
-            { transform: `translate3d(${x}px, ${y}px, ${z}px)` },
-        ], { duration: FALL_MS, delay, easing: 'ease-in', fill: 'backwards' });
-    });
-    setTimeout(() => {   // fuse
-        if (!model.isConnected) return;
-        cubesWrap.querySelectorAll('.bface').forEach(f => f.animate(
-            [{ filter: 'brightness(1)', opacity: 1 }, { filter: 'brightness(1.9)', opacity: 1, offset: 0.5 }, { filter: 'brightness(2.3)', opacity: 0 }],
-            { duration: 420, fill: 'forwards' }));
-        solid.style.visibility = '';
-        solid.querySelectorAll('.bface').forEach(f => f.animate(
-            [{ filter: 'brightness(2.3)', opacity: 0 }, { filter: 'brightness(1.6)', opacity: 1, offset: 0.4 }, { filter: 'brightness(1)', opacity: 1 }],
-            { duration: 600, delay: 150 }));
-        setTimeout(() => cubesWrap.remove(), 800);
-    }, last + 120);
-}
-
-// Stable per-tile random numbers, so each cement slab always looks the same.
-function cementRand(i, k) {
-    const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453;
-    return x - Math.floor(x);
-}
-// Uneven cement: every slab has its own shade,
-// its own patch of texture and slightly rounded, hand-poured corners.
-function cementStyle(el, i) {
-    if (el.dataset.cement) return;
-    el.dataset.cement = '1';
-    const r = k => cementRand(i, k);
-    el.style.setProperty('--dark', (r(1) * 0.07).toFixed(3));
-    el.style.setProperty('--np', `${Math.floor(r(3) * 120)}px ${Math.floor(r(4) * 120)}px`);
-    el.style.setProperty('--bp', `${Math.floor(r(5) * 240)}px ${Math.floor(r(6) * 240)}px`);
-    ['--r1','--r2','--r3','--r4'].forEach((v, n) => el.style.setProperty(v, `${(r(10 + n) * 4).toFixed(1)}px`));
+function stepBuildAnim(o, now) {
+    const b = o.build, el = now - b.start;
+    if (b.phase === 0) {
+        b.cubes.forEach((q, n) => {
+            const p = (el - q.delay) / FALL_MS;
+            if (p < 0) { b.inst.setMatrixAt(n, ZERO_M); return; }
+            let dz;
+            if (p >= 1) dz = 0;
+            else if (p < 0.85) { const f = p / 0.85; dz = 130 * (1 - f * f); }
+            else if (p < 0.93) dz = 4 * (p - 0.85) / 0.08;
+            else dz = 4 * (1 - (p - 0.93) / 0.07);
+            _p.set(q.x * S, (q.z + dz) * S, q.y * S); _q.identity(); _s.set((q.w - 0.6) * S, (q.h - 0.6) * S, (q.d - 0.6) * S);
+            b.inst.setMatrixAt(n, _m4.compose(_p, _q, _s));
+        });
+        b.inst.instanceMatrix.needsUpdate = true;
+        if (el >= b.last + 120) {   // fuse
+            b.phase = 1; b.fuseAt = now;
+            b.parts.forEach(p => { p.visible = true; });
+            b.flash = VC_MAT.clone(); b.flash.emissive = new THREE.Color('#FFFFFF');
+            b.parts.forEach(p => { if (p.material === VC_MAT) p.material = b.flash; });
+        }
+    } else {
+        const f = (now - b.fuseAt) / 420;
+        b.mat.opacity = Math.max(0, 1 - f); b.mat.emissiveIntensity = Math.min(1.2, f * 2);
+        b.flash.emissiveIntensity = Math.max(0, 0.9 * (1 - (now - b.fuseAt) / 700));
+        if (now - b.fuseAt > 750) {
+            o.group.remove(b.inst); b.inst.dispose(); b.mat.dispose();
+            b.parts.forEach(p => { if (p.material === b.flash) p.material = VC_MAT; });
+            b.flash.dispose();
+            o.label.el.style.visibility = '';
+            buildingAnims.delete(o); delete o.build;
+        }
+    }
 }
 
 function renderTile(i, reveal = false) {
-    const el = document.getElementById(`tile-${i}`);
-    const t  = tiles[i];
-    // Build the class list first and only touch the element if it actually changed
-    // (re-setting classes every tick forced the whole 3D floor to repaint).
-    let cls = 'tile' + (reveal ? ' reveal' : '');
+    const t = tiles[i];
+    const kind = t === 'hidden' ? 'hidden' : t === 'locked' ? 'locked' : t === null ? 'empty'
+        : t.state === 'growing' ? 'growing' : t.state === 'ready' ? 'ready'
+        : t.state === 'house' ? (t.role === 'main' ? 'main' : 'part') : 'locked';
 
-    if (t === 'hidden') {
-        cls += ' hidden'; if (el.innerHTML) el.innerHTML = '';
-    } else if (t === 'locked') {
-        cls += ' locked'; if (el.innerHTML) el.innerHTML = '';
-        cementStyle(el, i);
-    } else if (t === null) {
-        cls += ' empty';
-        el.innerHTML = `<div style="font-size:18px">🌱</div><div class="tile-label">Plant·10🪙</div>`;
-    } else if (t.state === 'growing') {
-        const elapsed  = Date.now() - t.plantedAt;
-        const progress = Math.min(elapsed / GROW_MS, 1);
-        const remaining = Math.max(0, Math.ceil((GROW_MS - elapsed) / 1000));
-        cls += ` growing${t.cropType === 'beans' ? ' beans' : ''}`;
-        // Keep the same tree element between ticks so it grows smoothly.
-        let tree = el.querySelector('.tree');
-        if (!tree) {
-            el.innerHTML = treeHTML(t.cropType);
-            tree = el.querySelector('.tree');
-            void tree.offsetWidth; // start tiny, then grow
-        }
-        tree.classList.toggle('boosting', (t.boostAnimUntil || 0) > Date.now());
-        // Aim where the tree will be at the next tick, so the 0.5s transition is continuous.
-        const target = Math.min((elapsed + 500) / GROW_MS, 1);
-        tree.style.transform = `scale(${(0.08 + 0.92 * target).toFixed(3)})`;
-        el.querySelector('.tree-tag').textContent = `${remaining}s · ${t.boosted ? '⚡✓' : `⚡${SPEED_COST}🪙`}`;
-    } else if (t.state === 'ready') {
-        const crop = CROP_DEFS[t.cropType || 'grass'];
-        cls += ` ready${t.cropType === 'beans' ? ' beans' : ''}`;
-        if (!el.querySelector('.tree-stand.is-ready')) {   // build once so the sway keeps going
-            el.innerHTML = treeHTML(t.cropType, true);
-            el.querySelector('.tree-stand').classList.add('is-ready');
-            el.querySelector('.tree-tag').textContent = `+${crop.harvest}🪙`;
-        }
-    } else if (t.state === 'house') {
-        if (t.role === 'main') {
-            const def = BUILDING_DEFS[t.buildingType];
-            const iconW = def.cols * TILE_SIZE + (def.cols - 1) * TILE_GAP;
-            const iconH = def.rows * TILE_SIZE + (def.rows - 1) * TILE_GAP;
-            const fontSize = Math.round(Math.min(iconW, iconH) * 0.65);
-            cls += ' house-main';
-            let timerHTML = '';
-            if (def.incomeMs && t.lastIncome !== undefined) {
-                const secs = Math.ceil((def.incomeMs - (Date.now() - t.lastIncome)) / 1000);
-                timerHTML = `<div class="office-timer">${Math.max(0, secs)}s</div>`;
-            } else if (def.produceMs) {
-                if (t.productReady) {
-                    cls += ' farm-ready';
-                    timerHTML = `<div class="office-timer" style="background:rgba(76,175,80,0.85);color:#fff;font-size:15px">${def.productEmoji}</div>`;
-                } else if (t.lastProduced !== undefined) {
-                    const secs = Math.ceil((def.produceMs - (Date.now() - t.lastProduced)) / 1000);
-                    timerHTML = `<div class="office-timer">${Math.max(0, secs)}s</div>`;
-                }
-            }
-            const upgBadge = (t.upgradeLevel || 0) > 0 ? `<div class="upgrade-badge">★${t.upgradeLevel}</div>` : '';
-            // Build the 3D model once (with the falling-cubes animation if just placed);
-            // after that only the floating info above the roof is refreshed.
-            let model = el.querySelector('.bmodel');
-            if (!model || model.dataset.type !== t.buildingType) {
-                const m = buildingModel(def, t.buildingType);
-                // The building is drawn in its own little 3D scene that stands on the floor like a
-                // billboard, so Chrome sorts ONE plane per building instead of dozens (much faster, no flicker).
-                el.innerHTML = `<div class="bboard" style="top:${iconH}px"><div class="bscene"><div class="bholder" style="top:${-iconH}px">${m.html}</div></div></div>` + `<div class="house-ui" style="left:${iconW/2}px;top:${iconH/2}px;transform:translateZ(${m.top + 6}px) rotateX(calc(-1 * var(--tilt)))"><div class="house-ui-box"></div></div>`;
-                model = el.querySelector('.bmodel');
-                if (buildAnims.delete(i)) animateBuild(model, m);
-            }
-            const uiHTML = `<div class="house-ui-row">${timerHTML}${upgBadge}</div>`;
-            const uiBox = el.querySelector('.house-ui-box');
-            if (uiBox._html !== uiHTML) { uiBox.innerHTML = uiHTML; uiBox._html = uiHTML; }
+    // the floor slab
+    if (kind === 'hidden') {
+        floor.setMatrixAt(i, ZERO_M); floor.instanceMatrix.needsUpdate = true;
+    } else {
+        decor.clear(i); growLand(i);
+        if (kind === 'main' || kind === 'part') {
+            if (!lotAnims.has(i)) { setFloor(i, 1, 0, 58 / 56); setFloorColor(i, LOT_COLOR); }
         } else {
-            cls += ' house-part'; if (el.innerHTML) el.innerHTML = '';
+            lotAnims.delete(i);
+            setFloor(i);
+            setFloorColor(i, kind === 'locked' ? cementColor(i) : FLOOR_COLORS[kind]);
+            if (reveal) revealAnims.set(i, performance.now());
         }
     }
-    if (el.className !== cls) el.className = cls;
+
+    // what stands on it
+    const key = kind === 'main' ? 'main:' + t.buildingType : kind;
+    let o = objs.get(i);
+    if (o && o.key !== key) { clearObj(i); o = null; }
+    if (!o && (kind === 'empty' || kind === 'growing' || kind === 'ready' || kind === 'main')) o = createObj(i, kind, t, key);
+    if (!o) return;
+
+    if (kind === 'growing') {
+        const remaining = Math.max(0, Math.ceil((GROW_MS - (Date.now() - t.plantedAt)) / 1000));
+        setLabel(o.label, `${remaining}s · ${t.boosted ? '⚡✓' : `⚡${SPEED_COST}🪙`}`, 'tag');
+        o.t = t;
+    } else if (kind === 'ready') {
+        setLabel(o.label, `+${CROP_DEFS[t.cropType || 'grass'].harvest}🪙`, 'tag ready' + (t.cropType === 'beans' ? ' beans' : ''));
+    } else if (kind === 'main') {
+        const def = BUILDING_DEFS[t.buildingType];
+        let timer = '', cls = 'bld';
+        if (def.incomeMs && t.lastIncome !== undefined) {
+            timer = `<span class="tmr">${Math.max(0, Math.ceil((def.incomeMs - (Date.now() - t.lastIncome)) / 1000))}s</span>`;
+        } else if (def.produceMs) {
+            if (t.productReady) { timer = `<span class="tmr prod">${def.productEmoji}</span>`; cls = 'bld farm-ready'; }
+            else if (t.lastProduced !== undefined) timer = `<span class="tmr">${Math.max(0, Math.ceil((def.produceMs - (Date.now() - t.lastProduced)) / 1000))}s</span>`;
+        }
+        const star = (t.upgradeLevel || 0) > 0 ? `<span class="star">★${t.upgradeLevel}</span>` : '';
+        setLabel(o.label, timer + star, cls);
+    }
 }
+const revealAnims = new Map();   // tile → time it was unlocked (slab pops in)
 
 // ── Save / Load ────────────────────────────────────────────────────────────────
 function saveGame() {
@@ -2844,27 +3074,65 @@ function applyLoadedState() {
 }
 
 // ── Init ───────────────────────────────────────────────────────────────────────
-const gridEl = document.getElementById('grid');
-for (let i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
-    const el = document.createElement('div');
-    el.id = `tile-${i}`;
-    el.style.gridRow = Math.floor(i / GRID_SIZE) + 1;
-    el.style.gridColumn = (i % GRID_SIZE) + 1;
-    gridEl.appendChild(el);
-    renderTile(i);
+// Camera: looks at (x, z) on the floor from `dist` away. The t* values are where it is gliding to.
+const cam = { x: 0, z: 0, dist: 6.5, tx: 0, tz: 0, tdist: 6.5 };
+function lockedZoom() { return 6.5 + Math.max(0, maxRing) * 2.4; }
+function clampCamera() {
+    const lim = Math.max(1, maxRing + 1);
+    cam.tx = Math.max(-lim, Math.min(lim, cam.tx)); cam.tz = Math.max(-lim, Math.min(lim + 1, cam.tz));
+    cam.x = Math.max(-lim, Math.min(lim, cam.x));   cam.z = Math.max(-lim, Math.min(lim + 1, cam.z));
+    cam.tdist = Math.max(5, Math.min(34, cam.tdist));
 }
-gridEl.addEventListener('mouseleave', () => { if (buildMode) clearBuildPreview(); });
-
-// ── Reliable tile clicks ──
-// The tile you press is the tile that acts, even if the mouse slips onto a
-// neighbor or into the thin gap between tiles before you let go.
-function tileIndexAt(x, y) {
-    for (const [dx, dy] of [[0,0],[3,0],[-3,0],[0,3],[0,-3],[3,3],[-3,-3],[3,-3],[-3,3]]) {
-        const hit = document.elementFromPoint(x + dx, y + dy);
-        const tileEl = hit && hit.closest && hit.closest('.tile');
-        if (tileEl && gridEl.contains(tileEl)) return +tileEl.id.slice(5);
+let shadowSize = 0;
+function placeCamera() {
+    camera.position.set(cam.x, cam.dist * Math.sin(ELEV), cam.z + cam.dist * Math.cos(ELEV));
+    camera.lookAt(cam.x, 0, cam.z);
+    camera.updateMatrixWorld();
+    sun.position.set(cam.x - 9, 20, cam.z + 11);
+    sun.target.position.set(cam.x, 0, cam.z - cam.dist * 0.2);
+    const size = Math.ceil(Math.max(12, cam.dist * 1.25) / 4) * 4;
+    if (size !== shadowSize) {
+        shadowSize = size;
+        Object.assign(sun.shadow.camera, { left: -size, right: size, top: size, bottom: -size });
+        sun.shadow.camera.updateProjectionMatrix();
     }
-    return -1;
+    labelsMoved = true;
+}
+function resizeView() {
+    viewRect = viewEl.getBoundingClientRect();
+    renderer.setSize(Math.max(1, viewRect.width), Math.max(1, viewRect.height), false);
+    camera.aspect = Math.max(1, viewRect.width) / Math.max(1, viewRect.height);
+    camera.updateProjectionMatrix();
+    labelsMoved = true;
+}
+new ResizeObserver(resizeView).observe(viewEl);
+window.addEventListener('resize', resizeView);
+resizeView(); placeCamera();
+
+for (let i = 0; i < GRID_SIZE * GRID_SIZE; i++) renderTile(i);
+
+// ── Clicking, dragging and scrolling the map ──
+const raycaster = new THREE.Raycaster();
+const _ndc = new THREE.Vector2();
+function aimRay(x, y) {
+    _ndc.set((x - viewRect.left) / viewRect.width * 2 - 1, -((y - viewRect.top) / viewRect.height) * 2 + 1);
+    raycaster.setFromCamera(_ndc, camera);
+    return raycaster.ray;
+}
+// The floor tile under the mouse (goes straight through trees and buildings).
+function groundTileAt(x, y, ray = aimRay(x, y)) {
+    if (ray.direction.y >= 0) return { i: -1, d: Infinity };
+    const d = (SLAB - ray.origin.y) / ray.direction.y;
+    const c = Math.floor(ray.origin.x + ray.direction.x * d + 40), r = Math.floor(ray.origin.z + ray.direction.z * d + 40);
+    if (r < 0 || c < 0 || r >= GRID_SIZE || c >= GRID_SIZE) return { i: -1, d };
+    return { i: r * GRID_SIZE + c, d };
+}
+// What you're pointing at: a tree or building if one is in front, otherwise the floor tile.
+function pickTileAt(x, y) {
+    const ray = aimRay(x, y);
+    const g = groundTileAt(x, y, ray);
+    const hit = raycaster.intersectObjects(pickables, false)[0];
+    return hit && hit.distance < g.d ? hit.object.userData.tile : g.i;
 }
 // Any square of a building acts like the building itself.
 function mainTileOf(i) {
@@ -2879,60 +3147,141 @@ function mainTileOf(i) {
     }
     return i;
 }
-// Smooth placement preview: follow the mouse over the floor (works through gaps and trees).
-gridEl.addEventListener('pointermove', e => {
-    if (!buildMode) return;
-    const i = tileIndexAt(e.clientX, e.clientY);
-    if (i >= 0) showBuildPreview(i);
-});
-let pressedTile = -1;
-gridEl.addEventListener('pointerdown', e => {
+function clickable(i) {
+    const t = tiles[i];
+    return i >= 0 && t !== 'hidden' && t !== 'locked' && t !== undefined;
+}
+function showHover(i, pressed = false) {
+    if (i < 0 || buildMode || !clickable(i)) { hoverMesh.visible = false; viewEl.classList.remove('can-click'); return; }
+    const m = mainTileOf(i), t = tiles[m];
+    if (t?.state === 'house') { const def = BUILDING_DEFS[t.buildingType]; highlightBlock(hoverMesh, Math.floor(m / GRID_SIZE), m % GRID_SIZE, def.rows, def.cols); }
+    else highlightBlock(hoverMesh, Math.floor(i / GRID_SIZE), i % GRID_SIZE, 1, 1);
+    hoverMesh.material.opacity = pressed ? 0.45 : 0.22;
+    viewEl.classList.add('can-click');
+}
+let pressedTile = -1, pointerIsDown = false, dragging = false, downX = 0, downY = 0, lastX = 0, lastY = 0;
+viewEl.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
-    pressedTile = tileIndexAt(e.clientX, e.clientY);
-    if (pressedTile >= 0) document.getElementById(`tile-${pressedTile}`).classList.add('pressed');
+    pointerIsDown = true; dragging = false;
+    downX = lastX = e.clientX; downY = lastY = e.clientY;
+    try { viewEl.setPointerCapture(e.pointerId); } catch {}
+    // The tile you press is the tile that acts, even if the mouse slips a little before you let go.
+    pressedTile = buildMode ? groundTileAt(e.clientX, e.clientY).i : pickTileAt(e.clientX, e.clientY);
+    if (!buildMode) showHover(pressedTile, true);
 });
-document.addEventListener('pointerup', () => {
-    document.querySelectorAll('.tile.pressed').forEach(el => el.classList.remove('pressed'));
+viewEl.addEventListener('pointermove', e => {
+    if (pointerIsDown && !dragging && !scrollLocked && Math.hypot(e.clientX - downX, e.clientY - downY) > 7) {
+        dragging = true; viewEl.classList.add('panning'); hoverMesh.visible = false;
+    }
+    if (dragging) {
+        const wpp = 2 * cam.dist * Math.tan(FOV * Math.PI / 360) / viewRect.height;
+        cam.x = cam.tx = cam.tx - (e.clientX - lastX) * wpp;
+        cam.z = cam.tz = cam.tz - (e.clientY - lastY) * wpp / Math.sin(ELEV);
+        clampCamera(); placeCamera();
+        lastX = e.clientX; lastY = e.clientY;
+        return;
+    }
+    lastX = e.clientX; lastY = e.clientY;
+    if (buildMode) {
+        const i = groundTileAt(e.clientX, e.clientY).i;
+        if (i >= 0) showBuildPreview(i); else clearBuildPreview();
+    } else if (!pointerIsDown) showHover(pickTileAt(e.clientX, e.clientY));
 });
-gridEl.addEventListener('click', e => {
-    let i = pressedTile >= 0 ? pressedTile : tileIndexAt(e.clientX, e.clientY);
-    pressedTile = -1;
-    if (i < 0) return;
+function endPress() { pointerIsDown = false; viewEl.classList.remove('panning'); if (!buildMode) showHover(-1); }
+viewEl.addEventListener('pointerup', e => {
+    if (!pointerIsDown) return;
+    const wasDrag = dragging;
+    endPress(); dragging = false;
+    let i = pressedTile; pressedTile = -1;
+    if (wasDrag || i < 0) return;
     if (!buildMode) i = mainTileOf(i);
     clickTile(i);
+    if (!buildMode) showHover(pickTileAt(e.clientX, e.clientY));
 });
-
-// Keep the floor's vanishing point and tilt pivot at the middle of the screen,
-// so whatever you're looking at stays put while the floor leans away from you.
-function updateFloorCamera() {
-    const wrap = document.getElementById('grid-wrap');
-    const grid = document.getElementById('grid');
-    const r = wrap.getBoundingClientRect();
-    const ox = window.innerWidth / 2 - r.left;
-    const oy = window.innerHeight / 2 - r.top;
-    wrap.style.perspectiveOrigin = `${ox}px ${oy}px`;
-    grid.style.transformOrigin   = `${ox}px ${oy}px`;
-}
-// Re-aim the camera only once scrolling pauses: re-aiming on every scroll frame made
-// Chrome redraw the whole 3D city constantly (very laggy + flickery).
-let camTimer = null;
-window.addEventListener('scroll', () => {
-    clearTimeout(camTimer);
-    camTimer = setTimeout(() => requestAnimationFrame(updateFloorCamera), 180);
-}, { passive: true });
-window.addEventListener('resize', updateFloorCamera);
-requestAnimationFrame(updateFloorCamera);
-
-window.addEventListener('scroll', () => {
-    if (!scrollLocked || resettingScroll) return;
-    resettingScroll = true;
-    window.scrollTo({ left: lockedScrollX, top: lockedScrollY });
-    requestAnimationFrame(() => { resettingScroll = false; });
-});
-
+viewEl.addEventListener('pointercancel', () => { endPress(); dragging = false; pressedTile = -1; });
+viewEl.addEventListener('pointerleave', () => { if (!pointerIsDown) { showHover(-1); if (buildMode) clearBuildPreview(); } });
+// Two-finger scroll / mouse wheel slides the map; pinch (or ctrl + wheel) zooms.
+viewEl.addEventListener('wheel', e => {
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+    if (e.ctrlKey) { cam.tdist *= Math.exp(e.deltaY * unit * 0.012); clampCamera(); return; }
+    if (scrollLocked) return;
+    const k = cam.dist * 0.0016;
+    cam.tx += e.deltaX * unit * k; cam.tz += e.deltaY * unit * k / Math.sin(ELEV);
+    clampCamera();
+}, { passive: false });
+function zoomBy(f) { cam.tdist *= f; clampCamera(); }
+const keysDown = new Set();
 document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { exitBuildMode(); closeBuildPanel(); }
+    if (/^(Arrow(Up|Down|Left|Right)|[wasd])$/i.test(e.key) && !e.target.closest('input,textarea')) { keysDown.add(e.key.toLowerCase()); }
+    if (e.key === '+' || e.key === '=') zoomBy(0.85);
+    if (e.key === '-' || e.key === '_') zoomBy(1 / 0.85);
 });
+document.addEventListener('keyup', e => keysDown.delete(e.key.toLowerCase()));
+window.addEventListener('blur', () => keysDown.clear());
+
+// ── Every frame: glide the camera, grow and sway the trees, play animations, draw ──
+const clock = { last: performance.now() };
+function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.1, (now - clock.last) / 1000); clock.last = now;
+
+    if (keysDown.size && !scrollLocked) {
+        const sp = cam.dist * 1.1 * dt;
+        if (keysDown.has('arrowleft') || keysDown.has('a')) cam.tx -= sp;
+        if (keysDown.has('arrowright') || keysDown.has('d')) cam.tx += sp;
+        if (keysDown.has('arrowup') || keysDown.has('w')) cam.tz -= sp;
+        if (keysDown.has('arrowdown') || keysDown.has('s')) cam.tz += sp;
+        clampCamera();
+    }
+    const kk = 1 - Math.exp(-dt * 10);
+    if (Math.abs(cam.tx - cam.x) + Math.abs(cam.tz - cam.z) + Math.abs(cam.tdist - cam.dist) > 1e-4) {
+        cam.x += (cam.tx - cam.x) * kk; cam.z += (cam.tz - cam.z) * kk; cam.dist += (cam.tdist - cam.dist) * kk;
+        placeCamera();
+    }
+
+    // newly unlocked land pops up
+    for (const [i, t0] of revealAnims) {
+        const p = (now - t0) / 350;
+        if (p >= 1) { setFloor(i); revealAnims.delete(i); continue; }
+        if (p < 0) continue;
+        const c1 = 1.70158, e = 1 + (c1 + 1) * Math.pow(p - 1, 3) + c1 * Math.pow(p - 1, 2);
+        setFloor(i, Math.max(0.01, 0.5 + 0.5 * e), (1 - p) * 0.25);
+    }
+    // building lots smooth out into one even slab
+    for (const [i, t0] of lotAnims) {
+        const p = Math.min(1, (now - t0) / LEVEL_MS);
+        setFloor(i, 1, 0, 1 + (58 / 56 - 1) * p);
+        setFloorColor(i, cementColor(i).lerp(LOT_COLOR, p));
+        if (p >= 1) lotAnims.delete(i);
+    }
+
+    const wall = Date.now(), secs = now / 1000;
+    for (const o of trees) {
+        const t = tiles[o.tileIdx];
+        if (o.kind === 'growing' && t && t.plantedAt) {
+            const target = 0.08 + 0.92 * Math.min(1, (wall - t.plantedAt) / GROW_MS);
+            o.disp += (target - o.disp) * (1 - Math.exp(-dt * 5));
+            o.tree.scale.setScalar(o.disp);
+            const boosting = (t.boostAnimUntil || 0) > wall;
+            if (boosting && !o.boostMat) { o.boostMat = VC_MAT.clone(); o.boostMat.emissive = new THREE.Color('#FFEB3B'); o.tree.material = o.boostMat; }
+            if (o.boostMat) {
+                o.boostMat.emissiveIntensity = Math.max(0, (t.boostAnimUntil - wall) / 1000) * 0.8;
+                if (!boosting) { o.tree.material = VC_MAT; o.boostMat.dispose(); o.boostMat = null; }
+            }
+        } else if (o.kind === 'ready') {
+            o.tree.rotation.z = Math.sin(secs * 2.6 + o.phase) * 0.035;
+            o.tree.rotation.x = Math.sin(secs * 2.1 + o.phase) * 0.02;
+        }
+    }
+    for (const o of animated) o.anim(secs);
+    for (const o of buildingAnims) stepBuildAnim(o, now);
+
+    if (labelsMoved) { updateLabels(); labelsMoved = false; }
+    renderer.render(scene, camera);
+}
+requestAnimationFrame(frame);
 
 if (loadGame()) {
     applyLoadedState();
@@ -2981,7 +3330,7 @@ setInterval(() => {
                     if (income > 0) {
                         coins += income;
                         updateCoins();
-                        popup(document.getElementById(`tile-${i}`), `+${income}🪙`, '#FFD700');
+                        popup(tileAnchor(i), `+${income}🪙`, '#FFD700');
                     }
                 }
             }
