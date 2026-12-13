@@ -92,14 +92,78 @@
     transform: translateY(5px);
     box-shadow: 0 3px 0 rgba(70, 40, 160, 0.45), 0 6px 14px rgba(40, 20, 100, 0.3);
   }
+
+  /* screens */
+  .screen { transition: opacity 0.6s ease, transform 0.6s ease; }
+  .screen.hidden { display: none; }
+  .screen.fade-out { opacity: 0; transform: scale(0.96); }
+
+  /* page 2: typed message */
+  .message-page {
+    position: relative;
+    z-index: 1;
+    width: min(760px, 90vw);
+    animation: pop 0.7s cubic-bezier(.2, 1.4, .4, 1) both;
+  }
+  .card {
+    background: rgba(255, 255, 255, 0.14);
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    border-radius: 28px;
+    padding: clamp(28px, 5vw, 52px);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 20px 50px rgba(40, 20, 100, 0.35);
+    min-height: 360px;
+  }
+  #typed {
+    font-size: clamp(1.15rem, 2.4vw, 1.55rem);
+    line-height: 1.6;
+    white-space: pre-wrap;
+    text-shadow: 0 2px 6px rgba(40, 20, 100, 0.35);
+  }
+  #typed .big {
+    font-size: 1.6em;
+    font-weight: 900;
+  }
+  #typed .game-title {
+    font-weight: 800;
+    color: #fff;
+    background: rgba(255, 255, 255, 0.18);
+    padding: 2px 10px;
+    border-radius: 10px;
+  }
+  .cursor {
+    display: inline-block;
+    width: 3px;
+    height: 1.1em;
+    background: #fff;
+    margin-left: 2px;
+    vertical-align: -0.15em;
+    animation: blink 0.9s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  .skip-hint {
+    margin-top: 16px;
+    text-align: center;
+    font-size: 0.95rem;
+    opacity: 0.7;
+    transition: opacity 0.4s;
+  }
 </style>
 </head>
 <body>
   <div id="sparkles"></div>
 
-  <main class="home">
+  <main class="home screen" id="homeScreen">
     <h1><span>Welcome</span><span>Allie</span></h1>
     <button class="begin" id="beginBtn">Begin</button>
+  </main>
+
+  <main class="message-page screen hidden" id="messageScreen">
+    <div class="card">
+      <div id="typed"></div>
+    </div>
+    <div class="skip-hint" id="skipHint">Click anywhere to skip ahead</div>
   </main>
 
 <script>
@@ -117,8 +181,62 @@
     box.appendChild(s);
   }
 
-  // Begin: nothing yet — next step will hook this up
-  document.getElementById('beginBtn').addEventListener('click', () => {});
+  // ---------- page 2: typed message ----------
+  // Each part: text to type, plus an optional class for styling, plus a pause after it (ms)
+  const MESSAGE = [
+    { text: 'Yo, you have ', pause: 0 },
+    { text: 'two options', cls: 'big', pause: 500 },
+    { text: ' to choose from:', pause: 700 },
+    { text: '\n\n🏃 ', pause: 0 },
+    { text: 'Game 1: Parkour', cls: 'game-title', pause: 300 },
+    { text: '\nIt\'s a 2D parkour game. You run, jump, climb, and try not to fall. Good luck lol', pause: 900 },
+    { text: '\n\n🎮 ', pause: 0 },
+    { text: 'Game 2: A Guide to Playmerth', cls: 'game-title', pause: 300 },
+    { text: '\nPlaymerth is my games website, where I put all the games I make. This shows you around so you know which ones are good.', pause: 900 },
+    { text: '\n\nHave fun! 💜', pause: 0 },
+  ];
+
+  const typedEl = document.getElementById('typed');
+  const cursor = document.createElement('span');
+  cursor.className = 'cursor';
+  let typingDone = false;
+  let skip = false;
+
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+
+  async function typeMessage() {
+    typedEl.innerHTML = '';
+    typedEl.appendChild(cursor);
+    for (const part of MESSAGE) {
+      const span = document.createElement('span');
+      if (part.cls) span.className = part.cls;
+      typedEl.insertBefore(span, cursor);
+      for (const ch of Array.from(part.text)) {   // Array.from keeps emoji whole
+        span.textContent += ch;
+        if (!skip) await wait(ch === ' ' ? 25 : ch === '\n' ? 120 : ch.match(/[.,!:]/) ? 220 : 38);
+      }
+      if (!skip && part.pause) await wait(part.pause);
+    }
+    typingDone = true;
+    document.getElementById('skipHint').style.opacity = 0;
+  }
+
+  // click anywhere on page 2 to finish the typing instantly
+  document.getElementById('messageScreen').addEventListener('click', () => {
+    if (!typingDone) skip = true;
+  });
+
+  // Begin -> fade out home, show page 2
+  document.getElementById('beginBtn').addEventListener('click', () => {
+    const home = document.getElementById('homeScreen');
+    const msg = document.getElementById('messageScreen');
+    home.classList.add('fade-out');
+    setTimeout(() => {
+      home.classList.add('hidden');
+      msg.classList.remove('hidden');
+      setTimeout(typeMessage, 500);
+    }, 600);
+  });
 </script>
 </body>
 </html>
