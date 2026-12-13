@@ -640,121 +640,12 @@ function makeSkyline(seed, count, minH, maxH, minW, maxW) {
 const farCity = makeSkyline(7, 30, 90, 220, 50, 110);
 const nearCity = makeSkyline(42, 26, 60, 160, 60, 130);
 
-// ---------- the EVEN COOLER future city (space world) ----------
-function makeFutureCity(seed, count, minH, maxH, minW, maxW, gapMax) {
-  let s = seed;
-  const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
-  const styles = ['spire', 'dome', 'stepped', 'twin', 'glass', 'ring', 'billboard', 'needle', 'glass', 'spire'];
-  const list = []; let x = 0;
-  for (let i = 0; i < count; i++) {
-    const w = minW + rnd() * (maxW - minW), h = minH + rnd() * (maxH - minH);
-    const style = styles[(rnd() * styles.length) | 0];
-    const wins = [];
-    for (let wy = 12; wy < h - 8; wy += 16) for (let wx = 7; wx < w - 9; wx += 12) if (rnd() < 0.42) wins.push([wx, wy, rnd()]);
-    list.push({ x, w, h, wins, style, ph: rnd() * 6.28, hue: rnd() * 360 });
-    x += w + 2 + rnd() * gapMax;
-  }
-  return { list, total: x };
-}
-const fcBack  = makeFutureCity(11, 46, 120, 300, 34, 80, 10);
-const fcMid   = makeFutureCity(23, 40, 90, 230, 40, 95, 14);
-const fcFront = makeFutureCity(37, 34, 60, 170, 46, 110, 22);
-
-function drawFutureCity(city, par, baseY, body, glow, light, detail) {
-  const off = (scroll * par) % city.total;
-  for (let rep = 0; rep < 3; rep++) for (const b of city.list) {
-    const x = b.x - off + rep * city.total;
-    if (x > LW + 40 || x + b.w < -40) continue;
-    const top = baseY - b.h, cx = x + b.w / 2;
-    const hue = (b.hue + clock * 40) % 360;
-    const neon = `hsla(${hue}, 100%, 70%, ${glow})`;
-    ctx.fillStyle = body;
-    ctx.beginPath();
-    switch (b.style) {
-      case 'spire':                                   // tapers to a point
-        ctx.moveTo(x, baseY); ctx.lineTo(x, top + 30); ctx.lineTo(cx, top - 40); ctx.lineTo(x + b.w, top + 30); ctx.lineTo(x + b.w, baseY); break;
-      case 'dome':
-        ctx.moveTo(x, baseY); ctx.lineTo(x, top + b.w / 2); ctx.arc(cx, top + b.w / 2, b.w / 2, Math.PI, 0); ctx.lineTo(x + b.w, baseY); break;
-      case 'stepped':
-        ctx.moveTo(x, baseY); ctx.lineTo(x, top + 50); ctx.lineTo(x + b.w * 0.15, top + 50); ctx.lineTo(x + b.w * 0.15, top + 22);
-        ctx.lineTo(x + b.w * 0.3, top + 22); ctx.lineTo(x + b.w * 0.3, top); ctx.lineTo(x + b.w * 0.7, top); ctx.lineTo(x + b.w * 0.7, top + 22);
-        ctx.lineTo(x + b.w * 0.85, top + 22); ctx.lineTo(x + b.w * 0.85, top + 50); ctx.lineTo(x + b.w, top + 50); ctx.lineTo(x + b.w, baseY); break;
-      case 'twin':                                    // two towers + glowing sky-bridge
-        ctx.rect(x, top, b.w * 0.4, b.h); ctx.rect(x + b.w * 0.6, top + 20, b.w * 0.4, b.h - 20); break;
-      case 'needle':                                  // thin tower with a saucer on top
-        ctx.rect(cx - b.w * 0.12, top + 20, b.w * 0.24, b.h - 20); ctx.ellipse(cx, top + 18, b.w * 0.55, 9, 0, 0, Math.PI * 2); break;
-      default:                                        // glass / ring / billboard: slanted-top tower
-        ctx.moveTo(x, baseY); ctx.lineTo(x, top + 14); ctx.lineTo(x + b.w, top); ctx.lineTo(x + b.w, baseY);
-    }
-    ctx.fill();
-    // glowing neon outline
-    ctx.save(); ctx.shadowColor = neon; ctx.shadowBlur = 10 * glow; ctx.strokeStyle = neon; ctx.lineWidth = 1.4; ctx.stroke(); ctx.restore();
-    // windows
-    for (const [wx, wy, r] of b.wins) {
-      if (b.style === 'needle' || b.style === 'twin' && wx > b.w * 0.38 && wx < b.w * 0.6) continue;
-      if (b.style === 'spire' && wy < 34) continue;
-      if (b.style === 'dome' && wy < b.w / 2) continue;
-      if (b.style === 'stepped' && wy < 54 && (wx < b.w * 0.3 || wx > b.w * 0.7)) continue;
-      const on = 0.5 + 0.5 * Math.sin(clock * 1.5 + r * 30);
-      ctx.fillStyle = `hsla(${(hue + r * 120) % 360}, 100%, ${70 + 15 * on}%, ${light * (0.4 + 0.6 * on)})`;
-      ctx.fillRect(x + wx, top + wy, 5, 7);
-    }
-    if (!detail) continue;
-    // extras
-    if (b.style === 'spire' || b.style === 'needle') {           // blinking beacon on top
-      const by = b.style === 'spire' ? top - 40 : top + 9;
-      ctx.fillStyle = '#ffffff'; ctx.fillRect(cx - 1, by - 22, 2, 22);
-      const blink = Math.sin(clock * 4 + b.ph) > 0.3;
-      if (blink) { ctx.save(); ctx.shadowColor = '#ff5f8f'; ctx.shadowBlur = 14; ctx.fillStyle = '#ff7aa8';
-        ctx.beginPath(); ctx.arc(cx, by - 23, 3.2, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
-    }
-    if (b.style === 'needle') {                                    // saucer lights
-      for (let k = 0; k < 6; k++) { const a = clock * 2 + k * 1.05;
-        ctx.fillStyle = `hsl(${(hue + k * 60) % 360}, 100%, 75%)`;
-        ctx.beginPath(); ctx.arc(cx + Math.cos(a) * b.w * 0.45, top + 18 + Math.sin(a) * 3, 1.8, 0, Math.PI * 2); ctx.fill(); }
-    }
-    if (b.style === 'twin') {                                      // sky-bridge
-      ctx.save(); ctx.shadowColor = neon; ctx.shadowBlur = 12; ctx.fillStyle = neon;
-      ctx.fillRect(x + b.w * 0.4, top + b.h * 0.35, b.w * 0.2, 5); ctx.restore();
-    }
-    if (b.style === 'glass') {                                     // light running up the glass
-      const ly = baseY - ((clock * 60 + b.ph * 40) % b.h);
-      ctx.fillStyle = `hsla(${hue}, 100%, 80%, 0.8)`; ctx.fillRect(x + 2, ly, b.w - 4, 2);
-    }
-    if (b.style === 'ring') {                                      // glowing ring orbiting the tower
-      const ry = top + 30 + Math.sin(clock * 1.2 + b.ph) * 12;
-      ctx.save(); ctx.shadowColor = neon; ctx.shadowBlur = 12; ctx.strokeStyle = neon; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.ellipse(cx, ry, b.w * 0.85, 8, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
-    }
-    if (b.style === 'billboard' && b.w > 50) {                     // holographic sign
-      const bw = b.w * 0.8, bh = 26, bx = cx - bw / 2, byy = top + 26;
-      ctx.save();
-      ctx.fillStyle = `hsla(${hue}, 100%, 60%, 0.35)`; ctx.fillRect(bx, byy, bw, bh);
-      ctx.shadowColor = neon; ctx.shadowBlur = 10; ctx.strokeStyle = neon; ctx.lineWidth = 1.5; ctx.strokeRect(bx, byy, bw, bh);
-      ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      const signs = ['♥', '★', '🐾', '✦'];
-      ctx.fillText(signs[((b.ph * 10) | 0) % signs.length], cx, byy + bh / 2 + 1);
-      ctx.restore();
-    }
-  }
-}
-
-// flying cars zipping between the towers
-function drawFlyingCars() {
-  for (let i = 0; i < 9; i++) {
-    const lane = 150 + (i % 3) * 55 + hash01(i + 77) * 20;
-    const sp = 120 + hash01(i + 33) * 160, dir = i % 2 ? 1 : -1;
-    const span = LW + 200;
-    let x = ((hash01(i + 11) * span + clock * sp * dir - scroll * 0.25) % span + span) % span - 100;
-    const hue = (i * 47 + clock * 30) % 360;
-    const tg = ctx.createLinearGradient(x, 0, x - dir * 50, 0);
-    tg.addColorStop(0, `hsla(${hue}, 100%, 75%, 0.9)`); tg.addColorStop(1, `hsla(${hue}, 100%, 75%, 0)`);
-    ctx.fillStyle = tg; ctx.fillRect(Math.min(x, x - dir * 50), lane - 1, 50, 2);
-    ctx.fillStyle = '#e9e4ff';
-    ctx.beginPath(); ctx.ellipse(x, lane, 7, 2.6, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = `hsl(${hue}, 100%, 70%)`;
-    ctx.beginPath(); ctx.arc(x + dir * 6, lane, 1.4, 0, Math.PI * 2); ctx.fill();
-  }
+// the EVEN COOLER world: same plain buildings, just lots more of them (packed tight, 3 layers)
+const spaceBack  = makeSkyline(11, 60, 130, 290, 36, 80);
+const spaceMid   = makeSkyline(23, 50, 100, 230, 44, 95);
+const spaceFront = makeSkyline(37, 40, 60, 160, 50, 110);
+for (const c of [spaceBack, spaceMid, spaceFront]) {            // close the gaps between buildings
+  let x = 0; for (const bd of c.list) { bd.x = x; x += bd.w + 4; } c.total = x;
 }
 
 function drawSkyline(city, par, baseY, color, winColor) {
@@ -870,12 +761,11 @@ function drawSuperBackground() {
   const ma = clock * 0.6;
   ctx.fillStyle = '#e9f3ff';
   ctx.beginPath(); ctx.arc(px + Math.cos(ma) * 150, py + Math.sin(ma) * 40, 9, 0, Math.PI * 2); ctx.fill();
-  // future skyline
-  // three layers of future city, packed tight, with flying cars in between
-  drawFutureCity(fcBack, 0.08, GROUND - 30, 'rgba(30, 18, 90, 0.95)', 0.45, 0.45, false);
-  drawFlyingCars();
-  drawFutureCity(fcMid, 0.18, GROUND - 12, 'rgba(18, 10, 62, 0.97)', 0.7, 0.7, true);
-  drawFutureCity(fcFront, 0.34, GROUND, 'rgba(8, 4, 34, 0.99)', 1, 0.95, true);
+  // skyline: lots of buildings
+  const hue = (clock * 40) % 360;
+  drawSkyline(spaceBack, 0.08, GROUND - 30, 'rgba(22, 12, 70, 0.95)', `hsla(${(hue + 260) % 360}, 100%, 70%, 0.55)`);
+  drawSkyline(spaceMid, 0.18, GROUND - 14, 'rgba(14, 8, 52, 0.96)', `hsla(${hue}, 100%, 70%, 0.75)`);
+  drawSkyline(spaceFront, 0.32, GROUND, 'rgba(8, 4, 34, 0.98)', `hsla(${(hue + 140) % 360}, 100%, 72%, 0.9)`);
   ctx.globalAlpha = a0;
 }
 
