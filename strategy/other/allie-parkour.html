@@ -120,13 +120,23 @@ TYPES.far = Object.assign({}, TYPES.climb, { w: 200, alt: 'LL', altT: 1.38, altE
 // upbar: a bar you UPSWING on: kitty lets go further forward, flies UP to the tall wall behind it and hangs on
 TYPES.upbar = Object.assign({}, TYPES.bar, { key: 'UP', release: 1.95, swingT: 0.93, up: true, name: 'Upswing' });
 // wall: super tall. Reach it with an upswing (or 2 + 3 from the ground); too high to hop off -> Climb Down
-TYPES.wall = Object.assign({}, TYPES.climb, { w: 300, h: 350, alt: undefined, tooHigh: true, name: 'Climb Down' });
+// From the ground (no bar): WALLRUN. Kitty jumps at the wall, her paws hit it and push her up to hang on the edge.
+TYPES.wall = Object.assign({}, TYPES.climb, { key: 'WR', w: 300, h: 350, alt: undefined, tooHigh: true, wallRun: true, name: 'Wallrun' });
+// the first wall is longer: about 1 second on top before the edge
+TYPES.wallLong = Object.assign({}, TYPES.wall, { w: 380, kind: 'wall' });
 // vault: a trapezoid you can't jump over. Con it: front paws on top, spring, back paws push off again
 TYPES.vault = { key: 'CON', w: 120, h: 96, top: 64, late: -0.05, early: 0.6, T: 0.8, H: 100, name: 'Con', vault: true, noJump: true };
 const DROP_T = 0.38;            // quick drop off a high block when she doesn't leap across
-const BAR_R = 48;               // bar -> kitty's body centre while swinging
-const BAR_GRAB = -0.9;          // swing angle when she grabs the bar (radians, negative = behind it)
-const BAR_RELEASE = 1.25;       // swing angle when she lets go (in front of it)
+const BAR_GRAB = -0.8;          // swing angle when she grabs the bar (radians, negative = body behind it)
+const BAR_RELEASE = 0.85;       // swing angle when she lets go (body in front of it)
+// Hanging from the bar: front paws stretched up over her head, gripping the bar; the body hangs below them.
+const SWING_PAW = [26 + 2.8 + 38, -40 - 6];          // front paw in kitty's body space (shoulder sx + 38)
+const swingRot = th => -Math.PI / 2 - 0.9 * th;      // body angle: hangs along the swing, lagging a little
+// where the front paw ends up relative to kitty's anchor point, for a body angle rot (world px, y down)
+function pawOffset(rot) {
+  const vx = SWING_PAW[0], vy = SWING_PAW[1] + 40, c = Math.cos(rot), sn = Math.sin(rot);
+  return { x: CS * (vx * c - vy * sn), y: CS * (vx * sn + vy * c - 40) };
+}
 const BAR_SWING_T = 0.7;        // time of the swing
 const BAR_FLY_T = 0.85;         // flight after letting go
 const CLIMB_WINDOW = 0.25;      // seconds to press 4 while hanging on the edge
@@ -135,10 +145,11 @@ const HANG_DROP = 72;           // how far below the top edge the cat's body han
 const CLIMB_TIME = 0.45;        // climb-up animation length
 const CLIMB_MOVE = 50;          // how far forward she pulls herself onto the top
 const DOWN_T = 0.35, DOWN_HOLD = 0.15, DOWN_FALL_T = 0.5;   // climb down: over the edge, hang, drop
+const WR_HIT = 150, WR_T = 0.32;   // wallrun: paws hit the wall at this height, then push up to the edge in WR_T s
 const LAND_SPOT = 40;           // where the cat's centre lands on a platform (px from its front edge)
 for (const t of Object.values(TYPES)) {
   // ideal moment to take off: centred over the block, or (platforms) landing at LAND_SPOT
-  t.ideal = t.bar ? t.T + (BAR_R * Math.sin(-BAR_GRAB) - t.w / 2 - FRONT) / SPEED
+  t.ideal = t.bar ? t.T - (FRONT + t.w / 2 - pawOffset(swingRot(BAR_GRAB)).x) / SPEED
           : t.climb ? t.T - (FRONT - HANG_GAP) / SPEED
           : t.land ? t.T - (LAND_SPOT + FRONT) / SPEED : t.T / 2 - (t.w / 2 + FRONT) / SPEED;
 }
@@ -146,11 +157,11 @@ for (const t of Object.values(TYPES)) {
 const KEY_TYPE = {}, MOVE_KEYS = new Set(['4', 'DOWN']);
 for (const [name, t] of Object.entries(TYPES)) { if (!KEY_TYPE[t.key]) KEY_TYPE[t.key] = name; MOVE_KEYS.add(t.key); if (t.alt) MOVE_KEYS.add(t.alt); }
 
-// ---------- the NEW moves from checkpoint 2 get their own keys (old keys never change) ----------
-// every other key is just itself ('1', 'S2' = Shift+2, ...)
-const NEW_KEYS = { '5': 'LL', '6': 'UP', '7': 'DOWN', 'S4': 'CON' };
+// ---------- KEY CHANGE at checkpoint 2: physical key -> move ----------
+// before it, every key is just itself ('1', 'S2' = Shift+2, ...). After it, ONLY these keys work:
+const NEW_KEYS = { '3': '3', '4': '4', '5': 'LL', '6': 'S2', 'S3': 'WR', 'S4': 'DOWN', 'S5': 'CON', 'S6': 'UP' };
 const NEW_PHYS = {}; for (const [k, m] of Object.entries(NEW_KEYS)) NEW_PHYS[m] = k;
-const phys = move => NEW_PHYS[move] || move;
+const phys = (move, isNew) => isNew ? (NEW_PHYS[move] || move) : move;
 const keyLabel = (move, isNew) => { const k = phys(move, isNew); return k[0] === 'S' ? 'Shift + ' + k[1] : k; };
 const keyBadge = (move, isNew) => { const k = phys(move, isNew); return k[0] === 'S' ? '⇧' + k[1] : k; };
 const keyHtml = (move, isNew) => `<span class="key">${keyLabel(move, isNew)}</span>`;
@@ -166,6 +177,7 @@ const BLOCK_LOOK = {
   far:   { top: '#e6f4ff', bottom: '#8ec5f2', edge: '#3f86c9', text: '#2f6fb8', neon: '#7fd4ff' },
   upbar: { top: '#ffffff', bottom: '#c9d2ff', edge: '#7ff7ff', text: '#3a7bd6', neon: '#7ff7ff' },
   wall:  { top: '#fff0e6', bottom: '#f5b48f', edge: '#c96a3a', text: '#c0602e', neon: '#ffb07a' },
+  wallLong: { top: '#fff0e6', bottom: '#f5b48f', edge: '#c96a3a', text: '#c0602e', neon: '#ffb07a' },
   vault: { top: '#fffbe0', bottom: '#f3d97a', edge: '#c49a1e', text: '#b5860f', neon: '#ffe66b' },
 };
 
@@ -221,67 +233,72 @@ const COURSE = [
   { type: 'climbLong' },
   { type: 'bar', adjacent: true, gap: 105 },
   { type: 'leap',  chain: 0.4 },
-  // ======== checkpoint 2: KEY CHANGE (no 1, 2, 3 blocks; no Shift+1/2/3) ========
+  // ======== checkpoint 2: KEY CHANGE (3+4 climb, 5 long leap, 6 bar, Shift+4 climb down, Shift+5 con, Shift+6 upswing) ========
   // long leap mix 1
-  { type: 'vault' },                             // Shift+4: Con
-  { type: 'climbLong' },                         // 3 then 4...
-  { type: 'far', adjacent: true, gap: 380 },     // ...then 5: Long Leap across (miss: drop, 3 + 4)
-  { type: 'vault', chain: 0.4 },                 // Shift+4
+  { type: 'vault' },                             // Shift+5: Con
+  { type: 'climbLong' },                         // 3 then 4
+  { type: 'far', adjacent: true, gap: 380 },     // 5: Long Leap (miss: drop, then 3 + 4)
+  { type: 'vault', chain: 0.4 },                 // Shift+5: Con
+  // bar swing
+  { type: 'climbLong' },                         // 3 then 4
+  { type: 'bar', adjacent: true, gap: 105 },     // 6: bar swing
+  { type: 'vault', chain: 0.5 },                 // Shift+5: Con
   // long leap mix 2
   { type: 'climbLong' },                         // 3 then 4
-  { type: 'far', adjacent: true, gap: 380 },     // 5: Long Leap from the top
-  { type: 'vault', chain: 0.5 },                 // Shift+4: Con
-  { type: 'vault', chain: 0.4 },                 // Shift+4 again
+  { type: 'far', adjacent: true, gap: 380 },     // 5: Long Leap (miss: drop, then 3 + 4)
+  { type: 'vault', chain: 0.5 },                 // Shift+5: Con
+  { type: 'vault', chain: 0.4 },                 // Shift+5: Con
   // upswing mix
-  { type: 'climbLong' },                         // 2 then 3
-  { type: 'upbar', adjacent: true, gap: 105 },   // Shift+1: upswing...
-  { type: 'wall', adjacent: true, gap: 135 },    // ...hang on the wall, 3 to climb up, Shift+3 to climb down
-  { type: 'vault' },                             // Shift+4
-  // long leap + upswing mix 1
-  { type: 'climbLong' },                         // 2 then 3
-  { type: 'upbar', adjacent: true, gap: 105 },   // Shift+1
-  { type: 'wall', adjacent: true, gap: 135 },    // 3, then Shift+3
   { type: 'climbLong' },                         // 3 then 4
-  { type: 'far', adjacent: true, gap: 380 },     // 4
+  { type: 'upbar', adjacent: true, gap: 105 },   // Shift+6: upswing up to the wall...
+  { type: 'wallLong', adjacent: true, gap: 135 }, // ...4 to climb up, Shift+4 to climb down (long: ~1s on top)
+  { type: 'vault' },                             // Shift+5: Con
+  // bar swing
+  { type: 'climbLong' },                         // 3 then 4
+  { type: 'bar', adjacent: true, gap: 105 },     // 6: bar swing
+  // long leap + wallrun mix
+  { type: 'climbLong' },                         // 3 then 4
+  { type: 'wall' },                              // Shift+3: Wallrun, then 4; Shift+4 to climb down
+  { type: 'climbLong' },                         // 3 then 4
+  { type: 'far', adjacent: true, gap: 380 },     // 5: Long Leap (miss: drop, then 3 + 4)
   // long leap + upswing mix 2
   { type: 'climbLong' },                         // 3 then 4
-  { type: 'far', adjacent: true, gap: 380 },     // 4
-  { type: 'upbar', adjacent: true, gap: 105 },   // Shift+1 from the far platform
-  { type: 'wall', adjacent: true, gap: 135 },    // 3, then Shift+3
-  { type: 'vault' },                             // Shift+4
-  // long leap + upswing + climb down mix 1
-  { type: 'climbLong' },                         // 2 then 3
-  { type: 'far', adjacent: true, gap: 380 },     // 4
-  { type: 'upbar', adjacent: true, gap: 105 },   // Shift+1
-  { type: 'wall', adjacent: true, gap: 135 },    // 3, then Shift+3
+  { type: 'far', adjacent: true, gap: 380 },     // 5: Long Leap (miss: drop, then 3 + 4)
+  { type: 'upbar', adjacent: true, gap: 105 },   // Shift+6: upswing up to the wall...
+  { type: 'wall', adjacent: true, gap: 135 },    // ...4 to climb up, Shift+4 to climb down
+  { type: 'vault' },                             // Shift+5: Con
+  // long leap + wallrun + climb down mix
+  { type: 'climbLong' },                         // 3 then 4
+  { type: 'far', adjacent: true, gap: 380 },     // 5: Long Leap (miss: drop, then 3 + 4)
+  { type: 'wall' },                              // Shift+3: Wallrun, then 4; Shift+4 to climb down
   // long leap + upswing + climb down mix 2
   { type: 'climbLong' },                         // 3 then 4
-  { type: 'far', adjacent: true, gap: 380 },     // 4
-  { type: 'far', adjacent: true, gap: 380 },     // 4 again
-  { type: 'upbar', adjacent: true, gap: 105 },   // Shift+1
-  { type: 'wall', adjacent: true, gap: 135 },    // 3, then Shift+3
-  // all 4 mix 1
-  { type: 'vault' },                             // Shift+4
-  { type: 'climbLong' },                         // 2 then 3
-  { type: 'upbar', adjacent: true, gap: 105 },   // Shift+1
-  { type: 'wall', adjacent: true, gap: 135 },    // 3, then Shift+3
+  { type: 'far', adjacent: true, gap: 380 },     // 5: Long Leap (miss: drop, then 3 + 4)
+  { type: 'far', adjacent: true, gap: 380 },     // 5: Long Leap (miss: drop, then 3 + 4)
+  { type: 'upbar', adjacent: true, gap: 105 },   // Shift+6: upswing up to the wall...
+  { type: 'wall', adjacent: true, gap: 135 },    // ...4 to climb up, Shift+4 to climb down
+  // all mix 1 (with wallrun)
+  { type: 'vault' },                             // Shift+5: Con
   { type: 'climbLong' },                         // 3 then 4
-  { type: 'far', adjacent: true, gap: 380 },     // 4
+  { type: 'wall' },                              // Shift+3: Wallrun, then 4; Shift+4 to climb down
+  { type: 'climbLong' },                         // 3 then 4
+  { type: 'far', adjacent: true, gap: 380 },     // 5: Long Leap (miss: drop, then 3 + 4)
   // all 4 mix 2
-  { type: 'vault' },                             // Shift+4
+  { type: 'vault' },                             // Shift+5: Con
   { type: 'climbLong', chain: 0.5 },             // 3 then 4
-  { type: 'far', adjacent: true, gap: 380 },     // 4
-  { type: 'upbar', adjacent: true, gap: 105 },   // Shift+1
-  { type: 'wall', adjacent: true, gap: 135 },    // 3, then Shift+3
-  { type: 'vault' },                             // Shift+4
-  // all 4 mix 3
-  { type: 'climbLong' },                         // 2 then 3
-  { type: 'far', adjacent: true, gap: 380 },     // 4
-  { type: 'vault', chain: 0.5 },                 // Shift+4
-  { type: 'climbLong', chain: 0.5 },             // 2 then 3
-  { type: 'upbar', adjacent: true, gap: 105 },   // Shift+1
-  { type: 'wall', adjacent: true, gap: 135 },    // 3, then Shift+3
-  { type: 'vault' },                             // Shift+4
+  { type: 'far', adjacent: true, gap: 380 },     // 5: Long Leap (miss: drop, then 3 + 4)
+  { type: 'upbar', adjacent: true, gap: 105 },   // Shift+6: upswing up to the wall...
+  { type: 'wall', adjacent: true, gap: 135 },    // ...4 to climb up, Shift+4 to climb down
+  { type: 'climbLong' },                         // 3 then 4
+  { type: 'bar', adjacent: true, gap: 105 },     // 6: bar swing
+  { type: 'vault', chain: 0.5 },                 // Shift+5: Con
+  // all mix 3 (with wallrun)
+  { type: 'climbLong' },                         // 3 then 4
+  { type: 'far', adjacent: true, gap: 380 },     // 5: Long Leap (miss: drop, then 3 + 4)
+  { type: 'vault', chain: 0.5 },                 // Shift+5: Con
+  { type: 'climbLong', chain: 0.5 },             // 3 then 4
+  { type: 'wall' },                              // Shift+3: Wallrun, then 4; Shift+4 to climb down
+  { type: 'vault' },                             // Shift+5: Con
 ];
 
 // ---------- state ----------
@@ -304,8 +321,7 @@ function buildCourse() {
       const pt = TYPES[prev.type];
       // where the cat's nose is when she touches the ground again
       const landFront = pt.bar                                     // after swinging off the bar
-        ? prev.x + pt.w / 2 + BAR_R * Math.sin(BAR_RELEASE) + SPEED * BAR_FLY_T
-          - (BAR_R * Math.sin(BAR_RELEASE) - BAR_R * Math.sin(BAR_GRAB)) + FRONT
+        ? prev.x + pt.w / 2 - pawOffset(swingRot(BAR_GRAB)).x + SPEED * BAR_FLY_T + FRONT
         : pt.land
         ? prev.x + pt.w - 6 + SPEED * pt.hopT + FRONT            // after hopping off the platform
         : prev.x - pt.ideal * SPEED + pt.T * SPEED;              // take off at the ideal moment, land T later
@@ -323,12 +339,14 @@ function buildCourse() {
     const o = { type: item.type, x, cleared: false, passed: false, chain: item.chain || 0, deadline: -1, adjacent: !!item.adjacent,
                 newKeys: obstacles.length + 1 >= SUPER_FROM,
                 showKey: !seen[t.kind || item.type] };   // number only on the first block of each kind
-    seen[t.kind || item.type] = true;
+    if (t.wallRun && prev && TYPES[prev.type].up) o.showKey = false;   // reached by upswing: no wallrun badge
+    else seen[t.kind || item.type] = true;
     obstacles.push(o);
     prev = o;
   }
   // a checkpoint after the very last block
   for (const f of flags) if (f.block === obstacles.length + 1) f.x = prev.x + TYPES[prev.type].w + SPEED * 1.0;
+  finish.x = prev.x + TYPES[prev.type].w + SPEED * 1.2;
 }
 
 // test shortcut: allie-parkour.html#block=22 starts at block 22
@@ -346,12 +364,14 @@ let lastCheckpoint = 0;         // block number of the last checkpoint reached t
 let cpText = '';
 let coolT = 0;                  // 0 = normal look, 1 = cool look (blends smoothly)
 let superT = 0;                 // 0..1: the EVEN COOLER look (after SUPER_FROM)
-let cpFlash = 0, cpToast = 0;
+let cpFlash = 0, cpToast = 0, cpTitle = 'CHECKPOINT!';
+const finish = { x: 0, crossed: false, at: 0 };   // the finish line, 1.2 s after the last block
+let finT = 0;                   // 0..1: background switching to the SUPER cool city after the finish line
 const flags = CHECKPOINTS.map(block => ({ block, x: 0, reached: false, at: 0 }));
 
 function reset(fromBlock = START_BLOCK) {
   cat = { h: 0, air: false, tAir: 0, T: 0, H: 0, jumpType: 'basic', queued: null,
-          p: 0, squash: 0, down: null, downQueued: false, dropFlip: false, vaultTarget: null, vFront: null, vHind: null, climbTarget: null, hang: null, climbing: null, barTarget: null, swing: null, release: null, swingX: 0, h0: 0, h1: 0, A: 0, mount: null, onBlock: null, crashX: 0, crashTarget: 0, stopRemain: 0, tailLift: 0, blink: 0 };
+          p: 0, squash: 0, wr: null, wallRunPending: false, down: null, downQueued: false, dropFlip: false, vaultTarget: null, vFront: null, vHind: null, climbTarget: null, hang: null, climbing: null, barTarget: null, swing: null, release: null, swingX: 0, h0: 0, h1: 0, A: 0, mount: null, onBlock: null, crashX: 0, crashTarget: 0, stopRemain: 0, tailLift: 0, blink: 0 };
   particles = [];
   passedCount = 0;
   stateTime = 0;
@@ -363,6 +383,7 @@ function reset(fromBlock = START_BLOCK) {
     const shift = obstacles[0].x - (CAT_X + SPEED * 3.0);
     for (const o of obstacles) o.x -= shift;
     for (const f of flags) f.x -= shift;
+    finish.x -= shift;
     if (obstacles.length) { obstacles[0].chain = 0; obstacles[0].showKey = true; }
     passedCount = skip.length;
   }
@@ -372,10 +393,11 @@ function reset(fromBlock = START_BLOCK) {
     const shift = cp.x - (CAT_X - 1);
     for (const o of obstacles) o.x -= shift;
     for (const f of flags) f.x -= shift;
+    finish.x -= shift;
   }
   coolT = fromBlock >= COOL_FROM ? 1 : 0;
   superT = fromBlock >= SUPER_FROM ? 1 : 0;
-  cpFlash = 0; cpToast = 0;
+  cpFlash = 0; cpToast = 0; finish.crossed = false; finT = 0;
 }
 reset();
 
@@ -442,8 +464,8 @@ function press(k) {
     return;
   }
   if (state !== 'run') return;
-  k = NEW_KEYS[k] || k;                              // 5, 6, 7, Shift+4: the new moves
-  if (!MOVE_KEYS.has(k)) return;
+  k = keysNew() ? NEW_KEYS[k] : k;                    // after the key change, keys mean new moves
+  if (!k || !MOVE_KEYS.has(k)) return;
   if (k === 'DOWN') {                                 // Climb Down: only on a block too high to hop off
     if (cat.onBlock && TYPES[cat.onBlock.type].tooHigh && !cat.air && !cat.downQueued) {
       cat.downQueued = true; beep(700, 500, 0.12, 'triangle', 0.08);
@@ -458,7 +480,7 @@ function press(k) {
     }
     return;
   }
-  if (cat.air || cat.queued || cat.hang || cat.climbing || cat.swing || cat.down) return;
+  if (cat.air || cat.queued || cat.hang || cat.climbing || cat.swing || cat.down || cat.wr) return;
 
   const o = obstacles.find(b => !b.passed && !b.cleared);
   if (o) {
@@ -496,13 +518,15 @@ addEventListener('keydown', e => {                   // the new-keys card also c
 });
 
 function keysNew() { const f = flags.find(f => f.block === SUPER_FROM); return !!(f && f.reached); }
-const NEW_KEY_ROWS = [['5', 'Long Leap', 'from up on a block, across a long gap'], ['6', 'Upswing', 'swing up to a tall wall'],
-  ['7', 'Climb Down', 'off a block that\'s too high'], ['S4', 'Con', 'vault over the yellow block']];
+const NEW_KEY_ROWS = [['3', 'High Jump', 'grab the edge, then press 4'], ['4', 'Climb Up', 'quick, right after you grab'],
+  ['5', 'Long Leap', 'from up on a block, across a long gap'], ['6', 'Bar Swing', 'from up on a block'],
+  ['S3', 'Wallrun', 'up a super tall wall, then 4'], ['S4', 'Climb Down', 'off a block that\'s too high'], ['S5', 'Con', 'vault over the yellow block'],
+  ['S6', 'Upswing', 'swing up to a tall wall']];
 function showKeyCard() {
   cardSeen = true; state = 'card'; stateTime = 0;
   const rows = NEW_KEY_ROWS.map(([k, n, note]) => `<div class="krow"><span class="key">${k[0] === 'S' ? 'Shift + ' + k[1] : k}</span>
       <span><b>${n}</b><br><small>${note}</small></span></div>`).join('');
-  showOverlay(`<h1>✨ New Moves!</h1><p>All your keys stay the same. Here are 4 new ones:</p>
+  showOverlay(`<h1>🔑 Key Change!</h1><p>From here on, these are your keys:</p>
     <div class="kgrid">${rows}</div>
     <div class="go">Press any key to go</div>`);
 }
@@ -520,16 +544,17 @@ function launch(type, T, target, alt) {
   T = Math.max(0.35, T || (alt ? t.altT : t.T));
   if (t.bar && target) {                    // leap up to the bar; arrive just as it reaches grabbing distance
     const barX = target.x + t.w / 2;
-    const toBar = (barX + BAR_R * Math.sin(BAR_GRAB) - CAT_X) / SPEED;
-    jumpArc(type, Math.max(0.35, toBar), h0, t.h - BAR_R * Math.cos(BAR_GRAB) - 40 * CS, 35);
+    const off = pawOffset(swingRot(BAR_GRAB));     // arrive with the paws right on the bar
+    const toBar = (barX - off.x - CAT_X) / SPEED;
+    jumpArc(type, Math.max(0.35, toBar), h0, t.h - 3 + off.y, 35);
     cat.barTarget = target;
   } else if (alt && target) {               // shortcut from on top of a block: straight onto this one
     jumpArc(t.altJump, T, h0, t.h, t.altA);
     cat.mount = target;
   } else if (t.climb && target) {           // jump up the wall and grab the edge
     const toWall = Math.max(0, target.x - (CAT_X + HANG_GAP)) / SPEED;
-    jumpArc(type, Math.max(0.35, toWall), h0, t.h - HANG_DROP, 25);
-    cat.climbTarget = target;
+    jumpArc(type, Math.max(0.35, toWall), h0, t.wallRun ? WR_HIT : t.h - HANG_DROP, t.wallRun ? 15 : 25);
+    cat.climbTarget = target; cat.wallRunPending = !!t.wallRun;
   } else if (t.vault && target) {           // Con: vault over it
     jumpArc(type, T, h0, 0, t.H);
     cat.vaultTarget = target; cat.vFront = null; cat.vHind = null;
@@ -548,7 +573,7 @@ function crash(msg, floor, back) {
   state = 'crash'; stateTime = 0;
   crashMsg = msg;
   cat.queued = null; cat.air = false; cat.mount = null; cat.onBlock = null;
-  cat.climbTarget = null; cat.hang = null; cat.climbing = null; cat.down = null; cat.downQueued = false; cat.vaultTarget = null;
+  cat.climbTarget = null; cat.hang = null; cat.climbing = null; cat.down = null; cat.wr = null; cat.wallRunPending = false; cat.downQueued = false; cat.vaultTarget = null;
   cat.crashX += cat.swingX; cat.swingX = 0; cat.barTarget = null; cat.swing = null; cat.release = null;
   const o = nextObstacle();
   const gap = o ? timeUntil(o) * SPEED - 8 : 0;   // distance from nose to block
@@ -599,7 +624,7 @@ function update(dt) {
       showOverlay(`<h1>Oops!</h1><p>${crashMsg}</p>
         <p>Blocks cleared: ${passedCount} / ${COURSE.length}</p>
         ${lastCheckpoint ? '<p>✨ You\'ll start again at the checkpoint ✨</p>' : ''}
-        ${keysNew() ? '<p><small>New moves: ' + NEW_KEY_ROWS.map(([k, n]) => `<span class="key">${k[0] === 'S' ? '⇧' + k[1] : k}</span> ${n}`).join(' &nbsp; ') + '</small></p>' : ''}
+        ${keysNew() ? '<p><small>Keys: ' + NEW_KEY_ROWS.map(([k, n]) => `<span class="key">${k[0] === 'S' ? '⇧' + k[1] : k}</span> ${n}`).join(' &nbsp; ') + '</small></p>' : ''}
         <div class="go">Press <span class="key">1</span> to try again</div>`);
     }
     return;
@@ -609,7 +634,7 @@ function update(dt) {
   const v = SPEED * (state === 'start' ? 0.35 : 1);
   let move = v * dt;
   if (cat.climbTarget) move = Math.min(move, Math.max(0, cat.climbTarget.x - (CAT_X + HANG_GAP)));  // stop at the wall
-  if (cat.hang || cat.swing) move = 0;
+  if (cat.hang || cat.swing || cat.wr) move = 0;
   if (cat.climbing) {
     const c = cat.climbing, k0 = smooth(Math.min(1, c.t / CLIMB_TIME));
     c.t += dt;
@@ -622,7 +647,7 @@ function update(dt) {
     move = (smooth(Math.min(1, d.t / DOWN_T)) - k0) * (6 + HANG_GAP);
   }
   scroll += move;
-  if (!cat.hang && !cat.climbing && !cat.swing && !cat.down) cat.p = (cat.p + move / (STRIDE * CS)) % 1;   // planted paws move exactly with the ground
+  if (!cat.hang && !cat.climbing && !cat.swing && !cat.down && !cat.wr) cat.p = (cat.p + move / (STRIDE * CS)) % 1;   // planted paws move exactly with the ground
   if (state !== 'run' && state !== 'done') return;
 
   for (const o of obstacles) o.x -= move;
@@ -631,13 +656,19 @@ function update(dt) {
     f.x -= move;
     if (!f.reached && f.x <= CAT_X) {               // CHECKPOINT!
       if (f.block === SUPER_FROM && !cardSeen) card = true;
-      f.reached = true; f.at = clock; lastCheckpoint = f.block; cpFlash = 1; cpToast = 2.6;
+      f.reached = true; f.at = clock; lastCheckpoint = f.block; cpFlash = 1; cpToast = 2.6; cpTitle = 'CHECKPOINT!';
       cpText = f.block === COOL_FROM ? 'Everything just got cooler ✨'
              : f.block === SUPER_FROM ? 'Everything just got EVEN cooler 🌌' : 'You\'ll restart here now ✨';
       [523, 659, 784, 1047].forEach((n, i) => setTimeout(() => beep(n, n * 1.01, 0.22, 'triangle', 0.1), i * 90));
     }
   }
   if (card) { cpToast = 0; showKeyCard(); return; }        // pause and show the new keys
+  finish.x -= move;
+  if (!finish.crossed && finish.x <= CAT_X && passedCount === COURSE.length) {   // FINISH LINE!
+    finish.crossed = true; finish.at = clock; cpFlash = 1; cpToast = 2.6; cpTitle = 'FINISH!'; cpText = 'You did it!';
+    [523, 659, 784, 1047, 1319].forEach((n, i) => setTimeout(() => beep(n, n * 1.01, 0.3, 'triangle', 0.11), i * 110));
+  }
+  if (finish.crossed) finT = Math.min(1, finT + dt * 0.7);
   if (flags.some(f => f.block === COOL_FROM && f.reached)) coolT = Math.min(1, coolT + dt * 1.2);
   if (flags.some(f => f.block === SUPER_FROM && f.reached)) superT = Math.min(1, superT + dt * 0.9);
   cpFlash = Math.max(0, cpFlash - dt * 1.6);
@@ -655,6 +686,13 @@ function update(dt) {
   if (cat.hang && clock > cat.hang.until) {
     crash(`Kitty couldn't hold on! Press ${keyHtml('4', cat.hang.o.newKeys)} right after she grabs the edge.`);
     return;
+  }
+  // wallrun: running up the wall, then hang on the edge
+  if (cat.wr) {
+    const w = cat.wr, wt = TYPES[w.o.type];
+    w.t += dt;
+    cat.h = lerp(w.h0, wt.h - HANG_DROP, smooth(Math.min(1, w.t / WR_T)));
+    if (w.t >= WR_T) { cat.wr = null; cat.hang = { o: w.o, until: clock + CLIMB_WINDOW }; beep(300, 200, 0.06, 'sine', 0.1); }
   }
   // climbing up onto the top
   if (cat.climbing) {
@@ -685,11 +723,11 @@ function update(dt) {
     sw.t += dt;
     const k = Math.min(1, sw.t / (bt.swingT || BAR_SWING_T));
     sw.th = BAR_GRAB + ((bt.release || BAR_RELEASE) - BAR_GRAB) * (1 - Math.cos(Math.PI * k)) / 2;   // fastest at the bottom
-    const barX = sw.o.x + bt.w / 2;
-    cat.swingX = barX + BAR_R * Math.sin(sw.th) - CAT_X;
-    cat.h = bt.h - BAR_R * Math.cos(sw.th) - 40 * CS;
+    const barX = sw.o.x + bt.w / 2, off = pawOffset(swingRot(sw.th));   // paws stay on the bar
+    cat.swingX = barX - off.x - CAT_X;
+    cat.h = bt.h - 3 + off.y;
     if (k >= 1) {                                    // let go! fly forward and straighten out
-      cat.release = { rot0: -Math.PI / 2 - sw.th, x0: cat.swingX, rotEnd: 0 };
+      cat.release = { rot0: swingRot(sw.th), x0: cat.swingX, rotEnd: 0 };
       cat.swing = null;
       const nb = obstacles[obstacles.indexOf(sw.o) + 1];
       if (bt.up && nb && TYPES[nb.type].climb && !nb.cleared) {   // UPSWING: fly up to the wall and hang on its edge
@@ -714,6 +752,11 @@ function update(dt) {
       cat.swing = { o: cat.barTarget, t: 0, th: BAR_GRAB };
       cat.barTarget = null;
       beep(900, 700, 0.08, 'square', 0.05);
+    } else if (u >= 1 && cat.climbTarget && cat.wallRunPending) {   // WALLRUN: paws hit the wall, push up it
+      cat.air = false; cat.h = cat.h1;
+      cat.wr = { o: cat.climbTarget, t: 0, h0: cat.h };
+      cat.climbTarget = null; cat.wallRunPending = false; cat.release = null; cat.swingX = 0;
+      beep(330, 520, 0.18, 'triangle', 0.08);
     } else if (u >= 1 && cat.climbTarget) {    // grabbed the edge!
       cat.air = false; cat.h = cat.h1;
       cat.hang = { o: cat.climbTarget, until: clock + CLIMB_WINDOW };
@@ -768,10 +811,10 @@ function update(dt) {
   }
 
   // running dust
-  if (!cat.air && !cat.hang && !cat.climbing && !cat.down && Math.random() < dt * 6) dust(CAT_X - 30, GROUND - cat.h, 1);
+  if (!cat.air && !cat.hang && !cat.climbing && !cat.down && !cat.wr && Math.random() < dt * 6) dust(CAT_X - 30, GROUND - cat.h, 1);
 
   // finished: every block passed and every checkpoint flag reached (give the last flag's message a moment)
-  if (state === 'run' && passedCount === COURSE.length && flags.every(f => f.reached && clock - f.at > 1.6)) {
+  if (state === 'run' && finish.crossed && clock - finish.at > 2.8) {
     state = 'done'; stateTime = 0;
     beep(520, 1040, 0.4, 'triangle', 0.12);
     showOverlay(`<h1>You did it!</h1><p>You cleared all ${COURSE.length} blocks.</p>
@@ -809,6 +852,123 @@ const spaceMid   = makeSkyline(23, 50, 100, 230, 44, 95);
 const spaceFront = makeSkyline(37, 40, 60, 160, 50, 110);
 for (const c of [spaceBack, spaceMid, spaceFront]) {            // close the gaps between buildings
   let x = 0; for (const bd of c.list) { bd.x = x; x += bd.w + 4; } c.total = x;
+}
+
+// ---------- the SUPER cool future city (after the finish line) ----------
+function makeFutureCity(seed, count, minH, maxH, minW, maxW, gapMax) {
+  let s = seed;
+  const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  const styles = ['spire', 'dome', 'stepped', 'twin', 'glass', 'ring', 'billboard', 'needle', 'glass', 'spire'];
+  const list = []; let x = 0;
+  for (let i = 0; i < count; i++) {
+    const w = minW + rnd() * (maxW - minW), h = minH + rnd() * (maxH - minH);
+    const style = styles[(rnd() * styles.length) | 0];
+    const wins = [];
+    for (let wy = 12; wy < h - 8; wy += 16) for (let wx = 7; wx < w - 9; wx += 12) if (rnd() < 0.42) wins.push([wx, wy, rnd()]);
+    list.push({ x, w, h, wins, style, ph: rnd() * 6.28, hue: rnd() * 360 });
+    x += w + 2 + rnd() * gapMax;
+  }
+  return { list, total: x };
+}
+const fcBack  = makeFutureCity(11, 46, 120, 300, 34, 80, 10);
+const fcMid   = makeFutureCity(23, 40, 90, 230, 40, 95, 14);
+const fcFront = makeFutureCity(37, 34, 60, 170, 46, 110, 22);
+
+function drawFutureCity(city, par, baseY, body, glow, light, detail) {
+  const off = (scroll * par) % city.total;
+  for (let rep = 0; rep < 3; rep++) for (const b of city.list) {
+    const x = b.x - off + rep * city.total;
+    if (x > LW + 40 || x + b.w < -40) continue;
+    const top = baseY - b.h, cx = x + b.w / 2;
+    const hue = (b.hue + clock * 40) % 360;
+    const neon = `hsla(${hue}, 100%, 70%, ${glow})`;
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    switch (b.style) {
+      case 'spire':                                   // tapers to a point
+        ctx.moveTo(x, baseY); ctx.lineTo(x, top + 30); ctx.lineTo(cx, top - 40); ctx.lineTo(x + b.w, top + 30); ctx.lineTo(x + b.w, baseY); break;
+      case 'dome':
+        ctx.moveTo(x, baseY); ctx.lineTo(x, top + b.w / 2); ctx.arc(cx, top + b.w / 2, b.w / 2, Math.PI, 0); ctx.lineTo(x + b.w, baseY); break;
+      case 'stepped':
+        ctx.moveTo(x, baseY); ctx.lineTo(x, top + 50); ctx.lineTo(x + b.w * 0.15, top + 50); ctx.lineTo(x + b.w * 0.15, top + 22);
+        ctx.lineTo(x + b.w * 0.3, top + 22); ctx.lineTo(x + b.w * 0.3, top); ctx.lineTo(x + b.w * 0.7, top); ctx.lineTo(x + b.w * 0.7, top + 22);
+        ctx.lineTo(x + b.w * 0.85, top + 22); ctx.lineTo(x + b.w * 0.85, top + 50); ctx.lineTo(x + b.w, top + 50); ctx.lineTo(x + b.w, baseY); break;
+      case 'twin':                                    // two towers + glowing sky-bridge
+        ctx.rect(x, top, b.w * 0.4, b.h); ctx.rect(x + b.w * 0.6, top + 20, b.w * 0.4, b.h - 20); break;
+      case 'needle':                                  // thin tower with a saucer on top
+        ctx.rect(cx - b.w * 0.12, top + 20, b.w * 0.24, b.h - 20); ctx.ellipse(cx, top + 18, b.w * 0.55, 9, 0, 0, Math.PI * 2); break;
+      default:                                        // glass / ring / billboard: slanted-top tower
+        ctx.moveTo(x, baseY); ctx.lineTo(x, top + 14); ctx.lineTo(x + b.w, top); ctx.lineTo(x + b.w, baseY);
+    }
+    ctx.fill();
+    // glowing neon outline
+    ctx.save(); ctx.shadowColor = neon; ctx.shadowBlur = 10 * glow; ctx.strokeStyle = neon; ctx.lineWidth = 1.4; ctx.stroke(); ctx.restore();
+    // windows
+    for (const [wx, wy, r] of b.wins) {
+      if (b.style === 'needle' || b.style === 'twin' && wx > b.w * 0.38 && wx < b.w * 0.6) continue;
+      if (b.style === 'spire' && wy < 34) continue;
+      if (b.style === 'dome' && wy < b.w / 2) continue;
+      if (b.style === 'stepped' && wy < 54 && (wx < b.w * 0.3 || wx > b.w * 0.7)) continue;
+      const on = 0.5 + 0.5 * Math.sin(clock * 1.5 + r * 30);
+      ctx.fillStyle = `hsla(${(hue + r * 120) % 360}, 100%, ${70 + 15 * on}%, ${light * (0.4 + 0.6 * on)})`;
+      ctx.fillRect(x + wx, top + wy, 5, 7);
+    }
+    if (!detail) continue;
+    // extras
+    if (b.style === 'spire' || b.style === 'needle') {           // blinking beacon on top
+      const by = b.style === 'spire' ? top - 40 : top + 9;
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(cx - 1, by - 22, 2, 22);
+      const blink = Math.sin(clock * 4 + b.ph) > 0.3;
+      if (blink) { ctx.save(); ctx.shadowColor = '#ff5f8f'; ctx.shadowBlur = 14; ctx.fillStyle = '#ff7aa8';
+        ctx.beginPath(); ctx.arc(cx, by - 23, 3.2, 0, Math.PI * 2); ctx.fill(); ctx.restore(); }
+    }
+    if (b.style === 'needle') {                                    // saucer lights
+      for (let k = 0; k < 6; k++) { const a = clock * 2 + k * 1.05;
+        ctx.fillStyle = `hsl(${(hue + k * 60) % 360}, 100%, 75%)`;
+        ctx.beginPath(); ctx.arc(cx + Math.cos(a) * b.w * 0.45, top + 18 + Math.sin(a) * 3, 1.8, 0, Math.PI * 2); ctx.fill(); }
+    }
+    if (b.style === 'twin') {                                      // sky-bridge
+      ctx.save(); ctx.shadowColor = neon; ctx.shadowBlur = 12; ctx.fillStyle = neon;
+      ctx.fillRect(x + b.w * 0.4, top + b.h * 0.35, b.w * 0.2, 5); ctx.restore();
+    }
+    if (b.style === 'glass') {                                     // light running up the glass
+      const ly = baseY - ((clock * 60 + b.ph * 40) % b.h);
+      ctx.fillStyle = `hsla(${hue}, 100%, 80%, 0.8)`; ctx.fillRect(x + 2, ly, b.w - 4, 2);
+    }
+    if (b.style === 'ring') {                                      // glowing ring orbiting the tower
+      const ry = top + 30 + Math.sin(clock * 1.2 + b.ph) * 12;
+      ctx.save(); ctx.shadowColor = neon; ctx.shadowBlur = 12; ctx.strokeStyle = neon; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.ellipse(cx, ry, b.w * 0.85, 8, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    }
+    if (b.style === 'billboard' && b.w > 50) {                     // holographic sign
+      const bw = b.w * 0.8, bh = 26, bx = cx - bw / 2, byy = top + 26;
+      ctx.save();
+      ctx.fillStyle = `hsla(${hue}, 100%, 60%, 0.35)`; ctx.fillRect(bx, byy, bw, bh);
+      ctx.shadowColor = neon; ctx.shadowBlur = 10; ctx.strokeStyle = neon; ctx.lineWidth = 1.5; ctx.strokeRect(bx, byy, bw, bh);
+      ctx.shadowBlur = 0; ctx.fillStyle = '#fff'; ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      const signs = ['♥', '★', '🐾', '✦'];
+      ctx.fillText(signs[((b.ph * 10) | 0) % signs.length], cx, byy + bh / 2 + 1);
+      ctx.restore();
+    }
+  }
+}
+
+// flying cars zipping between the towers
+function drawFlyingCars() {
+  for (let i = 0; i < 9; i++) {
+    const lane = 150 + (i % 3) * 55 + hash01(i + 77) * 20;
+    const sp = 120 + hash01(i + 33) * 160, dir = i % 2 ? 1 : -1;
+    const span = LW + 200;
+    let x = ((hash01(i + 11) * span + clock * sp * dir - scroll * 0.25) % span + span) % span - 100;
+    const hue = (i * 47 + clock * 30) % 360;
+    const tg = ctx.createLinearGradient(x, 0, x - dir * 50, 0);
+    tg.addColorStop(0, `hsla(${hue}, 100%, 75%, 0.9)`); tg.addColorStop(1, `hsla(${hue}, 100%, 75%, 0)`);
+    ctx.fillStyle = tg; ctx.fillRect(Math.min(x, x - dir * 50), lane - 1, 50, 2);
+    ctx.fillStyle = '#e9e4ff';
+    ctx.beginPath(); ctx.ellipse(x, lane, 7, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = `hsl(${hue}, 100%, 70%)`;
+    ctx.beginPath(); ctx.arc(x + dir * 6, lane, 1.4, 0, Math.PI * 2); ctx.fill();
+  }
 }
 
 function drawSkyline(city, par, baseY, color, winColor) {
@@ -926,9 +1086,19 @@ function drawSuperBackground() {
   ctx.beginPath(); ctx.arc(px + Math.cos(ma) * 150, py + Math.sin(ma) * 40, 9, 0, Math.PI * 2); ctx.fill();
   // skyline: lots of buildings
   const hue = (clock * 40) % 360;
-  drawSkyline(spaceBack, 0.08, GROUND - 30, 'rgba(22, 12, 70, 0.95)', `hsla(${(hue + 260) % 360}, 100%, 70%, 0.55)`);
-  drawSkyline(spaceMid, 0.18, GROUND - 14, 'rgba(14, 8, 52, 0.96)', `hsla(${hue}, 100%, 70%, 0.75)`);
-  drawSkyline(spaceFront, 0.32, GROUND, 'rgba(8, 4, 34, 0.98)', `hsla(${(hue + 140) % 360}, 100%, 72%, 0.9)`);
+  if (finT < 1) {                                    // plain buildings (fade out after the finish line)
+    ctx.globalAlpha = a0 * (1 - finT);
+    drawSkyline(spaceBack, 0.08, GROUND - 30, 'rgba(22, 12, 70, 0.95)', `hsla(${(hue + 260) % 360}, 100%, 70%, 0.55)`);
+    drawSkyline(spaceMid, 0.18, GROUND - 14, 'rgba(14, 8, 52, 0.96)', `hsla(${hue}, 100%, 70%, 0.75)`);
+    drawSkyline(spaceFront, 0.32, GROUND, 'rgba(8, 4, 34, 0.98)', `hsla(${(hue + 140) % 360}, 100%, 72%, 0.9)`);
+  }
+  if (finT > 0) {                                    // past the finish line: the SUPER cool future city
+    ctx.globalAlpha = a0 * finT;
+    drawFutureCity(fcBack, 0.08, GROUND - 30, 'rgba(30, 18, 90, 0.95)', 0.45, 0.45, false);
+    drawFlyingCars();
+    drawFutureCity(fcMid, 0.18, GROUND - 12, 'rgba(18, 10, 62, 0.97)', 0.7, 0.7, true);
+    drawFutureCity(fcFront, 0.34, GROUND, 'rgba(8, 4, 34, 0.99)', 1, 0.95, true);
+  }
   ctx.globalAlpha = a0;
 }
 
@@ -1025,7 +1195,32 @@ function drawGround() {
   }
 }
 
-function drawFlags() { for (const f of flags) drawFlag(f); }
+function drawFlags() { for (const f of flags) drawFlag(f); drawFinish(); }
+// checkered finish line with a glowing arch
+function drawFinish() {
+  const x = finish.x;
+  if (x < -120 || x > LW + 120) return;
+  ctx.save();
+  const sq = 10;
+  for (let i = 0; i < 2; i++) for (let j = 0; j * sq < LH - GROUND; j++) {      // checkered strip on the ground
+    ctx.fillStyle = (i + j) % 2 ? '#ffffff' : '#1a1033';
+    ctx.fillRect(x - sq + i * sq, GROUND + j * sq, sq, sq);
+  }
+  const top = GROUND - 200, hue = (clock * 90) % 360;
+  ctx.shadowColor = `hsl(${hue}, 100%, 70%)`; ctx.shadowBlur = 18;
+  ctx.fillStyle = '#e9e4ff';
+  ctx.fillRect(x - 70, top, 6, 200); ctx.fillRect(x + 64, top, 6, 200);       // posts
+  ctx.shadowBlur = 0;
+  for (let i = 0; i < 14; i++) for (let j = 0; j < 3; j++) {                   // checkered banner
+    ctx.fillStyle = (i + j) % 2 ? '#ffffff' : '#1a1033';
+    ctx.fillRect(x - 70 + i * 10, top + j * 10 + Math.sin(clock * 5 + i * 0.6) * 2, 10, 10);
+  }
+  ctx.fillStyle = `hsl(${hue}, 100%, 75%)`; ctx.font = '900 18px "Trebuchet MS", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 12;
+  ctx.fillText('FINISH', x, top - 16);
+  ctx.restore();
+}
 function drawFlag(flag) {
   const x = flag.x;
   if (x < -60 || x > LW + 60) return;
@@ -1059,7 +1254,7 @@ function drawCheckpointFx() {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.shadowColor = '#7ff7ff'; ctx.shadowBlur = 24;
     ctx.fillStyle = '#ffffff'; ctx.font = '900 64px "Trebuchet MS", sans-serif';
-    ctx.fillText('CHECKPOINT!', 0, 0);
+    ctx.fillText(cpTitle, 0, 0);
     ctx.shadowColor = '#ff8ff0'; ctx.shadowBlur = 14;
     ctx.font = '800 24px "Trebuchet MS", sans-serif';
     ctx.fillText(cpText, 0, 52);
@@ -1335,7 +1530,8 @@ function catPose() {
   if (gathering) bob += 2;
   if (standing) { s = 0; bob = 0; }
   const climbK = cat.climbing ? smooth(Math.min(1, cat.climbing.t / CLIMB_TIME)) : 0;
-  const hanging = !!cat.hang || !!cat.swing || (!!cat.climbing && climbK < 0.6) || !!cat.down;
+  const hanging = !!cat.hang || !!cat.swing || (!!cat.climbing && climbK < 0.6) || !!cat.down || !!cat.wr;
+  const reachBar = cat.air && cat.barTarget ? smooth(Math.min(1, Math.max(0, (u - 0.35) / 0.65))) : 0;
   if (hanging) { s = 0.7; bob = 0; }
   if (cat.squash > 0) bob += cat.squash * 30;
 
@@ -1344,13 +1540,26 @@ function catPose() {
 
   // ---- leg foot targets ----
   const legs = {};
-  if (hanging) {
+  if (cat.swing) {
+    // front paws gripping the bar over her head; back legs tuck at the back of the swing, stretch out at the front
+    const sw = cat.swing, rel = TYPES[sw.o.type].release || BAR_RELEASE;
+    const k = smooth(Math.min(1, Math.max(0, (sw.th - BAR_GRAB) / (rel - BAR_GRAB))));
+    legs.fn = [SWING_PAW[0], SWING_PAW[1]]; legs.ff = [SWING_PAW[0] - 3, SWING_PAW[1] + 3];
+    legs.hn = [lerp(hx + 16, hx - 24, k), lerp(hy + 28, hy + 16, k)];
+    legs.hf = [legs.hn[0] - 4, legs.hn[1] + 3];
+  } else if (hanging) {
     // front paws hooked over the edge (body is tilted nose-up when drawn), back legs scrabbling at the wall
-    const scr = cat.climbing ? climbK * 10 : cat.swing ? 0 : Math.sin(clock * 30) * 3;
+    const scr = cat.climbing ? climbK * 10 : cat.wr ? Math.sin(cat.wr.t * 55) * 9 : Math.sin(clock * 30) * 3;   // wallrun: back paws running up the wall
     legs.fn = [sx + 30, sy + 2];  legs.ff = [sx + 27, sy];
     legs.hn = [hx + 10 + scr, hy + 32]; legs.hf = [hx + 4 - scr, hy + 33];
   } else if (standing) {
     legs.fn = [sx + 3, 0]; legs.ff = [sx - 3, 0]; legs.hn = [hx + 3, 0]; legs.hf = [hx - 3, 0];
+  } else if (reachBar > 0) {                         // leaping for the bar: front paws reach up for it
+    const k = smooth(Math.min(1, Math.max(0, (u - 0.35) / 0.4)));
+    const fr = [lerp(sx + 14, sx + 22, k), lerp(sy + 22, sy + 38, k)];
+    legs.fn = [lerp(fr[0], SWING_PAW[0], reachBar), lerp(fr[1], SWING_PAW[1], reachBar)];
+    legs.ff = [legs.fn[0] - 3, legs.fn[1] + 3];
+    legs.hn = [lerp(hx - 30, hx + 16, reachBar), lerp(hy + 30, hy + 28, reachBar)]; legs.hf = [legs.hn[0] - 4, legs.hn[1] - 3];
   } else if (inAir && cat.vaultTarget) {
     // CON: front paws reach, plant on top, then the back paws come through, plant and push off
     const o = cat.vaultTarget, t = TYPES[o.type], rot = vaultRot(u);
@@ -1397,9 +1606,10 @@ function drawCat() {
   const tilt = cat.jumpType === 'high' ? 0.38 : 0.2;   // high jump points the nose up more
   let rot = cat.air ? lerp(-tilt, tilt + 0.02, smooth(u)) : 0;
   if (cat.air && cat.climbTarget) rot = lerp(-0.3, -1.1, smooth(u));   // reaching up the wall
-  if (cat.hang) rot = -1.1;
-  if (cat.air && cat.barTarget) rot = lerp(0, -Math.PI / 2 - BAR_GRAB, smooth(u));      // reaching up for the bar
-  if (cat.swing) rot = -Math.PI / 2 - cat.swing.th;                                     // hanging from the bar
+  if (cat.hang || cat.wr) rot = -1.1;
+  if (cat.air && cat.wallRunPending) rot = lerp(-0.2, -1.1, smooth(u));
+  if (cat.air && cat.barTarget) rot = lerp(0, swingRot(BAR_GRAB), smooth(u));        // reaching up for the bar
+  if (cat.swing) rot = swingRot(cat.swing.th);                                          // hanging from the bar
   if (cat.air && cat.release) rot = lerp(cat.release.rot0, cat.release.rotEnd, smooth(Math.min(1, u * 1.4)));   // straighten out
   if (cat.climbing) rot = lerp(-1.1, 0, climbK);
   if (cat.air && cat.vaultTarget) rot = vaultRot(u);
