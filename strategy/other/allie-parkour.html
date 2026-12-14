@@ -114,9 +114,9 @@ const TYPES = {
 // a LONG climb block (same moves), so there's about 1 second on top before the bar
 TYPES.climbLong = Object.assign({}, TYPES.climb, { w: 380, kind: 'climb' });
 // ---- moves after the KEY CHANGE (checkpoint 2) ----
-// far: a platform across a LONG gap. Standing on the block before it, the Long Leap carries kitty across.
-//      (Long Leap only works from up on a block.) Miss it: she drops down and can still High Land onto it.
-TYPES.far = Object.assign({}, TYPES.tower, { alt: 'LL', altT: 1.38, altEarly: 1.6, altJump: 'leap', altA: 40, showAs: 'LL', name: 'Long Leap' });
+// far: a very high block across a LONG gap. Standing on the block before it, the Long Leap carries kitty across.
+//      (Long Leap only works from up on a block.) Miss it: she drops down and climbs it (3 then 4).
+TYPES.far = Object.assign({}, TYPES.climb, { w: 200, alt: 'LL', altT: 1.38, altEarly: 1.6, altJump: 'leap', altA: 40, showAs: 'LL', name: 'Long Leap' });
 // upbar: a bar you UPSWING on: kitty lets go further forward, flies UP to the tall wall behind it and hangs on
 TYPES.upbar = Object.assign({}, TYPES.bar, { key: 'UP', release: 1.95, swingT: 0.93, up: true, name: 'Upswing' });
 // wall: super tall. Reach it with an upswing (or 2 + 3 from the ground); too high to hop off -> Climb Down
@@ -221,14 +221,17 @@ const COURSE = [
   { type: 'climbLong' },
   { type: 'bar', adjacent: true, gap: 105 },
   { type: 'leap',  chain: 0.4 },
-  // ======== checkpoint 2: KEY CHANGE (no leaps, no Shift+1 platforms) ========
+  // ======== checkpoint 2: KEY CHANGE (no 1, 2, 3 blocks; no Shift+1/2/3) ========
   // long leap mix 1
-  { type: 'tower' },                             // Shift+2: land on it...
-  { type: 'far', adjacent: true, gap: 380 },     // ...then 4: Long Leap across (miss: drop, Shift+2)
+  { type: 'vault' },                             // Shift+4: Con
+  { type: 'climbLong' },                         // 3 then 4...
+  { type: 'far', adjacent: true, gap: 380 },     // ...then 5: Long Leap across (miss: drop, 3 + 4)
+  { type: 'vault', chain: 0.4 },                 // Shift+4
   // long leap mix 2
-  { type: 'climbLong' },                         // 2 then 3
-  { type: 'far', adjacent: true, gap: 380 },     // 4: Long Leap from the top
+  { type: 'climbLong' },                         // 3 then 4
+  { type: 'far', adjacent: true, gap: 380 },     // 5: Long Leap from the top
   { type: 'vault', chain: 0.5 },                 // Shift+4: Con
+  { type: 'vault', chain: 0.4 },                 // Shift+4 again
   // upswing mix
   { type: 'climbLong' },                         // 2 then 3
   { type: 'upbar', adjacent: true, gap: 105 },   // Shift+1: upswing...
@@ -238,10 +241,10 @@ const COURSE = [
   { type: 'climbLong' },                         // 2 then 3
   { type: 'upbar', adjacent: true, gap: 105 },   // Shift+1
   { type: 'wall', adjacent: true, gap: 135 },    // 3, then Shift+3
-  { type: 'tower' },                             // Shift+2
+  { type: 'climbLong' },                         // 3 then 4
   { type: 'far', adjacent: true, gap: 380 },     // 4
   // long leap + upswing mix 2
-  { type: 'tower' },                             // Shift+2
+  { type: 'climbLong' },                         // 3 then 4
   { type: 'far', adjacent: true, gap: 380 },     // 4
   { type: 'upbar', adjacent: true, gap: 105 },   // Shift+1 from the far platform
   { type: 'wall', adjacent: true, gap: 135 },    // 3, then Shift+3
@@ -252,7 +255,7 @@ const COURSE = [
   { type: 'upbar', adjacent: true, gap: 105 },   // Shift+1
   { type: 'wall', adjacent: true, gap: 135 },    // 3, then Shift+3
   // long leap + upswing + climb down mix 2
-  { type: 'tower' },                             // Shift+2
+  { type: 'climbLong' },                         // 3 then 4
   { type: 'far', adjacent: true, gap: 380 },     // 4
   { type: 'far', adjacent: true, gap: 380 },     // 4 again
   { type: 'upbar', adjacent: true, gap: 105 },   // Shift+1
@@ -262,11 +265,11 @@ const COURSE = [
   { type: 'climbLong' },                         // 2 then 3
   { type: 'upbar', adjacent: true, gap: 105 },   // Shift+1
   { type: 'wall', adjacent: true, gap: 135 },    // 3, then Shift+3
-  { type: 'tower' },                             // Shift+2
+  { type: 'climbLong' },                         // 3 then 4
   { type: 'far', adjacent: true, gap: 380 },     // 4
   // all 4 mix 2
   { type: 'vault' },                             // Shift+4
-  { type: 'tower', chain: 0.5 },                 // Shift+2
+  { type: 'climbLong', chain: 0.5 },             // 3 then 4
   { type: 'far', adjacent: true, gap: 380 },     // 4
   { type: 'upbar', adjacent: true, gap: 105 },   // Shift+1
   { type: 'wall', adjacent: true, gap: 135 },    // 3, then Shift+3
@@ -462,7 +465,7 @@ function press(k) {
     const t = TYPES[o.type], tu = timeUntil(o);
     const alt = !!(t.alt && k === t.alt && cat.onBlock);   // shortcut jump from on top of another block
     if (tu <= (alt && t.altEarly || t.early) && !pastLate(o)) {
-      if (k === t.key && cat.onBlock && t.alt && !t.climb) {   // up on a block, this one needs the shortcut
+      if (k === t.key && cat.onBlock && t.alt && (!t.climb || t.alt === 'LL')) {   // up on a block, this one needs the shortcut
         crash(`Kitty wasn't sure what to do! From up here, that block needed ${keyHtml(t.alt, o.newKeys)}`);
       } else if (k === t.key || alt) {
         o.cleared = true;
