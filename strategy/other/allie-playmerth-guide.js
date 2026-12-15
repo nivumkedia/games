@@ -91,31 +91,31 @@
       ['⌨️', 'Write code', 'Type small programs in the terminal-style editor.'],
       ['▶️', 'Run it', 'Run your project and see what it makes!'],
       ['📚', 'Snippets', 'Use the ready-made snippets to get started.'] ] },
-    'Grove Guard': { icon: '🌳', rating: null, allie: null, tutorial: [
+    'Grove Guard': { icon: '🌳', rating: 8, allie: 6.9, tutorial: [
       ['🔫', 'Place guns', 'Put guns next to the track to stop the enemies.'],
       ['🌊', 'Survive', 'Waves get harder and harder.'],
       ['🔀', 'Track shifts', 'Every 10 levels the track moves, so move your guns too!'] ] },
-    'Monster Escape': { icon: '👻', rating: null, allie: null, tutorial: [
+    'Monster Escape': { icon: '👻', rating: 6, allie: 7, tutorial: [
       ['⬆️', 'Move', 'Arrow keys or WASD to move through the maze.'],
       ['⚪', 'Collect', 'Eat every dot to win the level.'],
       ['👹', 'Dodge', 'Stay away from the monsters, and grab powerups to fight back.'] ] },
-    'Urbafier': { icon: '🏙️', rating: null, allie: null, tutorial: [
+    'Urbafier': { icon: '🏙️', rating: 9, allie: 7, tutorial: [
       ['🏠', 'Build', 'Pick a building and click a tile to place it.'],
       ['👥', 'Grow', 'Buildings bring people and money. Grow your population!'],
       ['🔓', 'Expand', 'Level up to unlock bigger buildings and a bigger city grid.'] ] },
-    'CityBuilder': { icon: '🏗️', rating: null, allie: null, tutorial: [
+    'CityBuilder': { icon: '🏗️', rating: 8, allie: 4, tutorial: [
       ['🃏', 'Draw', 'Click the deck to draw 5 cards.'],
       ['🔢', 'Build', 'Pick cards that make an arithmetic sequence (like 2, 4, 6) to build a building.'],
       ['✨', 'Special cards', 'Mix cards for special actions, and outscore your opponents!'] ] },
-    'Tech Fighter': { icon: '🤖', rating: null, allie: null, tutorial: [
+    'Tech Fighter': { icon: '🤖', rating: 8, allie: 6.8, tutorial: [
       ['🏃', 'Run', 'Your robot runs across the rooftops. Space or Up to jump.'],
       ['🥊', 'Crack the combo', 'Each enemy needs a special combo of keys. Only the wrong keys can hurt you!'],
       ['🔓', 'New moves', 'Beat enemies to unlock new fighting moves.'] ] },
-    'Stick Fighter': { icon: '🥋', rating: null, allie: null, tutorial: [
+    'Stick Fighter': { icon: '🥋', rating: 8, allie: 6, tutorial: [
       ['⚔️', 'Duel', 'Fight bots using your moves and combos.'],
       ['🔍', 'Discover', 'There are 370+ moves and 500 combos to find.'],
       ['🏆', 'Upgrade and win', 'Buy and upgrade moves, then win 32-fighter tournaments!'] ] },
-    'Brainstack': { icon: '🧩', rating: null, allie: null, tutorial: [
+    'Brainstack': { icon: '🧩', rating: 9.7, allie: 8, tutorial: [
       ['🟰', 'Inequal', 'The equation is wrong. Switch the green numbers (click one, then the other, or drag one onto the other) until both sides are equal.'],
       ['⚽', 'Rebound', 'Aim the ball and shoot. Bounce it off the platforms to get it into the hole.'],
       ['⚖️', 'Counterweight', 'Drag the bags (and the rocks inside open bags) until every scale balances.'],
@@ -168,7 +168,7 @@
     .pg-step { display: flex; gap: 12px; background: rgba(255,255,255,.14); border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; }
     .pg-step .n { font-size: 1.6rem; }
     .play-overlay { gap: 8px; }
-    .pg-card-guide { cursor: pointer; background: linear-gradient(135deg, #5b5cf0, #b44fe0) !important; }
+    .pg-card-guide { cursor: pointer; pointer-events: auto !important; position: relative; z-index: 2; background: linear-gradient(135deg, #5b5cf0, #b44fe0) !important; }
     .pg-card-guide:hover { filter: brightness(1.15); }
     .pg-step p { margin-top: 2px; line-height: 1.4; opacity: .95; }`;
   document.head.appendChild(css);
