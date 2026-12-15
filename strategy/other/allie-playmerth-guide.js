@@ -170,6 +170,12 @@
     .play-overlay { gap: 8px; }
     .pg-card-guide { cursor: pointer; pointer-events: auto !important; position: relative; z-index: 2; background: linear-gradient(135deg, #5b5cf0, #b44fe0) !important; }
     .pg-card-guide:hover { filter: brightness(1.15); }
+    .pg-skip { display: block; margin: 12px auto 0; background: none; border: 0; color: #fff; opacity: .8; cursor: pointer;
+      font: 700 .9rem "Trebuchet MS", system-ui, sans-serif; text-decoration: underline; }
+    .pg-skip:hover { opacity: 1; }
+    .pg-hub-guide { margin-top: 6px; font: 700 11px "Trebuchet MS", system-ui, sans-serif; color: #fff; border: 0; border-radius: 999px;
+      padding: 3px 10px; cursor: pointer; background: linear-gradient(135deg, #5b5cf0, #b44fe0); }
+    .pg-hub-guide:hover { filter: brightness(1.15); }
     .pg-step p { margin-top: 2px; line-height: 1.4; opacity: .95; }`;
   document.head.appendChild(css);
 
@@ -180,8 +186,7 @@
       <div class="pg-box"><div class="l">How I think you'll like it</div>${info.allie == null ? '<div class="v todo">coming soon</div>' : `<div class="v">${ten(info.allie)}</div>`}</div>
     </div>`;
   const steps = info => (info.tutorial || []).map(([n, h, p]) => `<div class="pg-step"><span class="n">${n}</span><div><b>${h}</b><p>${p}</p></div></div>`).join('');
-  function showOne(g) {
-    const info = GUIDE[g.name] || {};
+  function showOne(g, info, play) {
     const t = document.createElement('div'); t.id = 'pg-tut';
     t.innerHTML = `<div class="pg-bubble"><button class="pg-x" title="Close">✕</button>
       <div class="count">Playmerth Guide</div>
@@ -200,7 +205,7 @@
     t.onclick = e => { if (e.target === t) close(); };
     t.querySelector('.pg-x').onclick = close;
     t.querySelector('[data-a="close"]').onclick = close;
-    t.querySelector('[data-a="play"]').onclick = () => { close(); launchGame(g); };
+    t.querySelector('[data-a="play"]').onclick = () => { close(); play(); };
     const tb = t.querySelector('[data-a="tut"]');
     if (tb) tb.onclick = () => { const d = t.querySelector('.pg-onetut'); d.hidden = !d.hidden; tb.textContent = d.hidden ? '📖 Tutorial' : '📖 Hide tutorial'; };
   }
@@ -213,13 +218,26 @@
       const g = games.find(x => x.name === card.querySelector('h3').textContent);
       if (!g) return;
       const b = document.createElement('span'); b.className = 'play-btn-label pg-card-guide'; b.textContent = '📖 Guide';
-      b.onclick = e => { e.stopPropagation(); showOne(g); };
+      b.onclick = e => { e.stopPropagation(); showOne(g, GUIDE[g.name] || {}, () => launchGame(g)); };
       ov.appendChild(b);
     });
   }
+  const hubItems = document.querySelectorAll('.sidebar-games .game-item');
+  hubItems.forEach(el => {                                // Playmerth 2.0: a Guide button on each game in the sidebar
+    const name = el.querySelector('.game-item-name').textContent.trim(), info = GUIDE2[name];
+    if (!info || info.skip) return;
+    const b = document.createElement('button'); b.className = 'pg-hub-guide'; b.textContent = '📖 Guide';
+    b.onclick = e => { e.stopPropagation(); showOne({ name, icon: info.icon, desc: el.querySelector('.game-item-desc').textContent.trim() }, info, () => el.click()); };
+    el.appendChild(b);
+  });
+  // stay on Allie's versions when switching between Playmerth and Playmerth 2.0
+  document.querySelectorAll('a.hub-launch-btn[href*="gamehub-copy.html"]').forEach(a => a.href = 'strategy/other/gamehub-copy.html?allie');
+  document.querySelectorAll('a.playmerth-link[href*="index-copy.html"]').forEach(a => a.href = '../../index-copy.html?allie');
   if (grid && typeof games !== 'undefined') {
     addGuideBtns();
     new MutationObserver(addGuideBtns).observe(grid, { childList: true });   // the cards get re-made when you filter or search
+  }
+  if ((grid && typeof games !== 'undefined') || hubItems.length) {
     document.addEventListener('keydown', e => {
       const t = document.getElementById('pg-tut');
       if (t && e.key === 'Escape') { t.remove(); e.preventDefault(); e.stopImmediatePropagation(); }
@@ -286,7 +304,8 @@
            <p class="desc">This is the newer Playmerth. The games are in the list on the left, and they open right inside the page. Let's go through them one by one!</p>`
            : `<h2>🎮 Welcome to Playmerth!</h2>
            <p class="desc">This is my games website, where I put all the games I make. Let's go through every game, one by one, so you know which ones are good.</p>`}
-           <div class="pg-btns"><button class="pg-btn" data-a="next">Let's go ▶</button></div>`
+           <div class="pg-btns"><button class="pg-btn" data-a="next">Let's go ▶</button></div>
+           <button class="pg-skip" data-a="play" title="Skip the guide and go straight to playing">Skip guide ⏭</button>`
         : HUB ? `<button class="pg-x" title="Leave the guide">✕</button>
            <div class="count">Playmerth Guide</div>
            <h2>🎉 That's every game!</h2>
@@ -299,7 +318,8 @@
            <h2>🎉 That's Playmerth!</h2>
            <p class="desc">You've seen all ${order.length} games here. Next up: Playmerth 2.0, the newer version, with even more games!</p>
            <div class="pg-btns"><button class="pg-btn ghost" data-a="prev">◀ Back</button>
-             <button class="pg-btn" data-a="hub">On to Playmerth 2.0 ▶</button></div>`;
+             <button class="pg-btn" data-a="hub">On to Playmerth 2.0 ▶</button></div>
+           <button class="pg-skip" data-a="play" title="Skip the guide and go straight to playing">Skip guide ⏭</button>`;
       hook(); return;
     }
     block.classList.remove('dim');
@@ -317,7 +337,8 @@
         <span class="pg-grow"></span>
         <button class="pg-btn ghost" data-a="prev">◀</button>
         <button class="pg-btn" data-a="next">${i === order.length - 1 ? 'Finish ▶' : 'Next ▶'}</button>
-      </div>`;
+      </div>
+      <button class="pg-skip" data-a="play" title="Skip the guide and go straight to playing">Skip guide ⏭</button>`;
     hook();
     cardEl(i).scrollIntoView({ behavior: 'smooth', block: 'center' });
     place();

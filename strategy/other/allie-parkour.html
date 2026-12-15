@@ -514,7 +514,7 @@ function press(k) {
     state = 'run'; hideTip(); tutGo = true;
   }
   if (k === 'T' && (state === 'start' || state === 'over' || state === 'done') && stateTime > 0.4) {   // start the tutorial
-    tutorial = true; tutSeen = {}; tutPractice = null; tutGuided = 0; lastCheckpoint = 0; cardSeen = false;
+    tutorial = true; tutSeen = {}; tutPractice = null; tutGuided = 0; tutYay = ''; lastCheckpoint = 0; cardSeen = false;
     reset(START_BLOCK); state = 'run'; stateTime = 0; hideOverlay(); updateHud();
     return;
   }
@@ -884,7 +884,7 @@ const TUT_TEXT = {
 };
 // every reminder list also gets some encouragement
 for (const lines of Object.values(TUT_TEXT)) lines.splice(1, 0, "You know this block! Press {K}.", ...lines.splice(1), "You've got this one: {K}!");
-let tutPractice = null, tutGuided = 0, tutOnGo = null;   // practice: a few blocks with no help
+let tutPractice = null, tutGuided = 0, tutOnGo = null, tutYay = '';   // tutYay: a 'well done' that rides along with the next stop   // practice: a few blocks with no help
 
 // a message that waits for any key, then runs onGo
 function tutSay(html, onGo) {
@@ -909,24 +909,28 @@ function tutKinds(o, prev) {
 function practiceActive() { return !!tutPractice && passedCount < tutPractice.end; }
 // after a few guided blocks: if the next few are all blocks she knows, let her try them on her own
 function tutMaybePractice(o) {
-  if (tutPractice || tutGuided < 4 || cat.air || cat.onBlock) return false;
+  if (tutPractice || tutGuided < 2 || cat.air || cat.onBlock) return false;   // fewer stops: practice after just 2 guided blocks
   const i = obstacles.indexOf(o), t = TYPES[o.type];
   if (timeUntil(o) < (t.altEarly || t.early) + 0.15) return false;
   let j = i;
-  while (j - i < 2 || (obstacles[j + 1] && (obstacles[j + 1].adjacent || obstacles[j + 1].chain) && j - i < 4)) j++;
+  // as many known blocks in a row as possible (up to 12), but never stop in the middle of a combo
+  const known = k => obstacles[k] && tutKinds(obstacles[k], obstacles[k - 1]).every(kd => tutSeen[kd]);
+  if (!known(i)) return false;
+  while (known(j + 1) && (j - i < 11 || (obstacles[j + 1].adjacent || obstacles[j + 1].chain))) j++;
+  while (j > i && obstacles[j + 1] && (obstacles[j + 1].adjacent || obstacles[j + 1].chain)) j--;   // combo cut off: end before it
   const run = obstacles.slice(i, j + 1);
-  if (run.length < 3 || run.length > 5) return false;
-  if (!run.every((b, k) => tutKinds(b, obstacles[i + k - 1]).every(kd => tutSeen[kd]))) return false;
+  if (run.length < 2) return false;
   const first = passedCount + 1;
   tutPractice = { start: first, end: first + run.length - 1 };
   const lines = ["You know all of these blocks! Try to pass the next {N} blocks on your own.",
                  "Your turn! No help for the next {N} blocks. You can do it!",
                  "Let's see what you've got: pass the next {N} blocks all by yourself!"];
   const n = tutSeen.practice = (tutSeen.practice || 0) + 1;
-  tutSay(lines[(n - 1) % lines.length].replace('{N}', run.length));
+  tutSay(takeYay() + lines[(n - 1) % lines.length].replace('{N}', run.length));
   return true;
 }
 // a practice block went wrong: say what happened, then try those blocks again
+function takeYay() { const y = tutYay; tutYay = ''; return y ? `<b>${y}</b><br>` : ''; }
 function tutRetry() {
   hideOverlay();
   tutSay(`<b>Almost!</b> ${crashMsg} Let's try those blocks again.`, () => {
@@ -940,7 +944,7 @@ function tutPause(move, kind, o, chain) {
   const n = tutSeen[kind] = (tutSeen[kind] || 0) + 1;
   let text = n === 1 ? lines[0] : lines[1 + (n - 2) % (lines.length - 1)];
   const K = keyHtml(move, isNew);
-  text = text.split('{K}').join(K);
+  text = takeYay() + text.split('{K}').join(K);
   if (chain) text = `<b>Two in a row!</b> ${text} <small>(In the real game you only get ${chain} seconds after you land, so be quick!)</small>`;
   tut.need = move; tut.key = K;
   document.getElementById('tiptext').innerHTML = text;
@@ -959,10 +963,10 @@ function tutCheck() {
   if (!tutorial || state !== 'run') return;
   if (tutPractice && passedCount >= tutPractice.end && !cat.air && !cat.hang && !cat.climbing && !cat.swing && !cat.down && !cat.wr && !cat.onBlock) {
     const n = tutPractice.end - tutPractice.start + 1;
-    tutPractice = null; tutGuided = 0;
+    tutPractice = null; tutGuided = 2;                 // she can go straight into another practice run
     const yay = ['Nice job! 🎉 You passed all {N} by yourself!', 'Wow, you did it! 🌟 All {N} blocks, no help!', 'Amazing! 🎉 You really know your moves!'];
     const c = tutSeen.yay = (tutSeen.yay || 0) + 1;
-    tutSay(yay[(c - 1) % yay.length].replace('{N}', n));
+    tutYay = yay[(c - 1) % yay.length].replace('{N}', n);   // no extra stop: said at the next one
     return;
   }
   if (practiceActive()) return;                     // practice run: no help
