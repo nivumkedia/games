@@ -58,33 +58,81 @@
       ['🏎️', 'Drive', 'WASD or the arrow keys to drive.'],
       ['🔥', 'Nitro', 'Space for a burst of nitro.'],
       ['⭐', 'Power-ups', 'E uses a power-up. Play against a friend in split-screen 2-player mode!'] ] },
-    'Auxotopia: Rise of Empires': { rating: null, allie: null, tutorial: [
+    'Auxotopia: Rise of Empires': { rating: 5, allie: 5, tutorial: [
       ['🗺️', 'Look around', 'Drag or use WASD to move around the islands.'],
       ['🏠', 'Build', 'Pick a building, then click a tile to place it. Buildings make resources by themselves.'],
       ['🔬', 'Grow', 'Research technology and build bridges across the sea to new islands.'] ] },
-    'Slice Storm': { rating: null, allie: null, tutorial: [
+    'Slice Storm': { rating: 3, allie: 3, tutorial: [
       ['🗡️', 'Slice', 'Swipe the mouse across the flying fruit to slice it.'],
       ['❤️', 'Don\'t miss', 'You only have 3 lives, so don\'t let the fruit fall!'],
       ['🏹', 'Unlocks', 'Score high enough to unlock archery and then the sword.'] ] },
-    'Number Showdown': { rating: null, allie: null, tutorial: [
+    'Number Showdown': { rating: 6, allie: 3, tutorial: [
       ['👥', 'Players', 'Pick 2 to 5 players.'],
       ['🧮', 'Answer', 'Choose a question from the game-show board and solve the math problem to win points.'],
       ['🎨', 'Design', 'You can design your own game by picking the math types and how hard they are.'] ] },
-    'Sushi Sensei': { rating: null, allie: null, tutorial: [
+    'Sushi Sensei': { rating: 6, allie: 3, tutorial: [
       ['🧮', 'Solve', 'Answer the math problems correctly.'],
       ['🍣', 'Stack', 'Each right answer stacks another sushi. Climb as high as you can!'] ] },
-    'Brain Breaker': { rating: null, allie: null, tutorial: [
+    'Brain Breaker': { rating: 6, allie: 4, tutorial: [
       ['📅', 'Every day', 'There\'s a brand-new brain-teaser every day.'],
       ['⏰', 'Beat the clock', 'Solve it before time runs out!'] ] },
-    'Tag Frenzy': { rating: null, allie: null, tutorial: [
+    'Tag Frenzy': { rating: 4, allie: 4, tutorial: [
       ['🏃', 'Move', 'WASD to move, W to jump.'],
       ['⚡', 'Boost', 'Space to boost and Left Shift to fire.'],
       ['🏷️', 'Don\'t be IT', 'Dodge and dash so you don\'t get tagged!'] ] },
   };
-  // Playmerth 2.0 comes next (Brainstack's tutorial is ready for it):
-  // ['🟰','Inequal','Switch the green numbers until both sides are equal.'], ['⚽','Rebound','Bounce the ball off the platforms into the hole.'],
-  // ['⚖️','Counterweight','Drag the bags until every scale balances.'], ['📦','Tip Top','Press Space to drop items and stack up to the star.']
+  // ---------- Playmerth 2.0 (gamehub-copy.html?guide): the games in its sidebar ----------
+  const GUIDE2 = {
+    'Platformer Rush': { icon: '⚔️', rating: 8.9, allie: 6, tutorial: [
+      ['⬅️', 'Move', 'Arrow keys or WASD to run and jump.'],
+      ['🗡️', 'Attack', 'Press 1 (or J) to attack. In attack mode, W/A/S/D slash in that direction.'],
+      ['🚪', 'Clear the level', 'Beat every enemy to open the gate, and watch out for hazards like lava and trapdoors.'] ] },
+    'CodeLab': { icon: '💻', rating: 8, allie: 3, tutorial: [
+      ['⌨️', 'Write code', 'Type small programs in the terminal-style editor.'],
+      ['▶️', 'Run it', 'Run your project and see what it makes!'],
+      ['📚', 'Snippets', 'Use the ready-made snippets to get started.'] ] },
+    'Grove Guard': { icon: '🌳', rating: null, allie: null, tutorial: [
+      ['🔫', 'Place guns', 'Put guns next to the track to stop the enemies.'],
+      ['🌊', 'Survive', 'Waves get harder and harder.'],
+      ['🔀', 'Track shifts', 'Every 10 levels the track moves, so move your guns too!'] ] },
+    'Monster Escape': { icon: '👻', rating: null, allie: null, tutorial: [
+      ['⬆️', 'Move', 'Arrow keys or WASD to move through the maze.'],
+      ['⚪', 'Collect', 'Eat every dot to win the level.'],
+      ['👹', 'Dodge', 'Stay away from the monsters, and grab powerups to fight back.'] ] },
+    'Urbafier': { icon: '🏙️', rating: null, allie: null, tutorial: [
+      ['🏠', 'Build', 'Pick a building and click a tile to place it.'],
+      ['👥', 'Grow', 'Buildings bring people and money. Grow your population!'],
+      ['🔓', 'Expand', 'Level up to unlock bigger buildings and a bigger city grid.'] ] },
+    'CityBuilder': { icon: '🏗️', rating: null, allie: null, tutorial: [
+      ['🃏', 'Draw', 'Click the deck to draw 5 cards.'],
+      ['🔢', 'Build', 'Pick cards that make an arithmetic sequence (like 2, 4, 6) to build a building.'],
+      ['✨', 'Special cards', 'Mix cards for special actions, and outscore your opponents!'] ] },
+    'Tech Fighter': { icon: '🤖', rating: null, allie: null, tutorial: [
+      ['🏃', 'Run', 'Your robot runs across the rooftops. Space or Up to jump.'],
+      ['🥊', 'Crack the combo', 'Each enemy needs a special combo of keys. Only the wrong keys can hurt you!'],
+      ['🔓', 'New moves', 'Beat enemies to unlock new fighting moves.'] ] },
+    'Stick Fighter': { icon: '🥋', rating: null, allie: null, tutorial: [
+      ['⚔️', 'Duel', 'Fight bots using your moves and combos.'],
+      ['🔍', 'Discover', 'There are 370+ moves and 500 combos to find.'],
+      ['🏆', 'Upgrade and win', 'Buy and upgrade moves, then win 32-fighter tournaments!'] ] },
+    'Brainstack': { icon: '🧩', rating: null, allie: null, tutorial: [
+      ['🟰', 'Inequal', 'The equation is wrong. Switch the green numbers (click one, then the other, or drag one onto the other) until both sides are equal.'],
+      ['⚽', 'Rebound', 'Aim the ball and shoot. Bounce it off the platforms to get it into the hole.'],
+      ['⚖️', 'Counterweight', 'Drag the bags (and the rocks inside open bags) until every scale balances.'],
+      ['📦', 'Tip Top', 'Press Space or tap to drop items and stack a tower high enough to touch the star.'] ] },
+  };
 
+  // ---------- Allie's Playmerth: the cards left out of the guide aren't on it either ----------
+  if (typeof games !== 'undefined' && Array.isArray(games)) {
+    for (let k = games.length - 1; k >= 0; k--) if ((GUIDE[games[k].name] || {}).skip) games.splice(k, 1);
+    document.querySelectorAll('.nav-left .nav-btn').forEach(b => {        // fix the counts on the category buttons
+      const n = b.dataset.cat ? games.filter(g => g.tags.includes(b.dataset.cat)).length : games.length;
+      const badge = b.querySelector('.nav-badge');
+      if (!n && b.dataset.cat) b.remove(); else if (badge) badge.textContent = n;
+    });
+    if (typeof renderGames === 'function') renderGames();
+    if (typeof renderStats === 'function') renderStats();
+  }
   // ---------- look ----------
   const css = document.createElement('style');
   css.textContent = `
@@ -119,8 +167,66 @@
     #pg-tut .pg-bubble { position: relative; width: 560px; max-height: 86vh; overflow-y: auto; }
     .pg-step { display: flex; gap: 12px; background: rgba(255,255,255,.14); border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; }
     .pg-step .n { font-size: 1.6rem; }
+    .play-overlay { gap: 8px; }
+    .pg-card-guide { cursor: pointer; background: linear-gradient(135deg, #5b5cf0, #b44fe0) !important; }
+    .pg-card-guide:hover { filter: brightness(1.15); }
     .pg-step p { margin-top: 2px; line-height: 1.4; opacity: .95; }`;
   document.head.appendChild(css);
+
+  // ---------- a "📖 Guide" button next to Play on each card: the guide for just that game ----------
+  const ten = v => typeof v === 'number' ? v + ' / 10' : v;
+  const boxes = info => `<div class="pg-boxes">
+      <div class="pg-box"><div class="l">My rating</div>${info.rating == null ? '<div class="v todo">coming soon</div>' : `<div class="v">${ten(info.rating)}</div>`}</div>
+      <div class="pg-box"><div class="l">How I think you'll like it</div>${info.allie == null ? '<div class="v todo">coming soon</div>' : `<div class="v">${ten(info.allie)}</div>`}</div>
+    </div>`;
+  const steps = info => (info.tutorial || []).map(([n, h, p]) => `<div class="pg-step"><span class="n">${n}</span><div><b>${h}</b><p>${p}</p></div></div>`).join('');
+  function showOne(g) {
+    const info = GUIDE[g.name] || {};
+    const t = document.createElement('div'); t.id = 'pg-tut';
+    t.innerHTML = `<div class="pg-bubble"><button class="pg-x" title="Close">✕</button>
+      <div class="count">Playmerth Guide</div>
+      <h2>${g.icon} ${g.name}</h2>
+      <p class="desc">${info.desc || g.desc}</p>
+      ${boxes(info)}
+      <div class="pg-onetut" hidden><h3 style="margin:4px 0 10px">📖 How to play</h3>${steps(info)}</div>
+      <div class="pg-btns">
+        ${info.tutorial ? '<button class="pg-btn" data-a="tut">📖 Tutorial</button>' : ''}
+        <span class="pg-grow"></span>
+        <button class="pg-btn ghost" data-a="close">Close</button>
+        <button class="pg-btn" data-a="play">▶ Play</button>
+      </div></div>`;
+    document.body.appendChild(t);
+    const close = () => t.remove();
+    t.onclick = e => { if (e.target === t) close(); };
+    t.querySelector('.pg-x').onclick = close;
+    t.querySelector('[data-a="close"]').onclick = close;
+    t.querySelector('[data-a="play"]').onclick = () => { close(); launchGame(g); };
+    const tb = t.querySelector('[data-a="tut"]');
+    if (tb) tb.onclick = () => { const d = t.querySelector('.pg-onetut'); d.hidden = !d.hidden; tb.textContent = d.hidden ? '📖 Tutorial' : '📖 Hide tutorial'; };
+  }
+  const grid = document.getElementById('games-grid');
+  function addGuideBtns() {
+    if (!grid) return;
+    grid.querySelectorAll('.game-card').forEach(card => {
+      const ov = card.querySelector('.play-overlay');
+      if (!ov || ov.querySelector('.pg-card-guide')) return;
+      const g = games.find(x => x.name === card.querySelector('h3').textContent);
+      if (!g) return;
+      const b = document.createElement('span'); b.className = 'play-btn-label pg-card-guide'; b.textContent = '📖 Guide';
+      b.onclick = e => { e.stopPropagation(); showOne(g); };
+      ov.appendChild(b);
+    });
+  }
+  if (grid && typeof games !== 'undefined') {
+    addGuideBtns();
+    new MutationObserver(addGuideBtns).observe(grid, { childList: true });   // the cards get re-made when you filter or search
+    document.addEventListener('keydown', e => {
+      const t = document.getElementById('pg-tut');
+      if (t && e.key === 'Escape') { t.remove(); e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+  }
+
+  if (!/[?&]guide\b/.test(location.search)) return;   // ?allie: just Playmerth (with the Guide buttons), no tour
 
   // ---------- the tour ----------
   const block = document.createElement('div'); block.id = 'pg-block';
@@ -128,17 +234,31 @@
   const bub = document.createElement('div'); bub.className = 'pg-bubble';
   document.body.append(block, spot, bub);
 
-  // always show every game, in the site's order
-  if (typeof filterGames === 'function') filterGames('All');
-  const order = games.filter(g => !(GUIDE[g.name] || {}).skip);   // skip: true = left out of the guide
+  // which Playmerth are we on? 2.0 has the game list in a sidebar
+  const HUB = !!document.querySelector('.sidebar-games');
+  let order;
+  if (HUB) {
+    if (typeof expandSidebar === 'function') expandSidebar();
+    order = [...document.querySelectorAll('.sidebar-games .game-item')].map(el => {
+      const name = el.querySelector('.game-item-name').textContent.trim(), info = GUIDE2[name] || {};
+      return { name, icon: info.icon || '🎮', desc: el.querySelector('.game-item-desc').textContent.trim(), info, el: () => el };
+    });
+  } else {
+    if (typeof filterGames === 'function') filterGames('All');   // always show every game, in the site's order
+    order = games.map(g => ({ ...g, info: GUIDE[g.name] || {}, el: () => document.getElementById('games-grid').children[games.indexOf(g)] }));
+  }
+  order = order.filter(g => !g.info.skip);   // skip: true = left out of the guide
   let i = -1;   // -1 = welcome, order.length = the end
 
-  const exit = () => { location.href = 'strategy/other/allie.html#menu'; };
-  const cardEl = n => document.getElementById('games-grid').children[games.indexOf(order[n])];
+  const exit = () => { location.href = HUB ? 'allie.html#menu' : 'strategy/other/allie.html#menu'; };
+  const toHub = () => { location.href = 'strategy/other/gamehub-copy.html?guide'; };
+  const play = () => { location.href = (HUB ? '../../' : '') + 'index-copy.html?allie'; };   // Playmerth, for real (no Shadow Dash)
+  const cardEl = n => order[n].el();
 
   function place() {
+    if (i < 0 || i >= order.length) return;
     const c = cardEl(i);
-    if (!c || i < 0 || i >= order.length) return;
+    if (!c) return;
     const r = c.getBoundingClientRect(), pad = 8;
     Object.assign(spot.style, { left: r.left - pad + 'px', top: r.top - pad + 'px', width: r.width + pad * 2 + 'px', height: r.height + pad * 2 + 'px', opacity: 1 });
     const bw = bub.offsetWidth, bh = bub.offsetHeight, gap = 26, W = innerWidth, H = innerHeight;
@@ -161,22 +281,31 @@
       bub.style.left = bub.style.top = '';
       bub.innerHTML = i === -1
         ? `<button class="pg-x" title="Leave the guide">✕</button>
-           <div class="count">Playmerth Guide</div>
-           <h2>🎮 Welcome to Playmerth!</h2>
-           <p class="desc">This is my games website, where I put all the games I make. Let's go through every game, one by one, so you know which ones are good.</p>
+           <div class="count">Playmerth Guide${HUB ? ' · Part 2' : ''}</div>
+           ${HUB ? `<h2>🚀 Welcome to Playmerth 2.0!</h2>
+           <p class="desc">This is the newer Playmerth. The games are in the list on the left, and they open right inside the page. Let's go through them one by one!</p>`
+           : `<h2>🎮 Welcome to Playmerth!</h2>
+           <p class="desc">This is my games website, where I put all the games I make. Let's go through every game, one by one, so you know which ones are good.</p>`}
            <div class="pg-btns"><button class="pg-btn" data-a="next">Let's go ▶</button></div>`
-        : `<button class="pg-x" title="Leave the guide">✕</button>
+        : HUB ? `<button class="pg-x" title="Leave the guide">✕</button>
            <div class="count">Playmerth Guide</div>
            <h2>🎉 That's every game!</h2>
-           <p class="desc">Now you know all ${order.length} games on Playmerth. Go try the ones you liked best!</p>
+           <p class="desc">Now you know all the games on Playmerth and Playmerth 2.0. Go try the ones you liked best!</p>
            <div class="pg-btns"><button class="pg-btn ghost" data-a="prev">◀ Back</button>
-             <button class="pg-btn" data-a="exit">Finish</button></div>`;
+             <button class="pg-btn" data-a="play">🎮 Go to Playmerth</button>
+             <button class="pg-btn ghost" data-a="exit">Finish</button></div>`
+        : `<button class="pg-x" title="Leave the guide">✕</button>
+           <div class="count">Playmerth Guide</div>
+           <h2>🎉 That's Playmerth!</h2>
+           <p class="desc">You've seen all ${order.length} games here. Next up: Playmerth 2.0, the newer version, with even more games!</p>
+           <div class="pg-btns"><button class="pg-btn ghost" data-a="prev">◀ Back</button>
+             <button class="pg-btn" data-a="hub">On to Playmerth 2.0 ▶</button></div>`;
       hook(); return;
     }
     block.classList.remove('dim');
-    const g = order[i], info = GUIDE[g.name] || {};
+    const g = order[i], info = g.info;
     bub.innerHTML = `<button class="pg-x" title="Leave the guide">✕</button>
-      <div class="count">Game ${i + 1} of ${order.length}</div>
+      <div class="count">${HUB ? 'Playmerth 2.0 · ' : ''}Game ${i + 1} of ${order.length}</div>
       <h2>${g.icon} ${g.name}</h2>
       <p class="desc">${info.desc || g.desc}</p>
       <div class="pg-boxes">
@@ -195,8 +324,8 @@
   }
 
   function tutorial() {
-    const g = order[i], info = GUIDE[g.name];
-    if (!info || !info.tutorial) return;
+    const g = order[i], info = g.info;
+    if (!info.tutorial) return;
     const t = document.createElement('div'); t.id = 'pg-tut';
     t.innerHTML = `<div class="pg-bubble"><h2 style="text-align:center">${g.icon} How to play ${g.name}</h2>
       ${info.tutorial.map(([n, h, p]) => `<div class="pg-step"><span class="n">${n}</span><div><b>${h}</b><p>${p}</p></div></div>`).join('')}
@@ -211,7 +340,7 @@
     bub.querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
       const a = b.dataset.a;
       if (a === 'next') show(i + 1); else if (a === 'prev') show(i - 1);
-      else if (a === 'tut') tutorial(); else if (a === 'exit') exit();
+      else if (a === 'tut') tutorial(); else if (a === 'exit') exit(); else if (a === 'hub') toHub(); else if (a === 'play') play();
     });
     const x = bub.querySelector('.pg-x'); if (x) x.onclick = exit;
   }
