@@ -20,41 +20,41 @@
       ['💣', 'Mega Bomb', 'Press B for a Mega Bomb when it gets crowded.'],
       ['🛒', 'Armory', 'Between waves, press Tab to shop for weapons, upgrades, allies and skins.'],
       ['⏸', 'Pause', 'P or Esc pauses.'] ] },
-    'Sky Vaulter': { rating: null, allie: null, tutorial: [
+    'Sky Vaulter': { rating: 7, allie: 8, tutorial: [
       ['⏱️', 'Timing', 'Your runner keeps going. Press the jump key at just the right moment to clear each obstacle.'],
       ['⛰️', 'Climb', 'Keep timing your jumps to reach the top!'] ] },
-    'Platformer Adventure': { rating: null, allie: null, tutorial: [
+    'Platformer Adventure': { rating: 8, allie: 8, tutorial: [
       ['⬅️', 'Move', 'Arrow keys or WASD to move.'],
       ['⬆️', 'Jump', 'Space to jump.'],
       ['🪙', 'Explore', 'Collect coins, find water to heal, and stay away from lava!'] ] },
-    'Shadow Dash': { rating: null, allie: null, tutorial: [
+    'Shadow Dash': { skip: true, rating: null, allie: null, tutorial: [   // not in the guide
       ['⬅️', 'Move', 'Arrow keys or WASD to move, and Space to jump.'],
       ['🗣️', 'Speak', 'Practice speech patterns as you play.'],
       ['🪙', 'Explore', 'Collect coins, find water to heal, and stay away from lava!'] ] },
-    'Language Creator': { rating: null, allie: null, tutorial: [
+    'Language Creator': { rating: 7, allie: 4, tutorial: [
       ['✏️', 'Make an alphabet', 'Click any box to draw a symbol for that letter, and type how it sounds underneath.'],
       ['🔁', 'Translate', 'Type English to see it in your language, or the other way around.'],
       ['💾', 'Keep it', 'Save your language, check the cheat sheet, or export it.'] ] },
-    'Hackers': { rating: null, allie: null, tutorial: [
+    'Hackers': { rating: 5.5, allie: 6, tutorial: [
       ['👥', 'Pass and play', 'Pick 2 to 4 players and a game length. Everyone takes turns on the same computer.'],
       ['🔒', 'Password', 'Set a secret number password and lock it. Don\'t let anyone see!'],
       ['💻', 'Hack', 'Pay coins to try to crack the other players\' passwords and steal their coins.'],
       ['🛒', 'Shop', 'Buy tools that help you hack. Most coins at the end wins!'] ] },
-    'Mystic Forge': { rating: null, allie: null, tutorial: [
+    'Mystic Forge': { rating: 6, allie: 5, tutorial: [
       ['🧪', 'Combine', 'Pick two ingredients on the workbench and combine them to make something new.'],
       ['⚙️', 'Machines', 'Run ingredients through machines, and mix extracts in test tubes.'],
       ['📖', 'Discover', 'Try everything and fill up your list of discoveries!'] ] },
-    'Lemon Tycoon': { rating: null, allie: null, tutorial: [
+    'Lemon Tycoon': { rating: 7, allie: 4, tutorial: [
       ['🛒', 'Buy supplies', 'Lemons, sugar, ice and cups. Ice melts overnight, so don\'t buy too much!'],
       ['🍋', 'Recipe and price', 'Adjust your recipe and set a price that brings customers in.'],
       ['☀️', 'Weather', 'Hot days mean thirsty people. Check the forecast.'],
       ['📈', 'Grow', 'Unlock new ingredients and drinks, and make as much money as you can.'] ] },
-    'Sushi Surge': { rating: null, allie: null, tutorial: [
+    'Sushi Surge': { rating: 4, allie: 4, tutorial: [
       ['🍚', 'Prep', 'Click rice to cook it and click fillings to chop them.'],
       ['🍣', 'Build', 'Click seaweed, then the rice and fillings, then press Roll.'],
       ['📋', 'Serve', 'Drag the roll onto a matching order before it runs out, and earn coins.'],
       ['🛒', 'Upgrade', 'Spend coins on upgrades and helpers to work faster.'] ] },
-    'Nitro Blaze': { rating: null, allie: null, tutorial: [
+    'Nitro Blaze': { rating: 8.5, allie: 7, tutorial: [
       ['🏎️', 'Drive', 'WASD or the arrow keys to drive.'],
       ['🔥', 'Nitro', 'Space for a burst of nitro.'],
       ['⭐', 'Power-ups', 'E uses a power-up. Play against a friend in split-screen 2-player mode!'] ] },
@@ -130,11 +130,11 @@
 
   // always show every game, in the site's order
   if (typeof filterGames === 'function') filterGames('All');
-  const order = games.slice();
+  const order = games.filter(g => !(GUIDE[g.name] || {}).skip);   // skip: true = left out of the guide
   let i = -1;   // -1 = welcome, order.length = the end
 
   const exit = () => { location.href = 'strategy/other/allie.html#menu'; };
-  const cardEl = n => document.getElementById('games-grid').children[n];
+  const cardEl = n => document.getElementById('games-grid').children[games.indexOf(order[n])];
 
   function place() {
     const c = cardEl(i);
