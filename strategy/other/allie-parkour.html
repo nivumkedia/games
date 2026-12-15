@@ -50,14 +50,42 @@
   .krow i { font-size: .8rem; font-style: normal; background: #ff7ae6; color: #fff; padding: 1px 7px; border-radius: 8px; font-weight: 800; }
   .panel .go { margin-top: 22px; font-weight: 800; font-size: 1.3rem; animation: pulse 1.2s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .5; } }
+  .tutbtn { margin-top: 14px; font: inherit; font-weight: 800; font-size: 1.05rem; color: #6a3fe0; background: #fff; border: 0;
+            border-radius: 99px; padding: 8px 20px; cursor: pointer; box-shadow: 0 4px 0 rgba(70,40,160,.45); }
+  .pausebtn { position: fixed; top: 16px; left: 130px; z-index: 7; width: 44px; height: 40px; border: 0; border-radius: 99px;
+              background: #fff; color: #6a3fe0; font-size: 1.1rem; font-weight: 900; cursor: pointer; box-shadow: 0 4px 0 rgba(70,40,160,.45); }
+  .pausebtn.hidden { display: none; }
+  /* run stats */
+  .panel { max-height: 92vh; overflow-y: auto; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; max-width: 680px; }
+  .stat { background: rgba(255,255,255,.14); border-radius: 14px; padding: 8px 10px; }
+  .stat b { display: block; font-size: 1.35rem; }
+  .stat span { font-size: .82rem; opacity: .85; }
+  .moves { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 12px; max-width: 680px; }
+  .moves span { background: rgba(255,255,255,.2); border-radius: 99px; padding: 3px 10px; font-size: .9rem; font-weight: 700; }
+  .panel h2 { margin-top: 14px; font-size: 1.1rem; opacity: .9; }
+  /* tutorial speech bubble */
+  .tip { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 6; width: min(620px, 90vw);
+         display: flex; gap: 14px; align-items: flex-start; padding: 16px 20px; border-radius: 22px;
+         background: rgba(255,255,255,.94); color: #3b2a7a; box-shadow: 0 14px 40px rgba(40,20,100,.4);
+         font-size: 1.12rem; line-height: 1.4; transition: opacity .2s, transform .2s; }
+  .tip.hidden { opacity: 0; pointer-events: none; transform: translateX(-50%) translateY(-10px); }
+  .tip .face { font-size: 2.2rem; line-height: 1; }
+  .tip .key { background: #6a3fe0; color: #fff; box-shadow: 0 3px 0 rgba(40,20,100,.4); }
+  .tip .now { margin-top: 8px; font-weight: 900; color: #6a3fe0; animation: pulse 1.1s ease-in-out infinite; }
+  .tip .oops { color: #d1427a; font-weight: 800; margin-top: 6px; }
+  .tip.shake { animation: shake .35s; }
+  @keyframes shake { 20%, 60% { transform: translateX(calc(-50% - 8px)); } 40%, 80% { transform: translateX(calc(-50% + 8px)); } }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <a class="back" href="allie.html#menu">← Back</a>
+<button class="pausebtn hidden" id="pausebtn" title="Pause (P)">⏸</button>
 <div class="progress"><div id="prog"></div></div>
 <div class="hud" id="hud"></div>
 
+<div class="tip hidden" id="tip"><div class="face">🐱</div><div><div id="tiptext"></div><div class="oops" id="tipoops"></div><div class="now" id="tipnow"></div></div></div>
 <div class="overlay" id="overlay">
   <div class="panel" id="panel"></div>
 </div>
@@ -302,6 +330,22 @@ const COURSE = [
 ];
 
 // ---------- state ----------
+let tutorial = false, tutGo = false, tutSeen = {};   // tutorial mode (see TUTORIAL below)
+// ---------- run stats (shown with the Stats button on the Oops / You did it screens) ----------
+let stats = null, currentSaved = false;   // currentSaved: this run was saved already
+const session = { tries: 0, oops: 0, finishes: 0 };
+function newStats(fromBlock) {
+  stats = { from: fromBlock, time: 0, dist: 0, air: 0, moves: {}, perfect: 0, early: 0, late: 0, streak: 0, bestStreak: 0,
+            pairs: 0, climbReact: [], checkpoints: 0, presses: 0, stoppedAt: 0, reason: '',
+            timing: {}, lastMove: '', jumps: 0, maxH: 0, longAir: 0, longAirMove: '', airStart: 0 };
+}
+function addMove(name) { stats.moves[name] = (stats.moves[name] || 0) + 1; stats.lastMove = name; }
+function addTiming(diff, name) {                   // diff = seconds before (+) / after (-) the perfect moment
+  stats.presses++;
+  (stats.timing[name] = stats.timing[name] || []).push(diff);
+  if (Math.abs(diff) <= 0.06) { stats.perfect++; stats.streak++; stats.bestStreak = Math.max(stats.bestStreak, stats.streak); }
+  else { stats.streak = 0; if (diff > 0) stats.early++; else stats.late++; }
+}
 let state = 'start';            // start | run | crash | over | done
 let obstacles = [];
 let scroll = 0;                 // total distance run
@@ -355,7 +399,8 @@ const START_BLOCK = Math.max(1, Math.min(COURSE.length,
 if (typeof window.addEventListener === 'function') window.addEventListener('hashchange', () => location.reload());
 
 // ---------- checkpoint ----------
-const CHECKPOINTS = [22, 41];   // a checkpoint sits right before each of these blocks
+const CHECKPOINTS = [22, 41, 75];   // a checkpoint sits right before each of these blocks
+const FIN_FROM = 75;            // from this checkpoint on: the SUPER cool future city
 const SUPER_FROM = 41;          // from this checkpoint on: EVEN cooler + the KEY CHANGE
 let cardSeen = false;           // the new-keys card was shown this session
 const COOL_FROM = 22;           // from this checkpoint on, everything is cooler
@@ -396,8 +441,9 @@ function reset(fromBlock = START_BLOCK) {
     finish.x -= shift;
   }
   coolT = fromBlock >= COOL_FROM ? 1 : 0;
+  newStats(fromBlock); currentSaved = false;
   superT = fromBlock >= SUPER_FROM ? 1 : 0;
-  cpFlash = 0; cpToast = 0; finish.crossed = false; finT = 0;
+  cpFlash = 0; cpToast = 0; finish.crossed = false; finT = fromBlock >= FIN_FROM ? 1 : 0;
 }
 reset();
 
@@ -430,12 +476,15 @@ function startScreen() {
     <p><span class="key">1</span> Basic Jump &nbsp;&nbsp; <span class="key">2</span> Leap &nbsp;&nbsp; <span class="key">3</span> High Jump</p>
     <p><span class="key">Shift</span>+<span class="key">1</span> Land on it &nbsp;&nbsp; <span class="key">Shift</span>+<span class="key">3</span> High jump &amp; land on it<br><small>(kitty hops off by herself)</small></p>
     <p><span class="key">3</span> then <span class="key">4</span> Very high block: jump, grab the edge, then quickly climb up</p>
-    <div class="go">Press <span class="key">1</span> to start</div>`);
+    <div class="go">Press <span class="key">1</span> to start</div>
+    <button class="tutbtn" id="tutbtn">New here? Press <span class="key">T</span> for the Tutorial</button>`);
+  const b = document.getElementById('tutbtn');
+  if (b) b.addEventListener('pointerdown', e => { e.stopPropagation(); press('T'); });
 }
 startScreen();
 
 function updateHud() {
-  document.getElementById('hud').textContent = `Best: ${best} / ${COURSE.length}`;
+  document.getElementById('hud').textContent = tutorial ? 'Tutorial' : `Best: ${best} / ${COURSE.length}`;
   document.getElementById('prog').style.width = (passedCount / COURSE.length * 100) + '%';
 }
 updateHud();
@@ -453,28 +502,48 @@ function press(k) {
     if (stateTime > 0.6) { state = 'run'; stateTime = 0; hideOverlay(); }
     return;
   }
+  if (state === 'paused') return;
+  if (state === 'tut' && tut.need === 'GO') {       // tutorial message: any key goes on
+    if (stateTime < 0.4) return;
+    state = 'run'; hideTip(); const f = tutOnGo; tutOnGo = null; if (f) f();
+    return;
+  }
+  if (state === 'tut') {                            // tutorial pause: only the right key goes on
+    const m = keysNew() ? NEW_KEYS[k] : k;
+    if (m !== tut.need) { tipNudge(); return; }
+    state = 'run'; hideTip(); tutGo = true;
+  }
+  if (k === 'T' && (state === 'start' || state === 'over' || state === 'done') && stateTime > 0.4) {   // start the tutorial
+    tutorial = true; tutSeen = {}; tutPractice = null; tutGuided = 0; lastCheckpoint = 0; cardSeen = false;
+    reset(START_BLOCK); state = 'run'; stateTime = 0; hideOverlay(); updateHud();
+    return;
+  }
   if (state === 'start' || state === 'over' || state === 'done') {
     if (k === '1' && stateTime > 0.4) {
+      if (state === 'done' && tutorial) { tutorial = false; cardSeen = false; }   // tutorial done: now play for real
       if (state === 'done') lastCheckpoint = 0;         // finished: play again from the start
       const from = lastCheckpoint || START_BLOCK;
-      reset(from); stateTime = 0; updateHud();
+      reset(from); stateTime = 0; updateHud(); session.tries++;
       if (from >= SUPER_FROM && !cardSeen) showKeyCard();
       else { state = 'run'; hideOverlay(); }
     }
     return;
   }
   if (state !== 'run') return;
+  if (tutorial && !tutGo && !practiceActive()) return;   // tutorial: kitty only moves when asked (or in a practice run)
+  tutGo = false;
   k = keysNew() ? NEW_KEYS[k] : k;                    // after the key change, keys mean new moves
   if (!k || !MOVE_KEYS.has(k)) return;
   if (k === 'DOWN') {                                 // Climb Down: only on a block too high to hop off
     if (cat.onBlock && TYPES[cat.onBlock.type].tooHigh && !cat.air && !cat.downQueued) {
-      cat.downQueued = true; beep(700, 500, 0.12, 'triangle', 0.08);
+      cat.downQueued = true; beep(700, 500, 0.12, 'triangle', 0.08); addMove('Climb Down');
     }
     return;
   }
   if (k === 'LL' && !cat.onBlock) return;            // Long Leap only works from up on a block
   if (k === '4') {
     if (cat.hang) {                                   // climb up!
+      stats.climbReact.push(clock - cat.hang.start); addMove('Climb Up');
       cat.climbing = { o: cat.hang.o, t: 0 }; cat.hang = null;
       beep(420, 840, 0.25, 'triangle', 0.1);
     }
@@ -493,6 +562,10 @@ function press(k) {
         o.cleared = true;
         const T = alt ? t.altT : t.T;
         const ideal = alt ? t.altT - (LAND_SPOT + FRONT) / SPEED : t.ideal;
+        const mv = alt ? (t.alt === 'LL' ? 'Long Leap' : t.climb ? 'Jump On Top' : 'Leap Across')
+                       : t.wallRun ? 'Wallrun' : t.climb ? 'Grab the Edge' : t.name;
+        addTiming(tu - ideal, mv); addMove(mv);
+        if (o.chain && o.deadline > 0) stats.pairs++;
         if (tu > ideal) { cat.queued = o; cat.queuedIdeal = ideal; cat.queuedAlt = alt; }   // early: wait for the perfect moment
         else launch(o.type, T - (ideal - tu), o, alt); // late: quicker, steeper jump that lands in the same spot
       } else {
@@ -513,6 +586,11 @@ addEventListener('keydown', e => {
   const k = e.shiftKey ? 'S' + d : d;
   e.preventDefault(); press(k);
 });
+addEventListener('keydown', e => { if (e.code === 'KeyT' && !e.repeat) press('T'); });
+addEventListener('keydown', e => {                   // S: stats on the Oops / You did it screens
+  if (e.code !== 'KeyS' || e.repeat || (state !== 'over' && state !== 'done' && state !== 'paused')) return;
+  if (document.getElementById('statsback')) backToScreen(); else showStats(makeSnap(), true);
+});
 addEventListener('keydown', e => {                   // the new-keys card also closes with Space / Enter
   if (state === 'card' && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); press('1'); }
 });
@@ -531,10 +609,11 @@ function showKeyCard() {
     <div class="go">Press any key to go</div>`);
 }
 canvas.addEventListener('pointerdown', () => press('1'));
-overlay.addEventListener('pointerdown', () => press('1'));
+overlay.addEventListener('pointerdown', () => { if (!document.getElementById('statsback')) press('1'); });   // not while reading stats
 
 // arc from height h0 to h1 with an extra bump A in the middle
 function jumpArc(type, T, h0, h1, A) {
+  if (state === 'run' && stats) { stats.jumps++; stats.airStart = stats.time; stats.airMove = stats.lastMove; }
   cat.onBlock = null; cat.queuedAlt = false;
   cat.air = true; cat.tAir = 0; cat.T = T; cat.h0 = h0; cat.h1 = h1; cat.A = A; cat.jumpType = type; cat.queued = null;
 }
@@ -569,6 +648,7 @@ function launch(type, T, target, alt) {
 // The cat never gets hurt: it just stops safely in front of the block.
 // floor: height to stay at (e.g. on top of a block); back: how far to step back (px, negative)
 function crash(msg, floor, back) {
+  if (state === 'run') { session.oops++; stats.stoppedAt = passedCount + 1; stats.reason = msg; }
   if (floor === undefined && cat.onBlock && !cat.air) { floor = cat.h; back = 0; }   // standing up on a block: stay there
   state = 'crash'; stateTime = 0;
   crashMsg = msg;
@@ -600,9 +680,315 @@ function surfaceUnderCat() {
   return 0;
 }
 
+// ---------- pause ----------
+let pausedFrom = null;
+function togglePause() {
+  const pb = document.getElementById('pausebtn');
+  if (state === 'paused' || state === 'run' || state === 'tut') pb.textContent = state === 'paused' ? '⏸' : '▶';
+  if (state === 'paused') {                          // keep going
+    state = pausedFrom; pausedFrom = null; statsBack = ''; hideOverlay();
+    if (state === 'tut') document.getElementById('tip').classList.remove('hidden');
+    return;
+  }
+  if (state !== 'run' && state !== 'tut') return;
+  pausedFrom = state; state = 'paused'; stateTime = 0;
+  document.getElementById('tip').classList.add('hidden');
+  showPauseMenu();
+}
+function showPauseMenu() {
+  statsBack = '';
+  showOverlay(`<h1>⏸ Paused</h1>
+    <p>Blocks cleared: ${passedCount} / ${COURSE.length} · run time ${fmtTime(stats.time)}</p>
+    <button class="tutbtn" id="resumebtn">▶ Keep going <span class="key">P</span></button><br>
+    <button class="tutbtn" id="pstatsbtn">📊 Stats so far <span class="key">S</span></button><br>
+    ${lastCheckpoint ? '<button class="tutbtn" id="restartcp">↺ Restart from the checkpoint</button><br>' : ''}
+    <button class="tutbtn" id="restartall">↺ Restart from the beginning</button>`);
+  hookPauseBtns();
+}
+function hookPauseBtns() {
+  onBtn('resumebtn', togglePause);
+  onBtn('pstatsbtn', () => showStats(makeSnap(), true));
+  const restart = from => {
+    pausedFrom = null; hideTip(); tutPractice = null; document.getElementById('pausebtn').textContent = '⏸';
+    if (!from) lastCheckpoint = 0;
+    reset(from || START_BLOCK); state = 'run'; stateTime = 0; hideOverlay(); updateHud(); session.tries++;
+  };
+  onBtn('restartcp', () => restart(lastCheckpoint));
+  onBtn('restartall', () => restart(0));
+}
+document.getElementById('pausebtn').addEventListener('pointerdown', e => { e.stopPropagation(); togglePause(); });
+addEventListener('keydown', e => {
+  if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) { e.preventDefault(); togglePause(); }
+});
+addEventListener('blur', () => { if (state === 'run') togglePause(); });   // switched tabs: pause by itself
+
+// ---------- the stats screen + saved runs ----------
+const STATS_BTN = `<br><button class="tutbtn" id="statsbtn">📊 Stats <span class="key">S</span></button>
+  <button class="tutbtn" id="savedbtn" style="display:none"></button>`;
+let statsBack = '', savedRuns = [];
+try { savedRuns = JSON.parse(localStorage.getItem('allieParkour_saved') || '[]'); } catch (e) { savedRuns = []; }
+function hookStatsBtn() {
+  const b = document.getElementById('statsbtn');
+  if (b) b.addEventListener('pointerdown', e => { e.stopPropagation(); showStats(makeSnap(), true); });
+  const sv = document.getElementById('savedbtn');
+  if (sv && savedRuns.length) {
+    sv.style.display = ''; sv.textContent = `⭐ Saved runs (${savedRuns.length})`;
+    sv.addEventListener('pointerdown', e => { e.stopPropagation(); showSaved(); });
+  }
+}
+function backToScreen() { panel.innerHTML = statsBack; statsBack = ''; hookStatsBtn(); if (state === 'paused') hookPauseBtns(); }
+function onBtn(id, fn) { const b = document.getElementById(id); if (b) b.addEventListener('pointerdown', e => { e.stopPropagation(); fn(); }); }
+// everything about this run, frozen so it can be saved
+function makeSnap() {
+  const st = stats;
+  return Object.assign(JSON.parse(JSON.stringify(st)), {
+    passed: passedCount, total: COURSE.length, finished: state === 'done', tutorial,
+    tries: session.tries, oops: session.oops, best, when: new Date().toLocaleString(),
+  });
+}
+const fmtTime = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
+function showStats(st, current) {
+  if (!statsBack) statsBack = panel.innerHTML;
+  const cleared = st.passed - (st.from - 1);
+  const acc = st.presses ? Math.round(st.perfect / st.presses * 100) : 0;
+  const cr = st.climbReact, fast = cr.length ? Math.min(...cr) : 0, avg = cr.length ? cr.reduce((a, b) => a + b, 0) / cr.length : 0;
+  const total = Object.values(st.moves).reduce((a, b) => a + b, 0);
+  const box = (v, label) => `<div class="stat"><b>${v}</b><span>${label}</span></div>`;
+  const moves = Object.entries(st.moves).sort((a, b) => b[1] - a[1]).map(([n, c]) => `<span>${n} × ${c}</span>`).join('') || '<span>No moves yet</span>';
+  panel.innerHTML = `<h1>📊 ${current ? 'Run Stats' : 'Saved Run'}</h1>
+    ${current ? '' : `<p>${st.when}${st.finished ? ' · finished! 🏁' : ''}${st.tutorial ? ' · tutorial' : ''}</p>`}
+    <div class="stats">
+      ${box(fmtTime(st.time), 'run time')}
+      ${box(cleared, `blocks cleared this run${st.from > 1 ? ` (from block ${st.from})` : ''}`)}
+      ${box(`${st.passed} / ${st.total}`, 'how far you got')}
+      ${box(Math.round(st.dist / 50) + ' m', 'distance run')}
+      ${box(st.air.toFixed(1) + ' s', `in the air (${st.time ? Math.round(st.air / st.time * 100) : 0}% of the run)`)}
+      ${box(total, 'moves done')}
+      ${box(st.perfect, '⭐ perfect timing')}
+      ${box(st.early, 'early presses')}
+      ${box(st.late, 'late presses')}
+      ${box(acc + '%', 'perfect accuracy')}
+      ${box(st.bestStreak, 'best perfect streak')}
+      ${box(st.pairs, 'quick pairs made')}
+      ${box(cr.length ? Math.round(fast * 1000) + ' ms' : '–', 'fastest climb-up')}
+      ${box(cr.length ? Math.round(avg * 1000) + ' ms' : '–', 'average climb-up')}
+      ${box(st.checkpoints, 'checkpoints reached')}
+      ${box(st.tries, 'tries this visit')}
+      ${box(st.oops, 'oopses this visit')}
+      ${box(`${st.best} / ${st.total}`, 'best ever')}
+    </div>
+    ${st.stoppedAt ? `<h2>Stopped at block ${st.stoppedAt}: ${st.reason}</h2>` : ''}
+    ${recordsHtml(st, box)}
+    <h2>Moves</h2><div class="moves">${moves}</div>
+    ${accHtml(st)}
+    <br>${current ? `<button class="tutbtn" id="savebtn">${currentSaved ? 'Saved! ✓' : '💾 Save this run'}</button>` : ''}
+    ${current ? '' : '<button class="tutbtn" id="savedlist">⭐ All saved runs</button>'}
+    <button class="tutbtn" id="statsback">← Back</button>`;
+  onBtn('statsback', backToScreen);
+  onBtn('savedlist', showSaved);
+  onBtn('savebtn', () => {
+    if (currentSaved) return;
+    savedRuns.unshift(st); savedRuns = savedRuns.slice(0, 30);
+    localStorage.setItem('allieParkour_saved', JSON.stringify(savedRuns));
+    currentSaved = true; document.getElementById('savebtn').textContent = 'Saved! ✓';
+    beep(660, 990, 0.2, 'triangle', 0.08);
+  });
+}
+// per-move timing: how far off the perfect moment each press was
+const msOff = d => Math.round(Math.abs(d) * 1000);
+function moveAcc(st) {
+  return Object.entries(st.timing || {}).map(([name, ds]) => ({
+    name, n: ds.length,
+    avg: ds.reduce((a, d) => a + Math.abs(d), 0) / ds.length,
+    pct: Math.round(ds.filter(d => Math.abs(d) <= 0.06).length / ds.length * 100),
+    lean: ds.reduce((a, d) => a + d, 0) / ds.length,
+  }));
+}
+function recordsHtml(st, box) {
+  const acc = moveAcc(st), moves = Object.entries(st.moves || {});
+  if (!acc.length && !moves.length) return '';
+  const byAvg = acc.slice().sort((a, b) => a.avg - b.avg);
+  let closest = null, furthest = null;
+  for (const [name, ds] of Object.entries(st.timing || {})) for (const d of ds) {
+    if (!closest || Math.abs(d) < Math.abs(closest.d)) closest = { name, d };
+    if (!furthest || Math.abs(d) > Math.abs(furthest.d)) furthest = { name, d };
+  }
+  const all = Object.values(st.timing || {}).flat(), lean = all.length ? all.reduce((a, d) => a + d, 0) / all.length : 0;
+  const most = moves.slice().sort((a, b) => b[1] - a[1])[0], least = moves.slice().sort((a, b) => a[1] - b[1])[0];
+  const cr = st.climbReact || [];
+  return `<h2>Records</h2><div class="stats">
+    ${byAvg.length ? box(byAvg[0].name, `🎯 most accurate move (${msOff(byAvg[0].avg)} ms off on average)`) : ''}
+    ${byAvg.length > 1 ? box(byAvg[byAvg.length - 1].name, `😅 least accurate move (${msOff(byAvg[byAvg.length - 1].avg)} ms off on average)`) : ''}
+    ${closest ? box(msOff(closest.d) + ' ms', `closest press to perfect (${closest.name})`) : ''}
+    ${furthest ? box(msOff(furthest.d) + ' ms', `furthest from perfect (${furthest.name}, ${furthest.d > 0 ? 'early' : 'late'})`) : ''}
+    ${most ? box(most[0], `most used move (× ${most[1]})`) : ''}
+    ${least && moves.length > 1 ? box(least[0], `least used move (× ${least[1]})`) : ''}
+    ${all.length ? box(msOff(lean) + ' ms', `you press ${lean >= 0 ? 'early' : 'late'} on average`) : ''}
+    ${cr.length ? box(Math.round(Math.max(...cr) * 1000) + ' ms', 'slowest climb-up') : ''}
+    ${st.longAir ? box(st.longAir.toFixed(2) + ' s', `longest time in the air (${st.longAirMove})`) : ''}
+    ${box(((st.maxH || 0) / 50).toFixed(1) + ' m', 'highest point reached')}
+    ${box(st.jumps || 0, 'times off the ground')}
+    ${box(Object.keys(st.moves || {}).length, 'different moves used')}
+  </div>`;
+}
+function accHtml(st) {
+  const acc = moveAcc(st).sort((a, b) => b.pct - a.pct || a.avg - b.avg);
+  if (!acc.length) return '';
+  return `<h2>Accuracy by move</h2><div class="moves">${acc.map(a =>
+    `<span>${a.name}: ${a.pct}% ⭐ · ${msOff(a.avg)} ms off · ${Math.abs(a.lean) < 0.01 ? 'right on' : a.lean > 0 ? 'early' : 'late'}</span>`).join('')}</div>`;
+}
+function showSaved() {
+  if (!statsBack) statsBack = panel.innerHTML;
+  const rows = savedRuns.map((r, i) => `<button class="tutbtn" data-i="${i}" style="display:block;margin:8px auto;min-width:420px">
+      ${r.finished ? '🏁' : '⭐'} ${r.when} · ${r.passed}/${r.total} · ${fmtTime(r.time)} · ${r.presses ? Math.round(r.perfect / r.presses * 100) : 0}% perfect</button>`).join('');
+  panel.innerHTML = `<h1>⭐ Saved Runs</h1>${rows || '<p>No saved runs yet.</p>'}<br><button class="tutbtn" id="statsback">← Back</button>`;
+  onBtn('statsback', backToScreen);
+  panel.querySelectorAll('[data-i]').forEach(b => b.addEventListener('pointerdown', e => {
+    e.stopPropagation(); showStats(savedRuns[+b.dataset.i], false);
+  }));
+}
+
+// ---------- TUTORIAL: the real track, but it pauses before every move and tells you what to do ----------
+const tut = { need: null, key: '' };
+const TUT_TEXT = {
+  basic: ["This is a <b>Basic</b> block: small, with a round top. Press {K} to do a basic jump over it! The timing is nice and forgiving, so don't worry.",
+          "Remember, {K} clears the small round blocks.", "Another basic block! {K} hops right over it.", "Small and round? That's {K}."],
+  leap:  ["This long, low block is a <b>Leap</b>. A basic jump is too short to get across it, so press {K} to do a long, flat leap!",
+          "Long and low means leap: press {K}.", "Remember, {K} leaps over the long blue blocks.", "Leap time! Press {K}."],
+  high:  ["Whoa, a tall pillar! A basic jump can't get high enough. Press {K} for a <b>High Jump</b>.",
+          "Tall and skinny? That's a high jump: {K}.", "Remember, {K} clears the tall pillars.", "High jump! Press {K}."],
+  land:  ["This wide block is a platform. Press {K} to jump up and <b>land on it</b>. Kitty runs across and hops off the far end all by herself!",
+          "Wide platform: {K} lands on top.", "Remember, {K} jumps up and lands on the platforms.", "Land on it with {K}!"],
+  tower: ["A tall, wide platform! Press {K} to high jump and <b>land on top</b>. She hops off the other end by herself.",
+          "Tall platform: {K} gets you on top.", "Remember, {K} is a high jump that lands on top."],
+  towerAlt: ["You're up high, and there's a platform across the gap! Press {K} to <b>leap across</b> onto it. (If you ever miss, Kitty just drops down and you can jump on from the ground.)",
+          "From up here, {K} leaps across to the next platform.", "Leap across with {K}!"],
+  climb: ["This block is <b>very</b> high, too high to land on with a jump. Press {K} to jump up and <b>grab the edge</b>. Then you'll climb up!",
+          "Very high block: {K} to grab the edge.", "Remember, {K} jumps up and grabs the edge.", "Grab the edge with {K}!"],
+  hang:  ["She's hanging on the edge! Now press {K} to <b>climb up</b>. In the real game you have to be quick: only a quarter of a second!",
+          "Hanging! {K} to climb up.", "Quick, {K} to pull yourself up!", "Climb up with {K}!"],
+  climbAlt: ["You're on a platform right next to a very high block. Press {K} to jump straight on top. No hanging needed!",
+          "Shortcut: {K} jumps straight onto the very high block."],
+  bar:   ["See the bar? Press {K} to leap up and <b>grab it</b>. Kitty swings forward and lets go all by herself! (Miss it and she just drops down and keeps running.)",
+          "Bar ahead! {K} to swing.", "Remember, {K} grabs the bar and swings.", "Swing time: {K}!"],
+  farAlt: ["That gap is huge! Only a <b>Long Leap</b> can make it, and it only works from up on a block. Press {K}!",
+          "Big gap: {K} for a Long Leap.", "Remember, {K} long leaps across from up high.", "Long Leap! Press {K}."],
+  vault: ["This yellow block can't be jumped over, so you have to <b>Con</b> it! Press {K}: her front paws go on top, then her back paws push off.",
+          "Yellow block: {K} to con it.", "Remember, {K} vaults over the yellow blocks.", "Con it with {K}!"],
+  upbar: ["A bar with a super tall wall behind it! Press {K} to <b>Upswing</b>. She lets go further forward and flies UP to the wall's edge.",
+          "Bar and a tall wall: {K} to upswing.", "Remember, {K} swings you up to the wall.", "Upswing! Press {K}."],
+  wall:  ["A super tall wall and no bar! Press {K} to <b>Wallrun</b>. She jumps at the wall, pushes herself up it, and grabs the edge.",
+          "Tall wall, no bar: {K} to wallrun.", "Remember, {K} runs up the wall.", "Wallrun with {K}!"],
+  down:  ["This block is way too high to hop off! Press {K} to <b>Climb Down</b>. She hangs off the edge, then drops down safely.",
+          "Too high to hop off: {K} to climb down.", "Remember, {K} climbs down.", "Climb down with {K}!"],
+};
+// every reminder list also gets some encouragement
+for (const lines of Object.values(TUT_TEXT)) lines.splice(1, 0, "You know this block! Press {K}.", ...lines.splice(1), "You've got this one: {K}!");
+let tutPractice = null, tutGuided = 0, tutOnGo = null;   // practice: a few blocks with no help
+
+// a message that waits for any key, then runs onGo
+function tutSay(html, onGo) {
+  tut.need = 'GO'; tut.key = ''; tutOnGo = onGo || null;
+  document.getElementById('tiptext').innerHTML = html;
+  document.getElementById('tipoops').textContent = '';
+  document.getElementById('tipnow').innerHTML = 'Press any key to go';
+  document.getElementById('tip').classList.remove('hidden', 'shake');
+  state = 'tut'; stateTime = 0;
+}
+// which tutorial lessons a block needs (all must be learned before it can be in a practice run)
+function tutKinds(o, prev) {
+  const t = TYPES[o.type], ks = [];
+  if (t.bar) ks.push(t.up ? 'upbar' : 'bar');
+  else if (t.wallRun && prev && TYPES[prev.type].up) {}           // reached by the upswing
+  else if (o.adjacent && t.alt) ks.push((t.kind || o.type) === 'far' ? 'farAlt' : t.climb ? 'climbAlt' : 'towerAlt');
+  else ks.push(t.wallRun ? 'wall' : t.climb ? 'climb' : (t.kind || o.type));
+  if (t.climb && !(o.adjacent && t.alt && !t.wallRun)) ks.push('hang');
+  if (t.tooHigh) ks.push('down');
+  return ks;
+}
+function practiceActive() { return !!tutPractice && passedCount < tutPractice.end; }
+// after a few guided blocks: if the next few are all blocks she knows, let her try them on her own
+function tutMaybePractice(o) {
+  if (tutPractice || tutGuided < 4 || cat.air || cat.onBlock) return false;
+  const i = obstacles.indexOf(o), t = TYPES[o.type];
+  if (timeUntil(o) < (t.altEarly || t.early) + 0.15) return false;
+  let j = i;
+  while (j - i < 2 || (obstacles[j + 1] && (obstacles[j + 1].adjacent || obstacles[j + 1].chain) && j - i < 4)) j++;
+  const run = obstacles.slice(i, j + 1);
+  if (run.length < 3 || run.length > 5) return false;
+  if (!run.every((b, k) => tutKinds(b, obstacles[i + k - 1]).every(kd => tutSeen[kd]))) return false;
+  const first = passedCount + 1;
+  tutPractice = { start: first, end: first + run.length - 1 };
+  const lines = ["You know all of these blocks! Try to pass the next {N} blocks on your own.",
+                 "Your turn! No help for the next {N} blocks. You can do it!",
+                 "Let's see what you've got: pass the next {N} blocks all by yourself!"];
+  const n = tutSeen.practice = (tutSeen.practice || 0) + 1;
+  tutSay(lines[(n - 1) % lines.length].replace('{N}', run.length));
+  return true;
+}
+// a practice block went wrong: say what happened, then try those blocks again
+function tutRetry() {
+  hideOverlay();
+  tutSay(`<b>Almost!</b> ${crashMsg} Let's try those blocks again.`, () => {
+    reset(tutPractice.start); state = 'run'; stateTime = 0; updateHud();
+  });
+}
+function tutPause(move, kind, o, chain) {
+  tutGuided++;
+  const isNew = o ? o.newKeys : keysNew();
+  const lines = TUT_TEXT[kind] || ['Press {K}!'];
+  const n = tutSeen[kind] = (tutSeen[kind] || 0) + 1;
+  let text = n === 1 ? lines[0] : lines[1 + (n - 2) % (lines.length - 1)];
+  const K = keyHtml(move, isNew);
+  text = text.split('{K}').join(K);
+  if (chain) text = `<b>Two in a row!</b> ${text} <small>(In the real game you only get ${chain} seconds after you land, so be quick!)</small>`;
+  tut.need = move; tut.key = K;
+  document.getElementById('tiptext').innerHTML = text;
+  document.getElementById('tipoops').textContent = '';
+  document.getElementById('tipnow').innerHTML = `Press ${K} now`;
+  const tip = document.getElementById('tip'); tip.classList.remove('hidden', 'shake');
+  state = 'tut'; stateTime = 0;
+}
+function tipNudge() {
+  document.getElementById('tipoops').innerHTML = `Not that one! Try ${tut.key}`;
+  const tip = document.getElementById('tip'); tip.classList.remove('shake'); void tip.offsetWidth; tip.classList.add('shake');
+  beep(300, 250, 0.1, 'sine', 0.06);
+}
+function hideTip() { document.getElementById('tip').classList.add('hidden'); }
+function tutCheck() {
+  if (!tutorial || state !== 'run') return;
+  if (tutPractice && passedCount >= tutPractice.end && !cat.air && !cat.hang && !cat.climbing && !cat.swing && !cat.down && !cat.wr && !cat.onBlock) {
+    const n = tutPractice.end - tutPractice.start + 1;
+    tutPractice = null; tutGuided = 0;
+    const yay = ['Nice job! 🎉 You passed all {N} by yourself!', 'Wow, you did it! 🌟 All {N} blocks, no help!', 'Amazing! 🎉 You really know your moves!'];
+    const c = tutSeen.yay = (tutSeen.yay || 0) + 1;
+    tutSay(yay[(c - 1) % yay.length].replace('{N}', n));
+    return;
+  }
+  if (practiceActive()) return;                     // practice run: no help
+  if (cat.hang && !cat.hang.tut) { cat.hang.tut = true; tutPause('4', 'hang', cat.hang.o); return; }
+  const ob = cat.onBlock;
+  if (ob && !cat.air && TYPES[ob.type].tooHigh && !cat.downQueued && !ob.tutDown && ob.x + TYPES[ob.type].w - CAT_X < 110) {
+    ob.tutDown = true; tutPause('DOWN', 'down', ob); return;
+  }
+  if (cat.air || cat.queued || cat.hang || cat.climbing || cat.swing || cat.down || cat.wr) return;
+  const o = obstacles.find(b => !b.passed && !b.cleared);
+  if (!o || o.tutAsked) return;
+  if (tutMaybePractice(o)) return;
+  const t = TYPES[o.type], tu = timeUntil(o), chain = o.chain && !ob ? o.chain : 0;
+  let move = null, kind = null;
+  if (t.bar) { if (ob && tu <= t.ideal + 0.02) { move = t.key; kind = t.up ? 'upbar' : 'bar'; } }
+  else if (o.adjacent && ob && t.alt) {
+    if (tu <= Math.min(t.altT - (LAND_SPOT + FRONT) / SPEED, (t.altEarly || t.early) - 0.01)) { move = t.alt; kind = (t.kind || o.type) === 'far' ? 'farAlt' : t.climb ? 'climbAlt' : 'towerAlt'; }
+  } else if (!ob && tu <= t.ideal) { move = t.key; kind = t.wallRun ? 'wall' : t.climb ? 'climb' : (t.kind || o.type); }
+  if (move) { o.tutAsked = true; tutPause(move, kind, o, chain); }
+}
+
 // ---------- update ----------
 function update(dt) {
   stateTime += dt;
+  document.getElementById('pausebtn').classList.toggle('hidden', !(state === 'run' || state === 'tut' || state === 'paused'));
+  if (state === 'tut' || state === 'paused') return;   // tutorial pause / paused: everything (and the timers) freeze
   clock += dt;
   cat.blink = Math.max(0, cat.blink - dt);
   if (Math.random() < dt * 0.3) cat.blink = 0.15;
@@ -619,13 +1005,14 @@ function update(dt) {
     cat.crashX += (cat.crashTarget - cat.crashX) * Math.min(1, dt * 6);
     cat.h = Math.max(cat.crashFloor || 0, cat.h - 260 * dt);
     cat.tailLift += (0 - cat.tailLift) * Math.min(1, dt * 8);
+    if (stateTime > 0.9 && tutorial && tutPractice) { tutRetry(); return; }
     if (stateTime > 0.9) {
       state = 'over'; stateTime = 0;
       showOverlay(`<h1>Oops!</h1><p>${crashMsg}</p>
         <p>Blocks cleared: ${passedCount} / ${COURSE.length}</p>
         ${lastCheckpoint ? '<p>✨ You\'ll start again at the checkpoint ✨</p>' : ''}
         ${keysNew() ? '<p><small>Keys: ' + NEW_KEY_ROWS.map(([k, n]) => `<span class="key">${k[0] === 'S' ? '⇧' + k[1] : k}</span> ${n}`).join(' &nbsp; ') + '</small></p>' : ''}
-        <div class="go">Press <span class="key">1</span> to try again</div>`);
+        <div class="go">Press <span class="key">1</span> to try again</div>${STATS_BTN}`); hookStatsBtn();
     }
     return;
   }
@@ -647,6 +1034,7 @@ function update(dt) {
     move = (smooth(Math.min(1, d.t / DOWN_T)) - k0) * (6 + HANG_GAP);
   }
   scroll += move;
+  if (state === 'run') { stats.time += dt; stats.dist += move; if (cat.air) stats.air += dt; stats.maxH = Math.max(stats.maxH, cat.h); }
   if (!cat.hang && !cat.climbing && !cat.swing && !cat.down && !cat.wr) cat.p = (cat.p + move / (STRIDE * CS)) % 1;   // planted paws move exactly with the ground
   if (state !== 'run' && state !== 'done') return;
 
@@ -656,9 +1044,10 @@ function update(dt) {
     f.x -= move;
     if (!f.reached && f.x <= CAT_X) {               // CHECKPOINT!
       if (f.block === SUPER_FROM && !cardSeen) card = true;
-      f.reached = true; f.at = clock; lastCheckpoint = f.block; cpFlash = 1; cpToast = 2.6; cpTitle = 'CHECKPOINT!';
+      f.reached = true; f.at = clock; lastCheckpoint = f.block; stats.checkpoints++; cpFlash = 1; cpToast = 2.6; cpTitle = 'CHECKPOINT!';
       cpText = f.block === COOL_FROM ? 'Everything just got cooler ✨'
-             : f.block === SUPER_FROM ? 'Everything just got EVEN cooler 🌌' : 'You\'ll restart here now ✨';
+             : f.block === SUPER_FROM ? 'Everything just got EVEN cooler 🌌'
+             : f.block === FIN_FROM ? 'Everything just got SUPER cool 🏙️' : 'You\'ll restart here now ✨';
       [523, 659, 784, 1047].forEach((n, i) => setTimeout(() => beep(n, n * 1.01, 0.22, 'triangle', 0.1), i * 90));
     }
   }
@@ -668,7 +1057,7 @@ function update(dt) {
     finish.crossed = true; finish.at = clock; cpFlash = 1; cpToast = 2.6; cpTitle = 'FINISH!'; cpText = 'You did it!';
     [523, 659, 784, 1047, 1319].forEach((n, i) => setTimeout(() => beep(n, n * 1.01, 0.3, 'triangle', 0.11), i * 110));
   }
-  if (finish.crossed) finT = Math.min(1, finT + dt * 0.7);
+  if (finish.crossed || flags.some(f => f.block === FIN_FROM && f.reached)) finT = Math.min(1, finT + dt * 0.7);
   if (flags.some(f => f.block === COOL_FROM && f.reached)) coolT = Math.min(1, coolT + dt * 1.2);
   if (flags.some(f => f.block === SUPER_FROM && f.reached)) superT = Math.min(1, superT + dt * 0.9);
   cpFlash = Math.max(0, cpFlash - dt * 1.6);
@@ -692,7 +1081,7 @@ function update(dt) {
     const w = cat.wr, wt = TYPES[w.o.type];
     w.t += dt;
     cat.h = lerp(w.h0, wt.h - HANG_DROP, smooth(Math.min(1, w.t / WR_T)));
-    if (w.t >= WR_T) { cat.wr = null; cat.hang = { o: w.o, until: clock + CLIMB_WINDOW }; beep(300, 200, 0.06, 'sine', 0.1); }
+    if (w.t >= WR_T) { cat.wr = null; cat.hang = { o: w.o, until: clock + CLIMB_WINDOW, start: clock }; beep(300, 200, 0.06, 'sine', 0.1); }
   }
   // climbing up onto the top
   if (cat.climbing) {
@@ -759,11 +1148,12 @@ function update(dt) {
       beep(330, 520, 0.18, 'triangle', 0.08);
     } else if (u >= 1 && cat.climbTarget) {    // grabbed the edge!
       cat.air = false; cat.h = cat.h1;
-      cat.hang = { o: cat.climbTarget, until: clock + CLIMB_WINDOW };
+      cat.hang = { o: cat.climbTarget, until: clock + CLIMB_WINDOW, start: clock };
       cat.climbTarget = null; cat.release = null; cat.swingX = 0;
       beep(300, 200, 0.06, 'sine', 0.1);
     } else if (u >= 1) {
       cat.air = false; cat.h = cat.h1; cat.squash = 0.18;
+      { const a = stats.time - stats.airStart; if (a > stats.longAir) { stats.longAir = a; stats.longAirMove = stats.airMove || 'Hop'; } }
       cat.release = null; cat.swingX = 0; cat.dropFlip = false; cat.vaultTarget = null;
       cat.onBlock = cat.mount || null; cat.mount = null; cat.downQueued = false;
       cat.p = 0;                               // front paws touch down first
@@ -801,7 +1191,7 @@ function update(dt) {
     const t = TYPES[o.type];
     if (!o.passed && o.x + t.w < CAT_X - REAR) {
       o.passed = true; passedCount++; updateHud();
-      if (passedCount > best && START_BLOCK === 1) { best = passedCount; localStorage.setItem('allieParkour_best', best); updateHud(); }
+      if (passedCount > best && START_BLOCK === 1 && !tutorial) { best = passedCount; localStorage.setItem('allieParkour_best', best); updateHud(); }
     }
     if (!t.noCollide && !o.cleared && !o.passed && pastLate(o) && o.x + t.w > CAT_X - REAR + 4 && (cat.h < t.h - 4 || t.noJump)) {
       crash(t.noJump ? `Kitty can't jump over that one! Press ${keyHtml(t.key, o.newKeys)} to con (vault) it.`
@@ -813,13 +1203,15 @@ function update(dt) {
   // running dust
   if (!cat.air && !cat.hang && !cat.climbing && !cat.down && !cat.wr && Math.random() < dt * 6) dust(CAT_X - 30, GROUND - cat.h, 1);
 
+  tutCheck();
+
   // finished: every block passed and every checkpoint flag reached (give the last flag's message a moment)
   if (state === 'run' && finish.crossed && clock - finish.at > 2.8) {
-    state = 'done'; stateTime = 0;
+    state = 'done'; stateTime = 0; session.finishes++;
     beep(520, 1040, 0.4, 'triangle', 0.12);
-    showOverlay(`<h1>You did it!</h1><p>You cleared all ${COURSE.length} blocks.</p>
-      <p>More levels coming soon...</p>
-      <div class="go">Press <span class="key">1</span> to play again</div>`);
+    showOverlay(tutorial ? `<h1>Tutorial complete! 🎓</h1><p>You know every move now. Time to do it for real!</p>
+      <div class="go">Press <span class="key">1</span> to play</div>${STATS_BTN}` : `<h1>You did it!</h1><p>You cleared all ${COURSE.length} blocks.</p>
+      <div class="go">Press <span class="key">1</span> to play again</div>${STATS_BTN}`); hookStatsBtn();
   }
 }
 
