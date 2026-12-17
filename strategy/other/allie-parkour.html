@@ -9,6 +9,7 @@
   html, body { height: 100%; overflow: hidden; background: #3a6df0; }
   body { font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; color: #fff; user-select: none; }
   canvas { display: block; width: 100vw; height: 100vh; }
+  :root { --padH: 0px; }
 
   .back {
     position: fixed; top: 16px; left: 16px; z-index: 5;
@@ -63,13 +64,15 @@
   .modesw button { font-size: .8rem; padding: 4px 10px; }
   /* mobile / tablet */
   html.mobile, html.mobile body { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-  .pad { position: fixed; left: 50%; bottom: 1.2vh; transform: translateX(-50%); z-index: 6; display: flex; gap: 1vw; }
-  .pad.hidden { display: none; }
-  .padbtn { width: min(11.5vw, 120px); height: min(12.5vh, 100px); border: 0; border-radius: 18px; background: rgba(255,255,255,.92);
+  .pad { position: fixed; left: 0; right: 0; bottom: 0; height: var(--padH); z-index: 6; display: flex; gap: 1vw;
+         align-items: center; justify-content: center; background: linear-gradient(#2c1f6e, #1d1450); border-top: 3px solid #6a3fe0; }
+  .pad.hidden .padbtn { visibility: hidden; }   /* the strip stays, the buttons only show while playing */
+  html:not(.mobile) .pad { display: none; }
+  .padbtn { width: min(11.5vw, 120px); height: calc(var(--padH) - 16px); border: 0; border-radius: 18px; background: rgba(255,255,255,.92);
             color: #6a3fe0; font-family: inherit; box-shadow: 0 5px 0 rgba(70,40,160,.5); display: flex; flex-direction: column;
             align-items: center; justify-content: center; touch-action: none; }
-  .padbtn b { font-size: min(4.2vh, 2rem); font-weight: 900; line-height: 1; }
-  .padbtn small { font-size: min(1.7vh, .8rem); font-weight: 800; margin-top: 3px; white-space: nowrap; }
+  .padbtn b { font-size: min(calc(var(--padH) * .34), 2rem); font-weight: 900; line-height: 1; }
+  .padbtn small { font-size: min(calc(var(--padH) * .14), .8rem); font-weight: 800; margin-top: 3px; white-space: nowrap; }
   .padbtn.hit { transform: translateY(4px); box-shadow: 0 1px 0 rgba(70,40,160,.5); background: #e6dcff; }
   .padbtn.want { animation: want .8s ease-in-out infinite; background: #fff3a8; }
   @keyframes want { 50% { box-shadow: 0 5px 0 rgba(70,40,160,.5), 0 0 0 6px rgba(255,230,90,.85); } }
@@ -135,8 +138,12 @@ let S = 1, LW = 960;            // scale + logical width
 
 function resize() {
   const dpr = window.devicePixelRatio || 1;
+  // tablet mode: the tap buttons get their own strip under the game, so they never cover anything
+  const padH = MOBILE ? Math.round(Math.min(innerHeight * 0.15, 112)) : 0, h = innerHeight - padH;
+  document.documentElement.style.setProperty('--padH', padH + 'px');
+  canvas.style.height = h + 'px';
   canvas.width = innerWidth * dpr;
-  canvas.height = innerHeight * dpr;
+  canvas.height = h * dpr;
   S = canvas.height / LH;
   LW = canvas.width / S;
 }
@@ -777,6 +784,7 @@ function hookModeSwitches(onChange) {
 hookModeSwitches(() => {
   MOBILE = isTablet();
   document.documentElement.classList.toggle('mobile', MOBILE);
+  resize();
   padSig = 'x'; updatePad(); checkTurn();
   if (state === 'start') startScreen();             // redo the words (Tap / Press)
   else if (state === 'tut' && tut.need === 'GO') document.getElementById('tipnow').innerHTML = MOBILE ? 'Tap to go' : 'Press any key to go';
