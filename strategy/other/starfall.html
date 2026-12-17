@@ -799,7 +799,7 @@ body {
         </div>
         <div class="tut-row">
             <div class="keys"><span class="key">E</span><span class="key">R</span></div>
-            <div class="tut-label">After a safe landing, press <b>E</b> to get out. Press <b>R</b> to take off again (after a crash too)</div>
+            <div class="tut-label">After a safe landing, press <b>E</b> to get out. Press <b>R</b> to take off again (after a crash too). Walk back to your ship and press <b>E</b> to get in, or <b>R</b> to get in and take off</div>
             <button class="try-btn" data-try="land">TRY IT!</button>
         </div>
         <div class="tut-row">
@@ -1780,7 +1780,8 @@ function setMode(m) {
 addEventListener('keydown', e => {
     if (!sim || !sim.running) return;
     if (chal.dying) { e.preventDefault(); return; }   // no flying while the ship blows up
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].includes(e.key)) e.preventDefault();
+    // (Return and Space would otherwise also "press" whatever button was clicked last, like TRY IT!)
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Enter'].includes(e.key)) e.preventDefault();
     if (e.key === 'Escape') { if (!sim.challenge) closeSim(); return; }
     if (e.key === 'Shift' && !simKeys.Shift) { shiftDownAt = performance.now(); shiftUsed = false; }
     if (e.key.startsWith('Arrow') && simKeys.Shift) shiftUsed = true;
@@ -1831,6 +1832,7 @@ function resetShip() {
     useWorld('space');
 }
 function openSim(kind) {
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // so keys don't press the TRY IT! button again
     if (!sim) sim = buildSim();
     const h = TRY_HINTS[kind];
     resetShip();
@@ -2288,16 +2290,17 @@ function updatePlanetPrompt() {
     if (P.onFoot) {
         if (P.talk) setPrompt('');
         else if (P.pip.visible && P.player.position.distanceTo(P.pip.position) < 6) setPrompt('Press <b>T</b> to talk to Pip');
+        else if (nearShip()) setPrompt('Press <b>E</b> to get in · <b>R</b> to get in and take off');
         else setPrompt('');
         return;
     }
     setPrompt({
         fly: 'Press <b>L</b> to scan the ground',
         choose: '<b>Arrow keys</b> move the target · <b>Return</b> lands there · <b>L</b> cancels',
-        landing: '',
+        landing: 'Landing...',
         landed: 'Landed! Press <b>E</b> to get out · <b>R</b> to take off',
         crashed: 'Crash! You lost 1 heart. Press <b>R</b> to take off',
-        takeoff: ''
+        takeoff: 'Taking off...'
     }[P.state] || '');
 }
 
@@ -2306,10 +2309,19 @@ function planetKey(k) {
     const P = sim.planet;
     if (!P || sim.world !== 'planet') return;
     if (P.onFoot) {
+        if ((k === 'e' || k === 'r') && !P.talk && nearShip()) {   // get back in (and take off with R)
+            enterShip();
+            if (k === 'r') takeOff();
+            updatePlanetPrompt();
+            return;
+        }
         if (k === 't') talkKey();
         else if (k === ' ' && P.grounded && !P.talk) { P.vy = 8.5; P.grounded = false; }
         return;
     }
+    if (k === 'l' && P.state === 'takeoff') { P.scanQueued = true; return; }   // scan as soon as you're up
+    if (k === 'l' && (P.state === 'landed' || P.state === 'crashed')) { setPrompt('You are on the ground. Press <b>R</b> to take off first, then <b>L</b> to scan'); return; }
+    if (k === 'Enter' && P.state === 'fly') { setPrompt('Press <b>L</b> first to scan the ground, then <b>Return</b> to land'); return; }
     if (k === 'l' && P.state === 'fly') startChoosing();
     else if (k === 'l' && P.state === 'choose') { P.state = 'fly'; P.targetMesh.visible = false; }
     else if (k === 'Enter' && P.state === 'choose') startLanding();
@@ -2340,7 +2352,7 @@ function startLanding() {
 }
 function takeOff() {
     const P = sim.planet;
-    P.state = 'takeoff'; P.t = 0;
+    P.state = 'takeoff'; P.t = 0; P.scanQueued = false;
     P.from.copy(sim.ship.position);
     P.fromQ.copy(sim.ship.quaternion);
     P.toQ.setFromEuler(new THREE.Euler(0, shipYaw(), 0));
@@ -2361,6 +2373,21 @@ function exitShip(instant) {
     el.classList.remove('withhearts');
     if (trySavedHealth !== null) { chal.health = trySavedHealth; trySavedHealth = null; drawHearts(); }
     if (!instant) document.getElementById('simHint').innerHTML = TRY_HINTS.walk.text;
+}
+
+// walking near your ship
+function nearShip() {
+    const P = sim.planet, pl = P.player.position, sp = sim.ship.position;
+    return Math.hypot(pl.x - sp.x, pl.z - sp.z) < 7;
+}
+function enterShip() {
+    const P = sim.planet;
+    P.onFoot = false;
+    P.player.visible = false;
+    P.state = 'landed'; P.safe = true;
+    hideDialog(); P.talk = null;
+    document.getElementById('sim').classList.remove('onfoot');
+    document.getElementById('simHint').innerHTML = TRY_HINTS.land.text;
 }
 
 function clearPlanetBoom() {
@@ -2468,7 +2495,11 @@ function stepPlanet(dt, t) {
         model.userData.legs.forEach(l => l.rotation.x = 1.45 * k);
         flames.forEach(f => { f.visible = true; f.scale.set(1, 1, 0.8 + Math.random() * 0.3); });
         chaseCam();
-        if (P.t >= 1) { P.state = 'fly'; sim.cv.set(0, 0, 0); sim.vel.set(0, 0, 0); updatePlanetPrompt(); }
+        if (P.t >= 1) {
+            P.state = 'fly'; sim.cv.set(0, 0, 0); sim.vel.set(0, 0, 0);
+            if (P.scanQueued) { P.scanQueued = false; startChoosing(); }
+            updatePlanetPrompt();
+        }
     } else {   // landed or crashed: sitting on the ground
         flames.forEach(f => f.visible = false);
         chaseCam(15, 6);
