@@ -173,15 +173,16 @@
     .pg-skip { display: block; margin: 12px auto 0; background: none; border: 0; color: #fff; opacity: .8; cursor: pointer;
       font: 700 .9rem "Trebuchet MS", system-ui, sans-serif; text-decoration: underline; }
     .pg-skip:hover { opacity: 1; }
-    @media (hover: none) {   /* tablets: no hovering, so always show Play + Guide on the cards */
-      .game-card .play-overlay { opacity: 1 !important; transform: none !important; }
-      .pg-bubble { width: 340px; }
-    }
+    html.pg-tablet .game-card .play-overlay { opacity: 1 !important; transform: none !important; }   /* tablets can't hover */
+    html.pg-tablet .pg-bubble { width: 340px; }
     .pg-hub-guide { margin-top: 6px; font: 700 11px "Trebuchet MS", system-ui, sans-serif; color: #fff; border: 0; border-radius: 999px;
       padding: 3px 10px; cursor: pointer; background: linear-gradient(135deg, #5b5cf0, #b44fe0); }
     .pg-hub-guide:hover { filter: brightness(1.15); }
     .pg-step p { margin-top: 2px; line-height: 1.4; opacity: .95; }`;
   document.head.appendChild(css);
+  // 💻 / 📱 chosen on Allie's page (or in Parkour); if never chosen, go by the screen
+  const modeSaved = localStorage.getItem('allieParkour_mobile');
+  if (modeSaved !== null ? modeSaved === '1' : matchMedia('(hover: none)').matches) document.documentElement.classList.add('pg-tablet');
 
   // ---------- a "📖 Guide" button next to Play on each card: the guide for just that game ----------
   const ten = v => typeof v === 'number' ? v + ' / 10' : v;

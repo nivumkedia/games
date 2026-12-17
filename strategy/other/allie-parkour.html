@@ -55,6 +55,12 @@
   .pausebtn { position: fixed; top: 16px; left: 130px; z-index: 7; width: 44px; height: 40px; border: 0; border-radius: 99px;
               background: #fff; color: #6a3fe0; font-size: 1.1rem; font-weight: 900; cursor: pointer; box-shadow: 0 4px 0 rgba(70,40,160,.45); }
   .pausebtn.hidden { display: none; }
+  /* computer / tablet switch */
+  .modesw { display: inline-flex; background: rgba(255,255,255,.22); border: 2px solid rgba(255,255,255,.55); border-radius: 999px; padding: 3px; gap: 2px; }
+  .modesw button { font: inherit; font-weight: 800; font-size: .95rem; color: #fff; background: none; border: 0; border-radius: 999px; padding: 6px 14px; cursor: pointer; }
+  .modesw button.on { background: #fff; color: #6a3fe0; box-shadow: 0 2px 0 rgba(70,40,160,.4); }
+  .modecorner { position: fixed; top: 48px; right: 16px; z-index: 7; }
+  .modesw button { font-size: .8rem; padding: 4px 10px; }
   /* mobile / tablet */
   html.mobile, html.mobile body { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .pad { position: fixed; left: 50%; bottom: 1.2vh; transform: translateX(-50%); z-index: 6; display: flex; gap: 1vw; }
@@ -97,6 +103,7 @@
 <body>
 <canvas id="c"></canvas>
 <div class="pad hidden" id="pad"></div>
+<div class="modecorner"><div class="modesw"><button data-m="0">💻 Computer</button><button data-m="1">📱 Tablet</button></div></div>
 <div class="turn hidden" id="turn"><div>📱↻</div><p>Turn your tablet sideways to play!</p></div>
 <a class="back" href="allie.html#menu">← Back</a>
 <button class="pausebtn hidden" id="pausebtn" title="Pause (P)">⏸</button>
@@ -115,14 +122,14 @@
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
 // ---------- mobile / tablet mode: on-screen buttons instead of the keyboard ----------
-const MOBILE = (() => {
+let MOBILE = (() => {
   const q = new URLSearchParams(location.search).get('mobile');
   if (q === '1' || q === '0') { localStorage.setItem('allieParkour_mobile', q); return q === '1'; }
   const saved = localStorage.getItem('allieParkour_mobile');
   if (saved !== null) return saved === '1';
   return matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1;
 })();
-if (MOBILE) document.documentElement.classList.add('mobile');
+document.documentElement.classList.toggle('mobile', MOBILE);
 const LH = 540;                 // logical height; width depends on window
 let S = 1, LW = 960;            // scale + logical width
 
@@ -738,8 +745,7 @@ function buildPad() {
   }));
 }
 function updatePad() {
-  if (!MOBILE) return;
-  const show = state === 'run' || state === 'tut' || state === 'crash';
+  const show = MOBILE && (state === 'run' || state === 'tut' || state === 'crash');
   const want = state === 'tut' && tut.need && tut.need !== 'GO' ? phys(tut.need, keysNew()) : '';
   const sig = keysNew() + '|' + show + '|' + want;
   if (sig === padSig) return;
@@ -748,7 +754,34 @@ function updatePad() {
   pad.classList.toggle('hidden', !show);
   pad.querySelectorAll('.padbtn').forEach(b => b.classList.toggle('want', b.dataset.k === want));   // tutorial: glow the right one
 }
-if (MOBILE) { buildPad(); setInterval(updatePad, 100); }
+buildPad(); setInterval(updatePad, 100);
+// the 💻 / 📱 switch in the top right corner: changes mode right away
+// ---------- computer / tablet switch (shared with the games through localStorage) ----------
+const MODE_KEY = 'allieParkour_mobile';
+function isTablet() {
+  const v = localStorage.getItem(MODE_KEY);
+  return v !== null ? v === '1' : (matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1);
+}
+function modeSwitchHtml() {
+  return `<div class="modesw"><button data-m="0">💻 Computer</button><button data-m="1">📱 Tablet</button></div>`;
+}
+function hookModeSwitches(onChange) {
+  const paint = () => document.querySelectorAll('.modesw button').forEach(b => b.classList.toggle('on', (b.dataset.m === '1') === isTablet()));
+  document.querySelectorAll('.modesw button').forEach(b => {
+    if (b.dataset.hooked) return; b.dataset.hooked = 1;
+    b.addEventListener('pointerdown', e => e.stopPropagation());
+    b.addEventListener('click', e => { e.stopPropagation(); localStorage.setItem(MODE_KEY, b.dataset.m); paint(); if (onChange) onChange(); });
+  });
+  paint();
+}
+hookModeSwitches(() => {
+  MOBILE = isTablet();
+  document.documentElement.classList.toggle('mobile', MOBILE);
+  padSig = 'x'; updatePad(); checkTurn();
+  if (state === 'start') startScreen();             // redo the words (Tap / Press)
+  else if (state === 'tut' && tut.need === 'GO') document.getElementById('tipnow').innerHTML = MOBILE ? 'Tap to go' : 'Press any key to go';
+  else if (state === 'tut') document.getElementById('tipnow').innerHTML = `${MOBILE ? 'Tap' : 'Press'} ${tut.key} now`;
+});
 // turn the tablet sideways: the course needs a wide screen
 function checkTurn() {
   const portrait = MOBILE && innerHeight > innerWidth;
