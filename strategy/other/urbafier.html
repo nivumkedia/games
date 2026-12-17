@@ -200,6 +200,9 @@
         .build-item-cost { font-size: 13px; font-weight: 800; color: #E65100; background: #FFF3E0; padding: 5px 10px; border-radius: 10px; }
         .build-item.locked-item { opacity: 0.45; cursor: not-allowed; }
         .lv-badge { font-size: 10px; color: #aaa; font-weight: 600; }
+        .build-item-cost:empty { display: none; }
+        .crop-feats { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+        .crop-feats span { font-size: 10px; font-weight: 700; color: #4E7A2E; background: #EAF5DF; border-radius: 6px; padding: 1px 5px; }
 
         /* ── Worker items ──────────────────── */
         .worker-item {
@@ -587,18 +590,7 @@
         </div>
     </div>
     <!-- ── Crops ── -->
-    <div id="tab-crops" class="tab-content">
-        <div class="build-item selected" id="item-crop-grass" onclick="selectCrop('grass')">
-            <div class="build-item-icon">🌱</div>
-            <div class="build-item-info"><div class="build-item-name">Grass</div><div class="build-item-desc">Harvest → +16🪙 · +5 score</div></div>
-            <div class="build-item-cost" id="crop-grass-badge">Active</div>
-        </div>
-        <div class="build-item locked-item" id="item-crop-beans">
-            <div class="build-item-icon">🫘</div>
-            <div class="build-item-info"><div class="build-item-name">Beans <span class="lv-badge">Lv 4</span></div><div class="build-item-desc">Harvest → +20🪙 · +10 score</div></div>
-            <div class="build-item-cost">Lv 4</div>
-        </div>
-    </div>
+    <div id="tab-crops" class="tab-content"></div>
     <!-- ── Farming ── -->
     <div id="tab-farming" class="tab-content">
         <div class="build-item locked-item" id="item-chicken-coop">
@@ -1191,7 +1183,7 @@ function showTutStep() {
         if (step.readyPlanted) {
             setTimeout(() => {
                 if (tutPlantedTile >= 0 && tiles[tutPlantedTile]?.state === 'growing') {
-                    tiles[tutPlantedTile] = { state: 'ready', cropType: tiles[tutPlantedTile].cropType || 'grass' };
+                    tiles[tutPlantedTile] = { ...tiles[tutPlantedTile], state: 'ready' };
                     renderTile(tutPlantedTile);
                     // Update spotlight position on new tile state
                     const r = getTutRect('planted');
@@ -1243,18 +1235,40 @@ function startGame() {
 }
 
 // ── Constants ──────────────────────────────────────────────────────────────────
-const GROW_MS    = 30000;
-const PLANT_COST = 10;
 const SPEED_COST = 3;
 const HARVEST    = 16;
 const GRID_SIZE  = 80;
 const TILE_SIZE  = 56;
 const TILE_GAP   = 2;
 
+// Plants. yield: how many you pick at once · harvests: how many times it regrows before it's gone ·
+// forever: never dies · size: takes size×size squares · cement: can grow right on cement.
+const G = ['#2E6B26', '#3F8F33', '#5DAE45', '#86C95E'];
 const CROP_DEFS = {
-    grass: { emoji: '🌱', readyEmoji: '🌿', harvest: 16, score: 5,  unlockLevel: 1 },
-    beans: { emoji: '🫘', readyEmoji: '🫘', harvest: 20, score: 10, unlockLevel: 4 },
+    grass:      { name: 'Grass',        emoji: '🌱', unlockLevel: 1,  cost: 10,   growMs: 30000,  harvest: 16,  score: 5,  ring: '#66BB6A', look: { kind: 'tree', leaf: G, fruit: '#D32F2F' } },
+    dandelion:  { name: 'Dandelion',    emoji: '🌼', unlockLevel: 3,  cost: 6,    growMs: 25000,  harvest: 12,  score: 4,  ring: '#FDD835', cement: true, look: { kind: 'flower', fruit: ['#FDD835', '#FBC02D'] } },
+    carrot:     { name: 'Carrot',       emoji: '🥕', unlockLevel: 3,  cost: 12,   growMs: 40000,  harvest: 13,  score: 8,  ring: '#FB8C00', yield: 2, look: { kind: 'root', veg: 'carrot', leaf: ['#7CB342', '#558B2F'] } },
+    beans:      { name: 'Beans',        emoji: '🫘', unlockLevel: 4,  cost: 10,   growMs: 30000,  harvest: 20,  score: 10, ring: '#AB47BC', look: { kind: 'tree', leaf: ['#1B5E20', '#2E7D32', '#43A047', '#66BB6A'], fruit: '#8E24AA', fr: 0.055, stretch: 1.8 } },
+    strawberry: { name: 'Strawberry',   emoji: '🍓', unlockLevel: 5,  cost: 30,   growMs: 30000,  harvest: 15,  score: 6,  ring: '#E53935', harvests: 5, look: { kind: 'bush', h: 0.6, leaf: ['#43A047', '#388E3C'], fruit: ['#E53935', '#D32F2F'], fr: 3, stretch: 1.2, bud: '#FFFFFF' } },
+    pumpkin:    { name: 'Pumpkin',      emoji: '🎃', unlockLevel: 5,  cost: 50,   growMs: 75000,  harvest: 140, score: 30, ring: '#FB8C00', size: 2, cement: true, look: { kind: 'melon', fruit: ['#F57C00', '#FB8C00'], ribs: true, stem: true, r: 12 } },
+    potato:     { name: 'Potato',       emoji: '🥔', unlockLevel: 6,  cost: 20,   growMs: 50000,  harvest: 12,  score: 10, ring: '#A1887F', yield: 3, look: { kind: 'root', leaf: ['#689F38', '#558B2F'], fruit: ['#C8A27A', '#A1887F'], th: 16 } },
+    chili:      { name: 'Chili',        emoji: '🌶️', unlockLevel: 6,  cost: 8,    growMs: 15000,  harvest: 12,  score: 4,  ring: '#E53935', look: { kind: 'bush', h: 0.9, leaf: ['#388E3C', '#2E7D32'], fruit: ['#E53935', '#FF5722'], fr: 1.8, stretch: 2.4 } },
+    cactus:     { name: 'Cactus',       emoji: '🌵', unlockLevel: 7,  cost: 60,   growMs: 60000,  harvest: 20,  score: 8,  ring: '#F06292', forever: true, cement: true, look: { kind: 'cactus' } },
+    sunflower:  { name: 'Sunflower',    emoji: '🌻', unlockLevel: 7,  cost: 30,   growMs: 45000,  harvest: 35,  score: 12, ring: '#FDD835', harvests: 3, look: { kind: 'sunflower' } },
+    corn:       { name: 'Corn',         emoji: '🌽', unlockLevel: 8,  cost: 40,   growMs: 60000,  harvest: 16,  score: 16, ring: '#FDD835', yield: 4, look: { kind: 'corn' } },
+    mushroom:   { name: 'Mushroom',     emoji: '🍄', unlockLevel: 9,  cost: 40,   growMs: 40000,  harvest: 18,  score: 14, ring: '#E53935', yield: 3, cement: true, look: { kind: 'mushroom' } },
+    watermelon: { name: 'Watermelon',   emoji: '🍉', unlockLevel: 9,  cost: 150,  growMs: 100000, harvest: 70,  score: 50, ring: '#43A047', yield: 4, size: 2, cement: true, look: { kind: 'melon', fruit: ['#8BC34A', '#33691E'], twin: true, r: 10, sz: 0.75 } },
+    blueberry:  { name: 'Blueberry',    emoji: '🫐', unlockLevel: 10, cost: 80,   growMs: 35000,  harvest: 12,  score: 10, ring: '#5C6BC0', yield: 3, harvests: 6, look: { kind: 'bush', h: 1.3, leaf: ['#2E7D32', '#1B5E20', '#388E3C'], fruit: ['#3949AB', '#5C6BC0', '#283593'], fr: 2.2 } },
+    rose:       { name: 'Rose',         emoji: '🌹', unlockLevel: 11, cost: 70,   growMs: 50000,  harvest: 80,  score: 20, ring: '#E91E63', harvests: 4, look: { kind: 'bush', h: 1.1, leaf: ['#1B5E20', '#2E7D32'], fruit: ['#E91E63', '#C2185B'], fr: 4.2, bud: '#81C784', top: true } },
+    apple:      { name: 'Apple Tree',   emoji: '🍎', unlockLevel: 11, cost: 500,  growMs: 90000,  harvest: 30,  score: 25, ring: '#E53935', yield: 5, forever: true, size: 2, cement: true, look: { kind: 'tree', leaf: ['#2E7D32', '#388E3C', '#4CAF50', '#81C784'], fruit: '#E53935', fr: 0.08 } },
+    bamboo:     { name: 'Bamboo',       emoji: '🎋', unlockLevel: 12, cost: 200,  growMs: 45000,  harvest: 45,  score: 15, ring: '#AED581', forever: true, cement: true, look: { kind: 'bamboo' } },
+    pineapple:  { name: 'Pineapple',    emoji: '🍍', unlockLevel: 12, cost: 120,  growMs: 120000, harvest: 150, score: 40, ring: '#FBC02D', yield: 2, look: { kind: 'pineapple' } },
+    grapes:     { name: 'Grapevine',    emoji: '🍇', unlockLevel: 13, cost: 300,  growMs: 80000,  harvest: 40,  score: 25, ring: '#8E24AA', yield: 4, harvests: 8, look: { kind: 'grapes' } },
+    palm:       { name: 'Coconut Palm', emoji: '🌴', unlockLevel: 13, cost: 600,  growMs: 120000, harvest: 60,  score: 30, ring: '#8D6E63', yield: 3, forever: true, look: { kind: 'palm' } },
+    pine:       { name: 'Giant Pine',   emoji: '🌲', unlockLevel: 14, cost: 2500, growMs: 150000, harvest: 450, score: 120, ring: '#2E7D32', forever: true, size: 3, cement: true, look: { kind: 'pine' } },
+    money_tree: { name: 'Money Tree',   emoji: '💰', unlockLevel: 15, cost: 5000, growMs: 120000, harvest: 250, score: 150, ring: '#FFD54F', yield: 4, forever: true, size: 2, cement: true, look: { kind: 'tree', leaf: ['#1B5E20', '#2E7D32', '#388E3C', '#66BB6A'], fruit: '#FFD54F', coin: true } },
 };
+const cropDef = type => CROP_DEFS[type] || CROP_DEFS.grass;
 
 const BUILDING_DEFS = {
     // ── Housing ──────────────────────────────────────────────────────────────────
@@ -1669,14 +1683,15 @@ function unlockCropUI(type) {
     const el = document.getElementById(`item-crop-${type}`);
     if (!el || !el.classList.contains('locked-item')) return;
     el.classList.remove('locked-item');
-    el.querySelector('.build-item-cost').textContent = '';
+    el.querySelector('.build-item-cost').textContent = type === currentCrop ? 'Active' : '';
     el.onclick = () => selectCrop(type);
 }
 function applyBuildingUnlocks() {
     Object.entries(BUILDING_DEFS).forEach(([type, def]) => {
         if (level >= def.unlockLevel) unlockBuildingUI(type);
     });
-    if (level >= 4) unlockCropUI('beans');
+    Object.entries(CROP_DEFS).forEach(([type, d]) => { if (level >= d.unlockLevel) unlockCropUI(type); });
+    if (level >= 3) unlockCropUI('shovel');
     if (level >= 5) document.getElementById('tab-btn-farming').style.display = '';
     if (level >= 6) document.getElementById('tab-btn-transport').style.display = '';
     applyWorkerUnlocks();
@@ -1777,35 +1792,37 @@ function getBuildingBlock(i, def) {
 // ── Tile interaction ───────────────────────────────────────────────────────────
 function clickTile(i) {
     if (buildMode) { placeBuildingAt(i); return; }
-    const t = tiles[i];
-    if (t === 'hidden' || t === 'locked') return;
+    let t = tiles[i];
+    if (t === 'hidden') return;
+    if (t && t.state === 'cpart') { i = t.main; t = tiles[i]; }
     const el = tileAnchor(i);
     if (t && t.state === 'house') {
         if (t.role === 'main') showUpgradePanel(i);
         return;
     }
+    const isCrop = t && (t.state === 'growing' || t.state === 'ready');
+    if (currentCrop === 'shovel') {
+        if (isCrop) { clearCrop(i); popup(el, '🪏 Dug up', '#8D6E63'); }
+        return;
+    }
+    if (t === 'locked' && !cropDef(currentCrop).cement) return;
 
-    if (t === null) {
-        if (coins < PLANT_COST) { popup(el, 'Need 10🪙', '#F44336'); return; }
-        coins -= PLANT_COST;
-        tiles[i] = { state: 'growing', plantedAt: Date.now(), cropType: currentCrop };
-        popup(el, '-10🪙', '#FF9800');
+    if (t === null || t === 'locked') {
+        if (!plantAt(i)) return;
         if (tutWaiting === 'plant') { tutPlantedTile = i; tutWaiting = null; setTimeout(() => tutAdvance(), 500); }
     } else if (t.state === 'growing') {
         if (t.boosted) { popup(el, 'Already boosted', '#888'); return; }
         if (coins < SPEED_COST) { popup(el, `Need ${SPEED_COST}🪙`, '#F44336'); return; }
         coins -= SPEED_COST;
         // Boost once per crop: cuts the remaining grow time in half.
-        const remaining = Math.max(0, GROW_MS - (Date.now() - t.plantedAt));
+        const remaining = Math.max(0, cropDef(t.cropType).growMs - (Date.now() - t.plantedAt));
         t.plantedAt -= remaining / 2;
         t.boosted = true;
         t.boostAnimUntil = Date.now() + 1000;
         popup(el, '⚡ 2× faster!', '#2196F3');
     } else if (t.state === 'ready') {
-        const crop = CROP_DEFS[t.cropType || 'grass'];
-        coins += crop.harvest; tiles[i] = null;
-        popup(el, `+${crop.harvest}🪙`, '#43A047');
-        addScore(crop.score);
+        const crop = cropDef(t.cropType), { earned, left } = harvestCrop(i);
+        popup(el, `+${earned}🪙${(crop.yield || 1) > 1 ? ` (×${crop.yield})` : ''}${left > 0 ? ' 🔁' : ''}`, '#43A047');
         if (tutWaiting === 'harvest') { tutWaiting = null; setTimeout(() => tutAdvance(), 600); }
         if (firstHarvest) {
             firstHarvest = false;
@@ -1816,12 +1833,92 @@ function clickTile(i) {
     updateCoins(); renderTile(i);
 }
 
+// ── Planting ───────────────────────────────────────────────────────────────────
+// The square(s) a plant would take if you tap tile i: a size×size block that contains i, all free.
+function findCropBlock(i, crop) {
+    const s = crop.size || 1, r = Math.floor(i / GRID_SIZE), c = i % GRID_SIZE;
+    const ok = j => tiles[j] === null || (crop.cement && tiles[j] === 'locked');
+    for (let dr = 0; dr < s; dr++) for (let dc = 0; dc < s; dc++) {
+        const r0 = r - dr, c0 = c - dc;
+        if (r0 < 0 || c0 < 0 || r0 + s > GRID_SIZE || c0 + s > GRID_SIZE) continue;
+        const block = [];
+        for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) block.push((r0 + y) * GRID_SIZE + c0 + x);
+        if (block.every(ok)) return block;
+    }
+    return null;
+}
+function plantAt(i) {
+    const crop = cropDef(currentCrop), el = tileAnchor(i), s = crop.size || 1;
+    const block = findCropBlock(i, crop);
+    if (!block) { popup(el, s > 1 ? `Needs ${s}×${s} free` : 'Can\'t plant here', '#F44336'); return false; }
+    if (coins < crop.cost) { popup(el, `Need ${crop.cost}🪙`, '#F44336'); return false; }
+    coins -= crop.cost;
+    const m = block[0];
+    block.forEach(j => {
+        const onCement = tiles[j] === 'locked';
+        tiles[j] = j === m
+            ? { state: 'growing', plantedAt: Date.now(), cropType: currentCrop, onCement, size: s, left: crop.harvests || undefined }
+            : { state: 'cpart', main: m, onCement };
+    });
+    block.forEach(j => renderTile(j));
+    popup(el, `-${crop.cost}🪙`, '#FF9800');
+    return true;
+}
+function cropBlock(m) {
+    const s = tiles[m]?.size || 1, out = [];
+    for (let dr = 0; dr < s; dr++) for (let dc = 0; dc < s; dc++) out.push(m + dr * GRID_SIZE + dc);
+    return out;
+}
+function clearCrop(m) {
+    cropBlock(m).forEach(j => { const t = tiles[j]; tiles[j] = t && t.onCement ? 'locked' : null; renderTile(j); });
+}
+// Pick a ready plant: pays out, then it either regrows or is gone.
+function harvestCrop(i) {
+    const t = tiles[i], crop = cropDef(t.cropType);
+    const earned = crop.harvest * (crop.yield || 1);
+    coins += earned; addScore(crop.score);
+    const left = crop.forever ? Infinity : (t.left ?? crop.harvests ?? 1) - 1;
+    if (left > 0) {
+        tiles[i] = { state: 'growing', plantedAt: Date.now(), cropType: t.cropType, onCement: t.onCement, size: t.size, left: crop.forever ? undefined : left, regrown: true };
+        renderTile(i);
+    } else clearCrop(i);
+    return { earned, left };
+}
+
 // ── Crop selection ─────────────────────────────────────────────────────────────
+function cropFeatures(d) {
+    const f = [];
+    if (d.growMs <= 20000) f.push('⚡ super fast');
+    if ((d.yield || 1) > 1) f.push(`×${d.yield} at once`);
+    if (d.forever) f.push('♾️ never dies'); else if (d.harvests > 1) f.push(`🔁 ${d.harvests} harvests`);
+    if ((d.size || 1) > 1) f.push(`⬛ ${d.size}×${d.size}`);
+    if (d.cement) f.push('🧱 grows on cement');
+    return f;
+}
+function buildCropList() {
+    const item = (type, emoji, name, lv, desc, feats) => `<div class="build-item locked-item" id="item-crop-${type}">
+        <div class="build-item-icon">${emoji}</div>
+        <div class="build-item-info"><div class="build-item-name">${name}${lv > 1 ? ` <span class="lv-badge">Lv ${lv}</span>` : ''}</div>
+        <div class="build-item-desc">${desc}</div>${feats.length ? `<div class="crop-feats">${feats.map(x => `<span>${x}</span>`).join('')}</div>` : ''}</div>
+        <div class="build-item-cost">Lv ${lv}</div></div>`;
+    document.getElementById('tab-crops').innerHTML =
+        Object.entries(CROP_DEFS).map(([type, d]) => item(type, d.emoji, d.name, d.unlockLevel,
+            `${d.cost}🪙 · ${d.growMs / 1000}s → +${d.harvest * (d.yield || 1)}🪙`, cropFeatures(d))).join('') +
+        item('shovel', '🪏', 'Shovel', 3, 'Tap a plant to dig it up (frees the space)', []);
+    unlockCropUI('grass'); refreshCropBadges();
+}
+function refreshCropBadges() {
+    document.querySelectorAll('#tab-crops .build-item').forEach(el => {
+        const type = el.id.slice(10), on = type === currentCrop;
+        el.classList.toggle('selected', on);
+        if (!el.classList.contains('locked-item')) el.querySelector('.build-item-cost').textContent = on ? 'Active' : '';
+    });
+}
+buildCropList();
 function selectCrop(type) {
     currentCrop = type;
-    document.querySelectorAll('#tab-crops .build-item').forEach(el => el.classList.remove('selected'));
-    document.getElementById(`item-crop-${type}`).classList.add('selected');
-    document.getElementById('crop-grass-badge').textContent = type === 'grass' ? 'Active' : '';
+    refreshCropBadges();
+    showHover(-1);
     if (companionWaiting === 'comp-switched-beans' && type === 'beans') { companionWaiting = null; setTimeout(() => advanceCompanionGuide(), 400); }
     closeBuildPanel();
 }
@@ -2034,11 +2131,27 @@ class Kit {
         if (rTop > 0.5) this.poly(Array.from({ length: n }, (_, k) => pt(k, rTop, z + h)), capColor || c);
         return this;
     }
-    blob(x, y, z, r, color, sz = 1) {   // low-poly ball (tree crowns, bushes)
-        const g = new THREE.IcosahedronGeometry(r * this.u, 0);
+    blob(x, y, z, r, color, sz = 1, detail = 0) {   // low-poly ball (tree crowns, bushes)
+        const g = new THREE.IcosahedronGeometry(r * this.u, detail);
         g.scale(1, sz, 1);
         const p = this.v([x, y, z]); g.translate(p[0], p[1], p[2]);
         return this.geo(g, color);
+    }
+    dome(x, y, z, r, color, n = 12, sy = 1) {   // half ball sitting on z (sy squashes it front-to-back)
+        const g = new THREE.SphereGeometry(r * this.u, n, Math.max(3, n / 3 | 0), 0, Math.PI * 2, 0, Math.PI / 2);
+        g.scale(1, 1, sy);
+        const p = this.v([x, y, z]); g.translate(p[0], p[1], p[2]);
+        this.geo(g, color); g.dispose();
+        return this;
+    }
+    tube(a, b, r, color, n = 8, r2 = r) {   // a round bar from point a to point b (r at a, r2 at b)
+        const A = new THREE.Vector3(...this.v(a)), B = new THREE.Vector3(...this.v(b));
+        const dir = B.clone().sub(A), len = dir.length();
+        const g = new THREE.CylinderGeometry(r2 * this.u, r * this.u, len, n);
+        g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()));
+        g.translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2);
+        this.geo(g, color); g.dispose();
+        return this;
     }
     geo(g, color) {   // any three.js geometry already placed in world-local space
         const gg = g.index ? g.toNonIndexed() : g;
@@ -2205,6 +2318,148 @@ function makeTreeGeo(cropType, ready) {
 const TREE_GEO = {
     grass: makeTreeGeo('grass', false), grassReady: makeTreeGeo('grass', true),
     beans: makeTreeGeo('beans', false), beansReady: makeTreeGeo('beans', true),
+};
+
+// ── Every plant's 3D look (one shared shape per plant, growing and ready) ──
+const PLANT_GEO = {};
+function plantGeo(type, ready) {
+    const key = type + (ready ? '+' : '');
+    if (PLANT_GEO[key]) return PLANT_GEO[key];
+    const L = cropDef(type).look;
+    let geo;
+    if (L.kind === 'tree') geo = treeGeo(L, ready);
+    else { const k = new Kit(); PLANT_LOOKS[L.kind](k, L, ready); geo = k.geometry(); }
+    return (PLANT_GEO[key] = geo);
+}
+function treeGeo(L, ready) {   // built in tile units, like the classic crop tree
+    const [dark, mid, light, shine] = L.leaf, k = new Kit(1);
+    k.cyl(0, 0, 0, 0.075, 0.62, 6, '#6B4423', '#4E301A', 0.045);
+    k.blob(0, -0.02, 0.80, 0.33, dark);
+    k.blob(-0.22, 0.04, 0.68, 0.23, mid); k.blob(0.23, 0.0, 0.70, 0.23, mid); k.blob(0.03, 0.17, 0.66, 0.21, mid);
+    k.blob(-0.08, 0.10, 0.98, 0.22, light); k.blob(0.14, 0.06, 0.93, 0.19, light);
+    k.blob(0.0, 0.02, 1.12, 0.15, shine);
+    if (ready) [[-0.25, 0.2, 0.66], [0.05, 0.33, 0.70], [0.27, 0.17, 0.78], [-0.12, 0.26, 0.92], [0.18, 0.22, 1.0], [-0.3, 0.05, 0.85], [0.33, 0.0, 0.62]]
+        .forEach(([x, y, z]) => L.coin
+            ? k.discOn('front', y + 0.07, x, z, 0.07, L.fruit, 0, 10).discOn('front', y + 0.075, x, z, 0.045, '#FFB300', 0, 10)
+            : k.blob(x, y, z, L.fr || 0.065, L.fruit, L.stretch || 1));
+    return k.geometry();
+}
+// These are built in px (a tile is 58 wide), centred on the tile.
+const PLANT_LOOKS = {
+    bush(k, L, ready) {
+        const h = L.h || 1;
+        [[0, 0, 14, 12], [-10, 4, 9, 9], [10, 3, 9, 9], [-4, -8, 10, 9], [6, -7, 11, 9], [2, 8, 8, 8]]
+            .forEach(([x, y, z, r], i) => k.blob(x, y, z * h, r, L.leaf[i % L.leaf.length], h));
+        const spots = L.top ? [[-6, 3, 24], [7, 2, 25], [1, -5, 26], [-10, -3, 18], [11, -2, 18], [0, 9, 19]]
+            : [[-12, 8, 10], [12, 8, 12], [0, 12, 8], [-6, 3, 22], [7, 2, 24], [-14, -2, 16], [15, -3, 14], [2, -6, 25], [-3, 11, 17], [9, 10, 19]];
+        if (ready) spots.forEach(([x, y, z], i) => k.blob(x, y, z * h, L.fr || 2.6, L.fruit[i % L.fruit.length], L.stretch || 1, 1));
+        else if (L.bud) spots.slice(0, 5).forEach(([x, y, z]) => k.blob(x, y, z * h, 2, L.bud));
+    },
+    root(k, L, ready) {
+        k.blob(0, 0, 0, 18, '#7A5236', 0.3);
+        [[-8, -4], [7, -6], [0, 6], [-10, 8], [10, 7]].forEach(([x, y], i) => {
+            for (const [dx, dy] of [[-4, 0], [4, 1], [0, -3], [1, 4]])
+                k.tube([x, y, 3], [x + dx, y + dy, (L.th || 20) + (i % 2) * 4], 1.4, L.leaf[(i + dx) & 1], 4, 0.3);
+            if (!ready) return;
+            if (L.veg === 'carrot') k.cyl(x, y, 1, 4.5, 6, 6, '#FB8C00', '#EF6C00', 3);
+            else k.blob(x + 3, y + 3, 3, 5, L.fruit[i % L.fruit.length], 0.75, 1);
+        });
+    },
+    flower(k, L, ready) {
+        [[-6, -4], [6, -3], [0, 6], [-8, 6], [8, 6]].forEach(([x, y]) => k.blob(x, y, 1, 6, '#558B2F', 0.25));
+        [[-5, -3, 18], [5, -1, 22], [0, 5, 15], [-9, 7, 12], [8, 7, 14]].forEach(([x, y, h], i) => {
+            k.tube([x * 0.3, y * 0.3, 0], [x, y, h], 0.8, '#7CB342', 4);
+            if (ready) k.blob(x, y, h + 1, 4.5, L.fruit[i % L.fruit.length], 0.7, 1);
+            else k.blob(x, y, h, 2, '#9CCC65');
+        });
+    },
+    melon(k, L, ready) {   // vines on the ground with one or two big fruit
+        [[-12, -8], [10, -10], [-14, 8], [12, 9], [0, -14], [2, 13]].forEach(([x, y], i) => k.blob(x, y, 3, 9, i % 2 ? '#43A047' : '#2E7D32', 0.35));
+        k.tube([-16, -12, 2], [16, 10, 2], 1, '#558B2F', 4).tube([14, -12, 2], [-12, 12, 2], 1, '#558B2F', 4);
+        const r = ready ? L.r : 5, sz = L.sz || 0.8;
+        const spots = L.twin ? [[-6, 4], [8, -2]] : [[0, 3]];
+        spots.forEach(([x, y]) => {
+            k.blob(x, y, r * sz, r, ready ? L.fruit[0] : '#9CCC65', sz, 1);
+            if (!ready) return;
+            if (L.ribs) for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; k.blob(x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.5, r * sz, r * 0.62, L.fruit[1], sz, 1); }
+            else for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; k.blob(x + Math.cos(a) * r * 0.55, y + Math.sin(a) * r * 0.55, r * sz, r * 0.5, i % 2 ? L.fruit[1] : L.fruit[0], sz * 1.1, 1); }
+            if (L.stem) k.tube([x, y, r * sz * 1.8], [x + 1, y, r * sz * 1.8 + 6], 1.6, '#6D4C41', 5);
+        });
+    },
+    cactus(k, L, ready) {
+        const c = '#43A047', c2 = '#388E3C';
+        k.tube([0, 0, 0], [0, 0, 42], 7, c, 8); k.blob(0, 0, 42, 7, c2, 0.8, 1);
+        k.tube([5, 0, 16], [13, 0, 18], 4, c, 6).tube([13, 0, 18], [13, 0, 32], 4, c, 6); k.blob(13, 0, 32, 4, c2, 0.8, 1);
+        k.tube([-5, 0, 22], [-12, 0, 24], 3.6, c, 6).tube([-12, 0, 24], [-12, 0, 34], 3.6, c, 6); k.blob(-12, 0, 34, 3.6, c2, 0.8, 1);
+        for (let z = 6; z < 40; z += 7) k.box(-0.6, 6.6, z, 1.2, 1, 1.2, '#E8F5E9');
+        if (ready) for (const [x, z] of [[0, 48], [13, 36], [-12, 38], [3, 46]]) k.blob(x, 0, z, 3.2, '#F06292', 0.8, 1);
+    },
+    sunflower(k, L, ready) {
+        k.tube([0, 0, 0], [0, 2, 52], 2.4, '#558B2F', 6, 1.8);
+        for (const [z, s] of [[16, -1], [28, 1], [38, -1]]) k.poly([[0, 1, z], [s * 14, 4, z + 6], [s * 6, 3, z + 12]], '#689F38');
+        if (!ready) { k.blob(0, 2, 54, 5, '#7CB342', 1.2); return; }
+        for (let i = 0; i < 12; i++) {
+            const a = i * Math.PI / 6;
+            k.poly([[Math.cos(a) * 6, 4, 54 + Math.sin(a) * 6], [Math.cos(a + 0.22) * 15, 4, 54 + Math.sin(a + 0.22) * 15], [Math.cos(a - 0.22) * 15, 4, 54 + Math.sin(a - 0.22) * 15]], i % 2 ? '#FDD835' : '#FBC02D');
+        }
+        k.discOn('front', 4, 0, 54, 7.5, '#6D4C41', 0.4, 12);
+    },
+    corn(k, L, ready) {
+        for (const [x, y, h] of [[-8, -6, 52], [8, -4, 56], [-6, 8, 48], [9, 9, 50]]) {
+            k.tube([x, y, 0], [x, y, h], 1.8, '#7CB342', 5, 1.2);
+            k.poly([[x, y, h * 0.4], [x - 12, y + 2, h * 0.62], [x, y, h * 0.52]], '#558B2F');
+            k.poly([[x, y, h * 0.6], [x + 12, y + 2, h * 0.8], [x, y, h * 0.7]], '#689F38');
+            k.tube([x, y, h], [x, y, h + 6], 1.2, '#E6C35C', 4, 0.3);
+            if (ready) { k.blob(x + 3, y + 2, h * 0.5, 3.4, '#FDD835', 2.2, 1); k.poly([[x + 1, y + 2, h * 0.38], [x + 6, y + 3, h * 0.44], [x + 3, y + 3, h * 0.62]], '#9CCC65'); }
+        }
+    },
+    mushroom(k, L, ready) {
+        k.blob(0, 0, 0, 16, '#6D4C41', 0.2);
+        (ready ? [[0, 0, 16, 11], [-12, 6, 10, 7], [11, 7, 9, 6], [8, -9, 7, 5]] : [[0, 0, 7, 5], [-10, 6, 4, 3]]).forEach(([x, y, h, r]) => {
+            k.cyl(x, y, 0, r * 0.35, h, 8, '#FFF8E1', '#F5EBD0', r * 0.3);
+            k.blob(x, y, h, r, '#E53935', 0.55, 1);
+            for (const [dx, dy, dz] of [[-0.4, 0.4, 0.38], [0.35, 0.45, 0.32], [0, -0.1, 0.55]]) k.blob(x + dx * r, y + dy * r, h + dz * r, r * 0.17, '#FFFFFF');
+        });
+    },
+    bamboo(k, L, ready) {
+        for (const [x, y, h] of [[-9, -6, 70], [6, -9, 80], [0, 4, 62], [-10, 9, 54], [10, 6, 66]]) {
+            for (let z = 0; z < h; z += 12) {
+                k.tube([x, y, z], [x, y, Math.min(h, z + 11)], 2.4, z % 24 ? '#7CB342' : '#8BC34A', 6);
+                k.tube([x, y, Math.min(h, z + 11)], [x, y, Math.min(h, z + 12)], 2.8, '#558B2F', 6);
+            }
+            for (const z of [h * 0.6, h * 0.85]) k.poly([[x, y, z], [x + 11, y + 3, z + 2], [x + 3, y + 1, z + 5]], '#66BB6A').poly([[x, y, z + 4], [x - 10, y + 2, z + 7], [x - 2, y + 1, z + 8]], '#4CAF50');
+            if (ready) k.poly([[x, y, h], [x + 6, y + 2, h + 9], [x - 2, y + 1, h + 10]], '#C5E1A5');
+        }
+    },
+    pineapple(k, L, ready) {
+        for (let i = 0; i < 9; i++) { const a = i * 2 * Math.PI / 9; k.tube([0, 0, 2], [Math.cos(a) * 16, Math.sin(a) * 16, 12 + (i % 3) * 3], 2, i % 2 ? '#558B2F' : '#689F38', 4, 0.3); }
+        if (!ready) { k.blob(0, 0, 10, 4, '#C0CA33', 1.2); return; }
+        k.blob(0, 0, 18, 8, '#E0A030', 1.4, 1);
+        for (const [x, z] of [[-3, 14], [3, 14], [0, 19], [-3, 24], [3, 24]]) k.blob(x, 7, z, 1.2, '#8D6E63');
+        for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; k.tube([0, 0, 27], [Math.cos(a) * 5, Math.sin(a) * 5, 38], 1.4, '#43A047', 4, 0.3); }
+    },
+    grapes(k, L, ready) {
+        k.tube([-16, 0, 0], [-16, 0, 36], 1.5, '#8D6E63', 5).tube([16, 0, 0], [16, 0, 36], 1.5, '#8D6E63', 5).tube([-18, 0, 34], [18, 0, 34], 1.2, '#8D6E63', 5);
+        k.tube([0, 2, 0], [-2, 1, 30], 2, '#6D4C41', 5);
+        for (let x = -14; x <= 14; x += 7) k.blob(x, 1, 34 + (x % 2), 6, x % 14 ? '#558B2F' : '#689F38', 0.7);
+        if (ready) for (const bx of [-10, 1, 11])
+            [[0, 0], [-2, -3], [2, -3], [0, -6], [-1, -9], [1, -9], [0, -12]].forEach(([dx, dz]) => k.blob(bx + dx, 6, 27 + dz, 2.2, (dx + dz) % 2 ? '#6A1B9A' : '#7B1FA2', 1, 1));
+    },
+    palm(k, L, ready) {
+        const pts = [[0, 0, 0], [3, 0, 18], [7, 1, 36], [10, 2, 54]];
+        for (let i = 0; i < 3; i++) k.tube(pts[i], pts[i + 1], 3.6 - i * 0.6, i % 2 ? '#8D6E63' : '#A1887F', 6, 3.2 - i * 0.6);
+        const [tx, ty, tz] = pts[3];
+        for (let i = 0; i < 7; i++) {
+            const a = i * 2 * Math.PI / 7;
+            k.poly([[tx, ty, tz + 2], [tx + Math.cos(a + 0.5) * 9, ty + Math.sin(a + 0.5) * 9, tz + 6], [tx + Math.cos(a) * 26, ty + Math.sin(a) * 26, tz - 10], [tx + Math.cos(a - 0.5) * 9, ty + Math.sin(a - 0.5) * 9, tz + 6]], i % 2 ? '#43A047' : '#2E7D32');
+        }
+        if (ready) for (const [dx, dy] of [[-3, 3], [3, 3], [0, -2], [2, 6]]) k.blob(tx + dx, ty + dy, tz - 3, 3.4, '#6D4C41', 1, 1);
+    },
+    pine(k, L, ready) {
+        k.cyl(0, 0, 0, 3.5, 20, 6, '#6D4C41', '#5D4037', 2.5);
+        [[20, 10, 22], [16, 24, 20], [11, 38, 18], [6, 50, 14]].forEach(([r, z, h], i) => k.cyl(0, 0, z, r, h, 8, i % 2 ? '#2E7D32' : '#388E3C', '#1B5E20', 0.3));
+        if (ready) for (const [x, y, z] of [[-14, 8, 14], [12, 9, 16], [-9, 8, 28], [9, 7, 30], [0, 10, 20], [4, 5, 42]]) k.blob(x, y, z, 2.4, '#8D6E63', 1.5, 1);
+    },
 };
 
 // ── The floor: one slab per tile, all drawn in a single batch ──
@@ -2383,8 +2638,9 @@ function tileScreenRect(i) {
         const m = mainTileOf(i), def = BUILDING_DEFS[tiles[m].buildingType], o = objs.get(m);
         return blockScreenRect(Math.floor(m / GRID_SIZE), m % GRID_SIZE, def.rows, def.cols, (o?.top || 40) * S * 0.7);
     }
-    const h = t && (t.state === 'growing' || t.state === 'ready') ? 0.9 : 0;
-    return blockScreenRect(Math.floor(i / GRID_SIZE), i % GRID_SIZE, 1, 1, h);
+    if (t && t.state === 'cpart') return tileScreenRect(t.main);
+    const crop = t && (t.state === 'growing' || t.state === 'ready'), s = crop ? t.size || 1 : 1;
+    return blockScreenRect(Math.floor(i / GRID_SIZE), i % GRID_SIZE, s, s, crop ? 0.9 * s : 0);
 }
 function tileAnchor(i) { return { getBoundingClientRect: () => tileScreenRect(i) }; }
 
@@ -2773,6 +3029,761 @@ const EMOJI_MODELS = {
     },
 };
 
+// ── 3D models for the rest of the buildings ──
+const C3 = (front, side = front, top = front) => ({ front, side, top });
+const shade = (c, f = 0.85) => new THREE.Color(c).multiplyScalar(f).getStyle();
+function tree3(g, x, y, s = 0.7, geo = TREE_GEO.grass, z = 1.2) {
+    const t = new THREE.Mesh(geo, VC_MAT);
+    t.castShadow = true; t.scale.setScalar(s); t.position.set(x * S, z * S, y * S);
+    g.add(t); return t;
+}
+function tower3(g, x, y, z, w, d, h, st, gx = 5, gy = 6) {
+    return texBox(g, x, y, z, w, d, h, { top: colorMat(st.roof),
+        front: windowsMat(st.wall, st.glass, gx, gy, w, h, st.glass2),
+        side: windowsMat(st.wall2, st.glass, gx, gy, d, h, st.glass2) });
+}
+// A separate piece that can move on its own (windmill blades, boats, the globe…).
+function part3(g, px, py, pz, build) {
+    const k = new Kit(); build(k);
+    const m = k.mesh(); m.position.set(px * S, pz * S, py * S);
+    g.add(m); return m;
+}
+const GLASS_MAT = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.4, depthWrite: false, side: THREE.DoubleSide });
+function glass3(g, build) {
+    const k = new Kit(); build(k);
+    const m = new THREE.Mesh(k.geometry(), GLASS_MAT);
+    m.userData.own = true; m.renderOrder = 1; g.add(m); return m;
+}
+const PUFF_GEO = new THREE.IcosahedronGeometry(1, 1);
+const PUFF_MAT = new THREE.MeshLambertMaterial({ color: '#F7F9FA', transparent: true, opacity: 0.85, depthWrite: false });
+function smoke3(g, x, y, z, r, n = 4, speed = 0.3, rise = 60, drift = 16) {
+    const puffs = Array.from({ length: n }, () => { const m = new THREE.Mesh(PUFF_GEO, PUFF_MAT); g.add(m); return m; });
+    return t => puffs.forEach((m, i) => {
+        const f = (t * speed + i / n) % 1;
+        const s = r * (0.45 + 1.2 * f) * (f > 0.8 ? (1 - f) / 0.2 : 1);
+        m.scale.setScalar(Math.max(0.01, s) * S);
+        m.position.set((x + f * drift) * S, (z + f * rise) * S, y * S);
+    });
+}
+// A long mound running left–right (wheat rows).
+function ridge3(k, x, y, w, d, h, c1, c2) {
+    const m = y + d / 2;
+    k.poly([[x, y + d, 0], [x + w, y + d, 0], [x + w, m, h], [x, m, h]], c1);
+    k.poly([[x, y, 0], [x + w, y, 0], [x + w, m, h], [x, m, h]], c2);
+    k.poly([[x, y, 0], [x, y + d, 0], [x, m, h]], c2);
+    k.poly([[x + w, y, 0], [x + w, y + d, 0], [x + w, m, h]], c2);
+}
+// A row of merlons along a wall top (castles).
+function crenel(k, x, y, z, w, d, c) {
+    const along = w >= d, L = along ? w : d, n = Math.max(3, Math.round(L / 9)) | 1, s = L / n;
+    for (let i = 0; i < n; i += 2) along ? k.box(x + i * s, y, z, s, d, 7, c) : k.box(x, y + i * s, z, w, s, 7, c);
+}
+// A boat with a pointed bow on the right, decks stacked on top. Returns its top height.
+function ship3(k, x, y, L, B, o) {
+    const zH = o.hull || 12, cx = x + L * 0.45, cy = y + B / 2;
+    const out = [[x, y], [x + L * 0.78, y], [x + L, y + B / 2], [x + L * 0.78, y + B], [x, y + B]];
+    const T = out.map(([a, b]) => [a, b, zH]), Bt = out.map(([a, b]) => [a + (cx - a) * 0.06, b + (cy - b) * 0.3, -1]);
+    const M = T.map((p, i) => [Bt[i][0] + (p[0] - Bt[i][0]) * 0.6, Bt[i][1] + (p[1] - Bt[i][1]) * 0.6, -1 + (zH + 1) * 0.6]);
+    k.poly(T, '#E0E0E0');
+    for (let i = 0; i < 5; i++) {
+        const j = (i + 1) % 5;
+        k.poly([Bt[i], Bt[j], M[j], M[i]], o.hullC);
+        k.poly([M[i], M[j], T[j], T[i]], o.bandC || '#FAFAFA');
+    }
+    let z = zH;
+    for (let d = 0; d < o.decks; d++) {
+        const dx = x + 8 + d * 6, dw = L * 0.66 - d * 14, dy = y + 6 + d * 2, dd = B - 12 - d * 4, dh = o.deckH || 10;
+        k.box(dx, dy, z, dw, dd, dh, C3('#FAFAFA', '#EEEEEE', '#F5F5F5'));
+        for (let wx = dx + 4; wx < dx + dw - 6; wx += 7) k.rectOn('front', dy + dd, wx, z + 3, 4, 4, '#1E3A5F', 0.5);
+        z += dh;
+    }
+    for (let f = 0; f < o.funnels; f++) {
+        const fx = x + L * 0.22 + f * 28;
+        k.cyl(fx, cy, z, 6, 16, 10, o.funnelC, shade(o.funnelC));
+        k.cyl(fx, cy, z + 16, 6.2, 4, 10, '#212121');
+    }
+    return z + 20;
+}
+function plane3(k, x0, yc, z = 16) {
+    const L = 118, r = 8.5, w = '#FAFAFA';
+    k.tube([x0 + 12, yc, z], [x0 + 96, yc, z], r, w, 12);
+    k.tube([x0, yc, z - 1], [x0 + 12, yc, z], 2, w, 12, r);
+    k.tube([x0 + 96, yc, z], [x0 + L, yc, z + 4], r, w, 12, 2.5);
+    k.box(x0 + 5, yc - 4, z + 2.5, 6, 8, 3, '#263238');
+    for (let x = x0 + 20; x < x0 + 92; x += 6) k.box(x, yc + r - 1, z + 2, 2.5, 1.6, 2.5, '#1E88E5');
+    k.box(x0 + 14, yc + r - 1.2, z - 2.5, 80, 1.5, 1.5, '#1E88E5');
+    for (const s of [1, -1]) {
+        k.slab([[x0 + 44, yc, z - 3], [x0 + 68, yc, z - 3], [x0 + 80, yc + s * 34, z], [x0 + 72, yc + s * 34, z]], 2, '#E0E0E0', '#B0BEC5');
+        k.tube([x0 + 52, yc + s * 18, z - 8], [x0 + 66, yc + s * 18, z - 8], 4.5, '#90A4AE', 10);
+        k.slab([[x0 + 100, yc, z + 5], [x0 + 112, yc, z + 5], [x0 + 118, yc + s * 18, z + 6], [x0 + 112, yc + s * 18, z + 6]], 1.5, '#E0E0E0', '#B0BEC5');
+    }
+    k.poly([[x0 + 98, yc, z + 6], [x0 + L, yc, z + 6], [x0 + L + 4, yc, z + 30], [x0 + L - 6, yc, z + 30]], '#1E88E5');
+    k.box(x0 + 20, yc - 1.5, 1.2, 3, 3, 7, '#424242').box(x0 + 60, yc - 12, 1.2, 3, 3, 6, '#424242').box(x0 + 60, yc + 9, 1.2, 3, 3, 6, '#424242');
+}
+function globe3(g, x, y, z, r) {
+    const geo = new THREE.IcosahedronGeometry(r * S, 2).toNonIndexed(), a = geo.attributes.position.array;
+    const k = new Kit(1), A = new THREE.Vector3(), B = new THREE.Vector3(), Cc = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+    for (let i = 0; i < a.length; i += 9) {
+        A.fromArray(a, i); B.fromArray(a, i + 3); Cc.fromArray(a, i + 6);
+        c.copy(A).add(B).add(Cc).normalize();
+        const land = Math.sin(c.x * 4.1 + 1) * Math.cos(c.y * 3.3) + Math.sin(c.z * 5.2 + c.y * 2) > 0.55;
+        const color = Math.abs(c.y) > 0.88 ? '#FFFFFF' : land ? '#66BB6A' : '#29B6F6';
+        n.subVectors(Cc, B).cross(_v3.subVectors(A, B)).normalize();
+        k.tri3([A.x, A.y, A.z], [B.x, B.y, B.z], [Cc.x, Cc.y, Cc.z], color, n);
+    }
+    geo.dispose();
+    const m = k.mesh(); m.position.set(x * S, z * S, y * S); g.add(m); return m;
+}
+const ORCHARD_GEO = (() => {
+    const k = new Kit(1);
+    k.cyl(0, 0, 0, 0.07, 0.5, 6, '#7B4B2A', '#5D3A1F', 0.05);
+    k.blob(0, 0, 0.78, 0.36, '#3E8E3A'); k.blob(-0.2, 0.08, 0.68, 0.24, '#4CA246'); k.blob(0.2, 0.05, 0.7, 0.24, '#4CA246'); k.blob(0.02, 0.06, 1.0, 0.22, '#5DB552');
+    [[-0.28, 0.12, 0.7, '#E53935'], [0.1, 0.3, 0.74, '#FB8C00'], [0.3, 0.12, 0.85, '#E53935'], [-0.12, 0.27, 0.95, '#FB8C00'], [0.2, 0.22, 1.03, '#E53935'], [-0.3, -0.05, 0.9, '#FB8C00'], [0.0, 0.33, 0.6, '#E53935']]
+        .forEach(([x, y, z, c]) => k.blob(x, y, z, 0.07, c));
+    return k.geometry();
+})();
+const BEAM_MAT = new THREE.MeshBasicMaterial({ color: '#B2FF59', transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide });
+const chartTex = (key, w, h, bg, grid, lineC, bars) => canvasTex(key, w, h, c => {
+    c.fillStyle = bg; c.fillRect(0, 0, w, h);
+    c.strokeStyle = grid; c.lineWidth = 0.5;
+    for (let x = 8; x < w; x += 12) { c.beginPath(); c.moveTo(x, 4); c.lineTo(x, h - 4); c.stroke(); }
+    for (let y = 8; y < h; y += 10) { c.beginPath(); c.moveTo(4, y); c.lineTo(w - 4, y); c.stroke(); }
+    const pts = [];
+    for (let i = 0; i <= 9; i++) pts.push([10 + i * (w - 26) / 9, h - 10 - (i / 9) * (h - 24) + (i % 2 ? 5 : -2)]);
+    if (bars) pts.forEach(([x, y]) => { c.fillStyle = bars; c.fillRect(x - 3, y + 4, 6, h - 6 - y - 4); });
+    c.strokeStyle = lineC; c.lineWidth = 2.4; c.lineJoin = 'round'; c.beginPath();
+    pts.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.stroke();
+    const [ex, ey] = pts[9]; c.fillStyle = lineC;
+    c.beginPath(); c.moveTo(ex + 7, ey - 5); c.lineTo(ex - 3, ey - 4); c.lineTo(ex + 3, ey + 5); c.fill();
+}, 5);
+
+Object.assign(EMOJI_MODELS, {
+    // 🏙️ three apartment towers of different heights, a water tank on the tallest
+    apartment: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#D5D5D5');
+        const blue = { wall: '#C9D6E3', wall2: '#B1C1D2', glass: '#A7DAF7', glass2: '#4F9BD4', roof: '#B8C5D2' };
+        const cream = { wall: '#F3E3CF', wall2: '#E2CDB3', glass: '#9AD3F5', glass2: '#5FA8DB', roof: '#D7CBB8' };
+        const peach = { wall: '#F7C8A8', wall2: '#E8B18D', glass: '#B3E0F8', glass2: '#6AB2E2', roof: '#E3B89C' };
+        tower3(g, 12, 10, 1.2, 66, 66, 168, blue);
+        tower3(g, 92, 18, 1.2, 68, 60, 122, cream);
+        tower3(g, 30, 88, 1.2, 112, 64, 74, peach, 7, 9);
+        for (const [lx, ly] of [[34, 34], [50, 34], [34, 48], [50, 48]]) k.box(lx, ly, 169, 2.5, 2.5, 10, '#6D4C41');
+        k.cyl(43.5, 42.5, 179, 11, 14, 10, '#A1887F', '#8D6E63', 11, 1, '#795548');
+        k.cyl(43.5, 42.5, 193, 12, 7, 10, '#6D4C41', '#5D4037', 1);
+        k.box(22, 18, 169, 2, 2, 34, '#9E9E9E');
+        const ac = C3('#CFD8DC', '#B0BEC5', '#ECEFF1');
+        k.box(104, 28, 123, 16, 12, 8, ac).box(128, 28, 123, 16, 12, 8, ac).box(40, 100, 75, 30, 20, 6, ac);
+        k.rectOn('front', 152, 74, 1.2, 24, 22, '#ECEFF1', 0.8).rectOn('front', 152, 76, 1.2, 20, 20, '#5D4037', 1.2);
+        k.slab([[70, 164, 26], [102, 164, 26], [102, 152, 30], [70, 152, 30]], 1.5, '#E94F6A', '#C93F58');
+        tree3(g, 16, 160, 0.45); tree3(g, 156, 160, 0.45);
+        return { body: 74, top: 200, wall: blue.wall, wall2: peach.wall, roof: cream.roof };
+    },
+    // 🏗️ a condo going up: finished lower floors, bare concrete frame above, a yellow tower crane
+    condo: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#C8B08A');
+        const bx = 12, by = 24, bw = 80, bd = 110, F = 22;
+        tower3(g, bx, by, 1.2, bw, bd, 3 * F, { wall: '#E0E0E0', wall2: '#CFCFCF', glass: '#9AD3F5', glass2: '#5FA8DB', roof: '#BDBDBD' });
+        const conc = C3('#BDBDBD', '#A8A8A8', '#D0D0D0');
+        for (let f = 3; f <= 6; f++) k.box(bx - 2, by - 2, 1.2 + f * F, bw + 4, bd + 4, 3, conc);
+        for (let f = 3; f < 6; f++) for (const px of [bx, bx + bw / 2 - 2, bx + bw - 4]) for (const py of [by, by + bd / 2 - 2, by + bd - 4])
+            k.box(px, py, 4.2 + f * F, 4, 4, F - 3, conc);
+        k.rectOn('front', by + bd, bx + 6, 4.2 + 3 * F + 3, 30, 14, '#9AD3F5', 0.4);
+        const mx = 92, my = 150, top = 180, yel = '#F9A825';
+        for (const [ox, oy] of [[0, 0], [8, 0], [0, 8], [8, 8]]) k.box(mx + ox, my + oy, 0, 2, 2, top, yel);
+        for (let z = 0; z < top - 10; z += 14) {
+            k.tube([mx, my + 9, z], [mx + 9, my + 9, z + 14], 0.9, yel, 4);
+            k.tube([mx + 9, my, z], [mx + 9, my + 9, z + 14], 0.9, yel, 4);
+        }
+        k.box(mx - 1, my - 1, top, 12, 12, 10, C3('#FBC02D', yel, '#FDD835'));
+        k.box(mx, my + 10, top, 10, 8, 9, C3('#90CAF9', '#FBC02D', '#FBC02D'));
+        k.box(0, my + 2, top + 10, mx + 26, 6, 5, yel);
+        k.box(mx + 12, my - 4, top + 5, 12, 18, 10, '#757575');
+        k.tube([mx + 5, my + 5, top + 10], [mx + 5, my + 5, top + 30], 1, yel, 4);
+        k.tube([mx + 5, my + 5, top + 30], [2, my + 5, top + 15], 0.6, '#9E9E9E', 4);
+        k.tube([mx + 5, my + 5, top + 30], [mx + 22, my + 5, top + 15], 0.6, '#9E9E9E', 4);
+        const hx = 22;
+        k.box(hx - 4, my + 1, top + 6, 8, 8, 4, '#616161');
+        k.box(hx, my + 4.5, 146, 1, 1, top - 140, '#424242');
+        k.box(hx - 3, my + 2, 142, 7, 6, 5, yel);
+        k.box(hx - 18, my, 132, 40, 10, 8, C3('#E64A19', '#BF360C', '#FF7043'));
+        for (const [cx, cy] of [[14, 200], [30, 214], [96, 206]]) k.cyl(cx, cy, 1.2, 4, 11, 6, '#FF7043', '#F4511E', 0.6);
+        k.box(44, 186, 1.2, 26, 18, 12, C3('#C0704C', '#A85E3E', '#D08060'));
+        return { body: 70, top: 210, wall: '#E0E0E0', wall2: '#BDBDBD', roof: yel };
+    },
+    // 🌇 a tower glowing in the sunset, with a glass penthouse, pool and umbrella on top
+    penthouse: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#8ED36C');
+        const x = 31, y = 18, w = 110, d = 104, h = 150;
+        tower3(g, x, y, 1.2, w, d, h, { wall: '#5C6BC0', wall2: '#4A56A6', glass: '#FFD180', glass2: '#FF8A65', roof: '#7986CB' });
+        k.box(x - 2, y - 2, h + 1.2, w + 4, d + 4, 3, C3('#3F51B5', '#3949AB', '#9FA8DA'));
+        texBox(g, x + 10, y + 8, h + 4.2, 64, 52, 24, { top: colorMat('#E8EAF6'),
+            front: windowsMat('#FFFFFF', '#FFE0B2', 2, 3, 64, 24, '#FFAB91'), side: windowsMat('#F5F5F5', '#FFE0B2', 2, 3, 52, 24, '#FFAB91') });
+        k.box(x + 6, y + 4, h + 28.2, 72, 60, 3, C3('#ECEFF1', '#CFD8DC', '#FFFFFF'));
+        k.box(x + 14, y + 68, h + 4.2, 40, 22, 1.5, C3('#29B6F6', '#29B6F6', '#4FC3F7'));
+        k.cyl(x + 88, y + 76, h + 4.2, 1, 18, 6, '#ECEFF1').cyl(x + 88, y + 76, h + 20, 13, 6, 10, '#FF7043', '#FFFFFF', 1);
+        glass3(g, k2 => k2.box(x, y + d - 1.5, h + 4.2, w, 1.5, 9, '#B3E5FC').box(x + w - 1.5, y, h + 4.2, 1.5, d, 9, '#B3E5FC'));
+        k.rectOn('front', y + d, x + w / 2 - 14, 1.2, 28, 22, '#FFFFFF', 0.6).rectOn('front', y + d, x + w / 2 - 12, 1.2, 24, 20, '#FFB74D', 1);
+        tree3(g, 18, 150, 0.5); tree3(g, 154, 150, 0.5); tree3(g, 86, 160, 0.4);
+        return { body: 150, top: 186, wall: '#5C6BC0', wall2: '#FF8A65', roof: '#7986CB' };
+    },
+    // 🏰 stone castle: walls with battlements, four round towers with blue roofs and flags, a keep
+    mansion: (k, W, D) => {
+        ground(k, 0, 0, W, D, '#8ED36C');
+        const stone = C3('#C4C4C4', '#A9A9A9', '#D3D3D3'), dark = C3('#B0B0B0', '#979797', '#C2C2C2');
+        const x0 = 22, x1 = 150, y0 = 40, y1 = 196, T = 10, H = 52, cx = (x0 + x1) / 2;
+        k.box(x0, y0, 0, x1 - x0, y1 - y0, 1.6, '#C8B99A');
+        k.box(x0, y1 - T, 0, x1 - x0, T, H, stone).box(x0, y0, 0, x1 - x0, T, H, dark)
+         .box(x0, y0, 0, T, y1 - y0, H, dark).box(x1 - T, y0, 0, T, y1 - y0, H, dark);
+        crenel(k, x0, y1 - T, H, x1 - x0, T, stone); crenel(k, x0, y0, H, x1 - x0, T, dark);
+        crenel(k, x0, y0, H, T, y1 - y0, dark); crenel(k, x1 - T, y0, H, T, y1 - y0, dark);
+        const kx = 50, ky = 70, kw = 72, kd = 64, KH = 96;
+        k.box(kx, ky, 0, kw, kd, KH, stone);
+        crenel(k, kx, ky, KH, kw, 5, stone); crenel(k, kx, ky + kd - 5, KH, kw, 5, stone);
+        crenel(k, kx, ky, KH, 5, kd, stone); crenel(k, kx + kw - 5, ky, KH, 5, kd, stone);
+        for (const wx of [kx + 16, kx + kw - 26]) k.rectOn('front', ky + kd, wx, 64, 10, 12, '#37474F', 0.6).discOn('front', ky + kd, wx + 5, 76, 5, '#37474F', 0.6, 8, true);
+        k.discOn('front', ky + kd, kx + kw / 2, 84, 5, '#37474F', 0.6);
+        const flag = (fx, fy, z) => { k.box(fx - 0.75, fy - 0.75, z, 1.5, 1.5, 18, '#5D4037'); k.poly([[fx, fy, z + 18], [fx + 14, fy, z + 14], [fx, fy, z + 10]], '#E53935'); };
+        for (const [tx, ty] of [[x0 + 6, y0 + 6], [x1 - 6, y0 + 6], [x0 + 6, y1 - 6], [x1 - 6, y1 - 6]]) {
+            k.cyl(tx, ty, 0, 16, 74, 12, '#C4C4C4', '#B5B5B5');
+            k.cyl(tx, ty, 74, 19, 38, 12, '#3F72D9', '#335FBA', 0.6);
+            flag(tx, ty, 111);
+        }
+        k.cyl(kx + kw - 10, ky + 10, KH, 10, 22, 10, '#C4C4C4', '#B5B5B5').cyl(kx + kw - 10, ky + 10, KH + 22, 12, 24, 10, '#3F72D9', '#335FBA', 0.6);
+        flag(kx + kw - 10, ky + 10, KH + 45);
+        k.door('front', y1, cx, 38, '#6D4C41', 28);
+        for (let i = 0; i < 4; i++) k.rectOn('front', y1, cx - 10 + i * 6.5, 0, 1.5, 30, '#424242', 1.2);
+        k.box(cx - 15, y1, 0, 30, D - y1, 1.4, '#D7CCC8');
+        return { body: 52, top: 160, wall: '#C4C4C4', wall2: '#A9A9A9', roof: '#3F72D9' };
+    },
+    // 🏟️ an oval stadium: stands in blue and red, a green pitch, floodlights at the corners
+    estate: (k, W, D) => {
+        ground(k, 0, 0, W, D, '#BDBDBD');
+        const cx = W / 2, cy = D / 2 + 4, Ro = 104, Ri = 70, sy = 0.74, n = 28, Z = 42, z0 = 9;
+        const P = (i, r, z) => { const a = Math.PI / 2 + (i - 0.5) * 2 * Math.PI / n; return [cx + Math.cos(a) * r, cy + Math.sin(a) * r * sy, z]; };
+        k.cyl(cx, cy, 0, Ri + 1, z0, n, '#9E9E9E', '#9E9E9E', Ri + 1, sy, '#5DBB4A');
+        for (let i = 0; i < n; i++) {
+            k.poly([P(i, Ro, 0), P(i + 1, Ro, 0), P(i + 1, Ro, Z), P(i, Ro, Z)], i % 2 ? '#ECEFF1' : '#DCE3E8');
+            const red = i % 7 === 3;
+            for (let t = 0; t < 3; t++) {
+                const r0 = Ri + (Ro - 6 - Ri) * t / 3, r1 = Ri + (Ro - 6 - Ri) * (t + 1) / 3, za = z0 + (Z - z0) * t / 3, zb = z0 + (Z - z0) * (t + 1) / 3;
+                k.poly([P(i, r0, za), P(i + 1, r0, za), P(i + 1, r1, zb), P(i, r1, zb)], red ? (t % 2 ? '#E53935' : '#C62828') : (t % 2 ? '#1E88E5' : '#1565C0'));
+            }
+            k.poly([P(i, Ro - 6, Z), P(i + 1, Ro - 6, Z), P(i + 1, Ro, Z), P(i, Ro, Z)], '#FFFFFF');
+        }
+        k.box(cx - 0.8, cy - Ri * sy + 4, z0, 1.6, 2 * Ri * sy - 8, 0.4, '#FFFFFF');
+        k.cyl(cx, cy, z0, 13, 0.3, 16, '#FFFFFF', '#FFFFFF', 13, 1, '#FFFFFF').cyl(cx, cy, z0, 11, 0.4, 16, '#5DBB4A', '#5DBB4A', 11, 1, '#5DBB4A');
+        k.box(cx - Ri + 6, cy - 8, z0, 3, 16, 7, '#FFFFFF').box(cx + Ri - 9, cy - 8, z0, 3, 16, 7, '#FFFFFF');
+        for (const [fx, fy] of [[6, 6], [W - 12, 6], [6, D - 12], [W - 12, D - 12]]) {
+            k.box(fx, fy, 0, 5, 5, 80, C3('#9E9E9E', '#8A8A8A', '#BDBDBD'));
+            k.box(fx - 6, fy, 80, 17, 5, 10, C3('#FFF9C4', '#9E9E9E', '#9E9E9E'));
+        }
+        return { body: 42, top: 92, wall: '#ECEFF1', wall2: '#1E88E5', roof: '#5DBB4A' };
+    },
+    // ⛩️ a shrine: a big red torii gate, a stone path, lanterns, and the hall behind
+    palace: (k, W, D) => {
+        ground(k, 0, 0, W, D, '#E6DCC8');
+        const red = C3('#E53935', '#C62828', '#EF5350'), cx = W / 2, blk = '#263238';
+        k.box(cx - 18, 100, 1.2, 36, D - 100, 0.6, '#BDB3A2');
+        k.box(30, 16, 0, 170, 86, 10, C3('#8D6E63', '#795548', '#A1887F'));
+        k.box(44, 26, 10, 142, 66, 40, C3('#FFF8E1', '#F3EAD3', '#FFF8E1'));
+        for (let i = 0; i < 6; i++) k.cyl(47 + i * 136 / 5, 92, 10, 3.5, 40, 8, '#E53935', '#C62828');
+        k.rectOn('front', 92, cx - 18, 10, 36, 30, '#8D6E63', 0.6);
+        k.frustum(cx, 59, 50, 196, 116, 150, 18, 32, '#455A64', '#37474F');
+        k.box(cx - 76, 52, 82, 152, 14, 6, C3('#37474F', blk, '#546E7A'));
+        k.box(cx - 80, 50, 84, 8, 18, 10, '#FFD54F').box(cx + 72, 50, 84, 8, 18, 10, '#FFD54F');
+        const ty = 176;
+        for (const px of [cx - 46, cx + 46]) { k.cyl(px, ty, 0, 6, 86, 10, '#E53935', '#C62828'); k.cyl(px, ty, 0, 7.5, 8, 10, blk); }
+        k.box(cx - 60, ty - 4, 60, 120, 8, 8, red);
+        k.box(cx - 64, ty - 5, 78, 128, 10, 8, red);
+        k.slab([[cx - 50, ty + 6, 93], [cx + 50, ty + 6, 93], [cx + 50, ty - 6, 93], [cx - 50, ty - 6, 93]], 7, blk, '#1C2529');
+        for (const s of [-1, 1]) k.slab([[cx + s * 80, ty + 6, 99], [cx + s * 50, ty + 6, 93], [cx + s * 50, ty - 6, 93], [cx + s * 80, ty - 6, 99]], 7, blk, '#1C2529');
+        k.box(cx - 7, ty + 3, 66, 14, 3, 14, blk).rectOn('front', ty + 6, cx - 4, 69, 8, 8, '#FFD54F', 0.4);
+        for (const lx of [cx - 40, cx + 40]) {
+            k.box(lx - 6, 124, 0, 12, 12, 4, '#9E9E9E');
+            k.cyl(lx, 130, 4, 3, 14, 8, '#BDBDBD');
+            k.box(lx - 5, 125, 18, 10, 10, 9, C3('#FFF59D', '#E0D27A', '#BDBDBD'));
+            k.frustum(lx, 130, 27, 16, 16, 2, 2, 6, '#9E9E9E', '#8A8A8A');
+        }
+        return { body: 50, top: 106, wall: '#E53935', wall2: '#FFF8E1', roof: '#455A64' };
+    },
+    // 🌆 a giant skyscraper at dusk: stepped glass tiers, a spire, a plaza with a fountain
+    skyscraper: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#D6D6D6');
+        const dusk = { wall: '#3949AB', wall2: '#303F9F', glass: '#FFE082', glass2: '#FF8A65', roof: '#5C6BC0' };
+        const cx = W / 2, cy = 80;
+        const tier = (w, z, h) => { tower3(g, cx - w / 2, cy - w / 2, z, w, w, h, dusk, 4, 5); k.box(cx - w / 2 - 3, cy - w / 2 - 3, z + h, w + 6, w + 6, 4, C3('#283593', '#1A237E', '#7986CB')); };
+        tier(136, 1.2, 130); tier(104, 135.2, 100); tier(72, 239.2, 70);
+        k.frustum(cx, cy, 313, 60, 60, 16, 16, 26, '#7986CB', '#5C6BC0');
+        k.cyl(cx, cy, 339, 3, 44, 6, '#CFD8DC', '#B0BEC5', 0.8);
+        k.box(cx - 3, cy - 3, 380, 6, 6, 6, '#FF5252');
+        k.rectOn('front', 148, cx - 22, 1.2, 44, 26, '#FFFFFF', 0.6).rectOn('front', 148, cx - 20, 1.2, 40, 24, '#FFE082', 1);
+        k.box(cx - 16, 148, 1.2, 32, D - 148, 0.5, '#BDBDBD');
+        k.cyl(cx, 218, 1.2, 24, 5, 16, '#B0BEC5', '#9EA7AD', 24, 1, '#4FC3F7').cyl(cx, 218, 6.2, 4, 12, 8, '#B0BEC5', '#9EA7AD', 2.5, 1, '#E1F5FE');
+        for (const [tx, ty] of [[22, 176], [150, 176], [22, 252], [150, 252]]) tree3(g, tx, ty, 0.5);
+        return { body: 130, top: 386, wall: '#3949AB', wall2: '#FF8A65', roof: '#5C6BC0' };
+    },
+
+    // 🏭 brick factory with a sawtooth glass roof and two smoking chimneys
+    factory: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#BDBDBD');
+        const x0 = 8, x1 = 128, y0 = 36, y1 = 164, H = 46, brick = C3('#B9573F', '#9E4835', '#B9573F');
+        k.box(x0, y0, 1.2, x1 - x0, y1 - y0, H, brick);
+        for (let x = x0 + 8; x < x1 - 12; x += 20) k.rectOn('front', y1, x, 30, 12, 12, '#90CAF9', 0.6);
+        k.rectOn('front', y1, x0 + 40, 1.2, 36, 24, '#78909C', 0.8);
+        for (let z = 5; z < 24; z += 5) k.rectOn('front', y1, x0 + 40, z, 36, 0.8, '#607D8B', 1.2);
+        const n = 4, td = (y1 - y0) / n, th = 18, z = H + 1.2;
+        for (let i = 0; i < n; i++) {
+            const a = y0 + i * td, b = a + td;
+            k.poly([[x0, a, z], [x1, a, z], [x1, b, z + th], [x0, b, z + th]], '#90A4AE');
+            k.poly([[x0, b, z], [x1, b, z], [x1, b, z + th], [x0, b, z + th]], '#81D4FA');
+            k.poly([[x0, a, z], [x0, b, z], [x0, b, z + th]], '#9E4835');
+            k.poly([[x1, a, z], [x1, b, z], [x1, b, z + th]], '#9E4835');
+        }
+        const anims = [];
+        for (const [cx, cy] of [[150, 50], [150, 100]]) {
+            k.cyl(cx, cy, 1.2, 10, 110, 10, '#B9573F', '#9E4835', 8);
+            k.cyl(cx, cy, 78, 8.9, 6, 10, '#FFFFFF', '#EEEEEE', 8.8).cyl(cx, cy, 94, 8.6, 6, 10, '#FFFFFF', '#EEEEEE', 8.5);
+            k.cyl(cx, cy, 111, 8.6, 3, 10, '#424242');
+            anims.push(smoke3(g, cx, cy, 118, 9));
+        }
+        k.tube([128, 75, 30], [146, 75, 30], 3, '#90A4AE', 8);
+        k.cyl(150, 148, 1.2, 14, 26, 12, '#CFD8DC', '#B0BEC5', 14, 1, '#ECEFF1');
+        return { body: 46, top: 122, wall: '#B9573F', wall2: '#9E4835', roof: '#90A4AE', anim: t => anims.forEach(a => a(t)) };
+    },
+    // 🔬 a white lab with an observatory dome, and a giant microscope on the lawn
+    research_lab: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#8ED36C');
+        const x = 8, y = 10, w = 98, d = 78, h = 48;
+        texBox(g, x, y, 1.2, w, d, h, { top: colorMat('#ECEFF1'), front: windowsMat('#FAFAFA', '#81D4FA', 7, 9, w, h, '#4FC3F7'), side: windowsMat('#EEEEEE', '#81D4FA', 7, 9, d, h, '#4FC3F7') });
+        k.box(x - 1, y - 1, 30, w + 2, d + 2, 5, C3('#1E88E5', '#1565C0', '#42A5F5'));
+        k.dome(x + w * 0.62, y + d * 0.45, h + 1.2, 22, '#ECEFF1', 14);
+        k.tube([x + w * 0.62, y + d * 0.45, h + 14], [x + w * 0.62 - 16, y + d * 0.45 + 16, h + 32], 4, '#455A64', 8);
+        k.rectOn('front', y + d, 47, 1.2, 20, 22, '#455A64', 0.8);
+        const mx = W / 2, my = 132, wh = '#ECEFF1', dk = '#37474F';
+        k.box(mx - 18, my - 4, 1.2, 36, 28, 6, C3(dk, '#263238', '#455A64'));
+        k.tube([mx, my - 2, 7], [mx, my - 8, 46], 5, wh, 8);
+        k.box(mx - 14, my + 4, 22, 28, 18, 3, C3(dk, '#263238', '#455A64'));
+        k.tube([mx, my + 12, 30], [mx, my - 6, 66], 6, wh, 10);
+        k.tube([mx, my + 12, 30], [mx, my + 14, 25], 3, '#B0BEC5', 8);
+        k.tube([mx, my - 6, 66], [mx, my - 9, 74], 4, dk, 8);
+        k.tube([mx - 9, my - 4, 38], [mx + 9, my - 4, 38], 3, dk, 8);
+        k.cyl(mx, my + 13, 7, 4, 2, 8, '#FFF176');
+        return { body: 48, top: 80, wall: '#FAFAFA', wall2: '#1E88E5', roof: '#ECEFF1' };
+    },
+    // 💹 two glass towers with a sky bridge, and a giant screen with a rising green chart
+    financial_hub: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#D6D6D6');
+        tower3(g, 10, 12, 1.2, 64, 66, 150, { wall: '#26A69A', wall2: '#00897B', glass: '#B2DFDB', glass2: '#4DB6AC', roof: '#80CBC4' }, 4, 5);
+        tower3(g, 98, 18, 1.2, 62, 60, 118, { wall: '#37474F', wall2: '#263238', glass: '#A5D6A7', glass2: '#43A047', roof: '#546E7A' }, 4, 5);
+        glass3(g, k2 => k2.box(74, 34, 84, 24, 24, 14, '#B2EBF2'));
+        k.box(74, 34, 83, 24, 24, 1.5, '#607D8B').box(74, 34, 98, 24, 24, 1.5, '#607D8B');
+        k.frustum(42, 45, 151.2, 64, 66, 30, 30, 14, '#4DB6AC', '#26A69A');
+        k.box(40, 43, 165, 4, 4, 18, '#B0BEC5');
+        const bx = 22, bw = 128, by = 122, bz = 14, bh = 50;
+        k.box(bx + 10, by - 3, 0, 5, 5, bz + 2, '#455A64').box(bx + bw - 15, by - 3, 0, 5, 5, bz + 2, '#455A64');
+        k.box(bx - 3, by - 4, bz - 3, bw + 6, 4, bh + 6, C3('#263238', '#1C2529', '#37474F'));
+        decal(g, texMat('hubChart', () => chartTex('hubChart', bw, bh, '#0B1F17', 'rgba(102,187,106,0.25)', '#69F0AE', 'rgba(105,240,174,0.35)')), bx, by, bz, bw, bh);
+        return { body: 118, top: 183, wall: '#26A69A', wall2: '#37474F', roof: '#80CBC4' };
+    },
+    // 🎪 a red-and-white striped big top with a flag
+    convention_hall: (k, W, D) => {
+        ground(k, 0, 0, W, D, '#8ED36C');
+        const cx = W / 2, cy = D / 2 - 4, r = 96, sy = 0.74, n = 20;
+        k.cyl(cx, cy, 0, r, 40, n, '#E53935', '#FFFFFF', r, sy);
+        k.cyl(cx, cy, 40, r + 6, 60, n, '#E53935', '#FFFFFF', 2, sy);
+        for (let i = 0; i < n; i++) {
+            const a0 = Math.PI / 2 + (i - 0.5) * 2 * Math.PI / n, a1 = a0 + 2 * Math.PI / n, am = (a0 + a1) / 2, R = r + 6.5;
+            k.poly([[cx + Math.cos(a0) * R, cy + Math.sin(a0) * R * sy, 40], [cx + Math.cos(a1) * R, cy + Math.sin(a1) * R * sy, 40], [cx + Math.cos(am) * R, cy + Math.sin(am) * R * sy, 32]], '#FDD835');
+        }
+        k.box(cx - 1, cy - 1, 100, 2, 2, 18, '#5D4037');
+        k.poly([[cx, cy, 118], [cx + 16, cy, 113], [cx, cy, 108]], '#FDD835');
+        const P = cy + r * sy * Math.cos(Math.PI / n);
+        k.rectOn('front', P, cx - 17, 0, 34, 33, '#FDD835', 0.5).rectOn('front', P, cx - 15, 0, 30, 30, '#4E1F1F', 0.9);
+        for (const [px, c] of [[20, '#42A5F5'], [W - 24, '#AB47BC']]) {
+            k.box(px, D - 20, 0, 3, 3, 40, '#8D6E63');
+            k.blob(px + 1.5, D - 18.5, 46, 6, c, 1.2);
+        }
+        return { body: 40, top: 118, wall: '#E53935', wall2: '#FFFFFF', roof: '#E53935' };
+    },
+    // 📈 a stone exchange hall with columns, a stock ticker, and a big rising chart on the roof
+    stock_exchange: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#D6D6D6');
+        const cx = W / 2, st = C3('#E0E0E0', '#CFCFCF', '#F5F5F5');
+        k.box(cx - 75, 20, 0, 150, 136, 5, st).box(cx - 70, 24, 5, 140, 126, 5, st).box(cx - 65, 28, 10, 130, 116, 5, st);
+        k.box(cx - 56, 34, 15, 112, 74, 50, C3('#F5F0E6', '#E8E0D0', '#EEEEEE'));
+        k.at(0, 0, 15, () => k.door('front', 108, cx, 30, '#7A5A3A', 20));
+        for (let i = 0; i < 6; i++) k.cyl(cx - 55 + i * 22, 136, 15, 5, 50, 8, '#FFFFFF', '#E6E6E6');
+        const sx = cx - 62, sy = 30, rw = 124, rd = 112, zr = 73, R = 24;
+        k.box(sx, sy, 65, rw, rd, 8, C3('#F7F7F7', '#EDEDED', '#DADADA'));
+        k.poly([[sx, sy + rd, zr], [sx + rw, sy + rd, zr], [cx, sy + rd, zr + R]], '#FAFAFA');
+        k.poly([[sx, sy, zr], [sx + rw, sy, zr], [cx, sy, zr + R]], '#E5E5E5');
+        k.slab([[sx - 3, sy - 2, zr - 1.5], [cx, sy - 2, zr + R + 2], [cx, sy + rd + 2, zr + R + 2], [sx - 3, sy + rd + 2, zr - 1.5]], 2.5, '#D9D9D9', '#C2C2C2');
+        k.slab([[sx + rw + 3, sy - 2, zr - 1.5], [cx, sy - 2, zr + R + 2], [cx, sy + rd + 2, zr + R + 2], [sx + rw + 3, sy + rd + 2, zr - 1.5]], 2.5, '#C9C9C9', '#B5B5B5');
+        decal(g, texMat('ticker', () => canvasTex('ticker', 120, 8, (c, w, h) => {
+            c.fillStyle = '#111'; c.fillRect(0, 0, w, h);
+            c.font = '700 6px monospace'; c.textBaseline = 'middle';
+            c.fillStyle = '#69F0AE'; c.fillText('URB ▲2.4  CITY ▲5.1', 3, 4.5);
+            c.fillStyle = '#FF5252'; c.fillText('FARM ▼0.8', 76, 4.5);
+        }, 6)), cx - 60, sy + rd, 65.5, 120, 7);
+        const bx = cx - 48, by = 58, bz = 92;
+        k.box(bx + 10, by - 2, zr, 4, 4, bz - zr, '#455A64').box(bx + 82, by - 2, zr, 4, 4, bz - zr, '#455A64');
+        k.box(bx - 3, by - 3, bz - 3, 102, 3, 58, C3('#455A64', '#37474F', '#546E7A'));
+        decal(g, texMat('stockChart', () => chartTex('stockChart', 96, 52, '#FFFFFF', 'rgba(0,0,0,0.1)', '#E53935')), bx, by, bz, 96, 52);
+        return { body: 65, top: 150, wall: '#F5F0E6', wall2: '#E0E0E0', roof: '#D9D9D9' };
+    },
+    // ⚡ cooling towers puffing steam, a generator hall, a power pylon and transformers
+    power_plant: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#C8C8C8');
+        const anims = [];
+        for (const [x, y, r, h] of [[52, 52, 40, 92], [134, 46, 34, 80]]) {
+            k.cyl(x, y, 1.2, r, h * 0.7, 16, '#E0E0E0', '#D2D2D2', r * 0.72);
+            k.cyl(x, y, 1.2 + h * 0.7, r * 0.72, h * 0.3, 16, '#E0E0E0', '#D2D2D2', r * 0.8, 1, '#5F6A70');
+            k.cyl(x, y, 1.2 + h * 0.6, r * 0.77, 5, 16, '#EF5350', '#E53935', r * 0.75);
+            anims.push(smoke3(g, x, y, h + 6, r * 0.33, 4, 0.18, 40, 10));
+        }
+        texBox(g, 100, 98, 1.2, 122, 62, 38, { top: colorMat('#B0BEC5'), front: windowsMat('#90A4AE', '#CFD8DC', 10, 16, 122, 38), side: windowsMat('#78909C', '#CFD8DC', 10, 16, 62, 38) });
+        decal(g, emojiMat('⚡'), 146, 160, 6, 30, 30);
+        const gr = '#9E9E9E';
+        for (const [lx, ly] of [[28, 118], [52, 118], [28, 142], [52, 142]]) k.tube([lx, ly, 1.2], [40 + (lx - 40) * 0.15, 130 + (ly - 130) * 0.15, 74], 1.3, gr, 4);
+        for (const z of [20, 40]) k.tube([30, 142, z], [50, 142, z + 18], 0.9, gr, 4).tube([50, 142, z], [30, 142, z + 18], 0.9, gr, 4);
+        k.box(20, 129, 58, 40, 2.5, 2.5, gr).box(26, 129, 70, 28, 2.5, 2.5, gr);
+        for (const wx of [21, 58]) k.tube([wx, 130, 57], [100, 128, 40], 0.5, '#424242', 4);
+        for (const ty of [108, 134]) {
+            k.box(66, ty, 1.2, 24, 16, 16, C3('#81C784', '#66BB6A', '#A5D6A7'));
+            for (let fx = 68; fx < 88; fx += 5) k.box(fx, ty + 16, 3, 2, 2, 12, '#66BB6A');
+        }
+        return { body: 38, top: 130, wall: '#E0E0E0', wall2: '#90A4AE', roof: '#5F6A70', anim: t => anims.forEach(a => a(t)) };
+    },
+    // 🌐 a tall glass headquarters with a giant spinning globe out front
+    megacorp_hq: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#D6D6D6');
+        const blue = { wall: '#1E3A5F', wall2: '#17304F', glass: '#90CAF9', glass2: '#1E88E5', roof: '#37474F' };
+        tower3(g, 75, 14, 1.2, 80, 80, 230, blue, 3, 5);
+        tower3(g, 14, 30, 1.2, 62, 64, 110, blue, 3, 5);
+        tower3(g, 154, 30, 1.2, 62, 64, 140, blue, 3, 5);
+        k.box(73, 12, 231.2, 84, 84, 4, C3('#90A4AE', '#78909C', '#B0BEC5'));
+        k.cyl(115, 54, 235, 2, 30, 6, '#CFD8DC');
+        k.box(113, 52, 265, 4, 4, 4, '#FF5252');
+        k.rectOn('front', 94, 101, 1.2, 28, 24, '#FFFFFF', 0.8).rectOn('front', 94, 103, 1.2, 24, 22, '#81D4FA', 1.2);
+        k.cyl(115, 168, 1.2, 26, 8, 16, '#B0BEC5', '#90A4AE', 22).cyl(115, 168, 9.2, 5, 22, 8, '#CFD8DC', '#B0BEC5');
+        const ring = new THREE.TorusGeometry(47 * S, 1.6 * S, 6, 40);
+        ring.rotateX(Math.PI / 2); ring.rotateZ(0.4);
+        const p = k.v([115, 168, 72]); ring.translate(p[0], p[1], p[2]);
+        k.geo(ring, '#FFD54F'); ring.dispose();
+        const globe = globe3(g, 115, 168, 72, 40);
+        for (const [tx, ty] of [[24, 200], [206, 200]]) tree3(g, tx, ty, 0.5);
+        return { body: 110, top: 270, wall: '#1E3A5F', wall2: '#90CAF9', roof: '#37474F', anim: t => { globe.rotation.y = t * 0.35; } };
+    },
+
+    // 🍎 rows of fruit trees with red and orange fruit, crates of picked fruit
+    orchard: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#86C95E');
+        for (let r = 0; r < 3; r++) k.box(6, 22 + r * 54, 1.2, W - 12, 24, 0.5, '#74B84E');
+        for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) tree3(g, 30 + c * 56, 34 + r * 54, 0.62 + ((r + c) % 2) * 0.06, ORCHARD_GEO);
+        for (const [x, y, fc] of [[50, 156, '#E53935'], [110, 156, '#FB8C00']]) {
+            k.box(x, y, 1.2, 16, 10, 8, C3('#C8A27A', '#B08A62', '#8D6E63'));
+            for (let i = 0; i < 3; i++) k.blob(x + 3 + i * 5, y + 5, 10, 2.8, fc);
+        }
+        fence3(k, 2, 2, W - 4, D - 4, 12, '#C8A27A');
+        return { body: 30, top: 80, wall: '#86C95E', wall2: '#3E8E3A', roof: '#E53935' };
+    },
+    // 🌾 golden wheat rows, hay bales, and a windmill with turning sails
+    wheat_farm: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#A1887F');
+        for (let y = 8; y < D - 14; y += 14) {
+            ridge3(k, 6, y, 112, 10, 16, '#E0AE2A', '#FFE082');
+            for (let x = 10; x < 116; x += 9) k.box(x + (y * 3) % 4, y + 4, 14, 2.5, 2.5, 5, '#C99A1E');
+        }
+        const wx = 140, wy = 60;
+        k.cyl(wx, wy, 1.2, 17, 74, 8, '#FFF8E1', '#F3E5C0', 11);
+        k.rectOn('front', wy + 15.6, wx - 6, 1.2, 12, 16, '#6D4C41', 0.4);
+        k.cyl(wx, wy, 75.2, 13, 16, 8, '#E53935', '#C62828', 1);
+        const sails = part3(g, wx, wy + 14, 72, k2 => {
+            k2.tube([0, -5, 0], [0, 3, 0], 3, '#5D4037', 8);
+            for (let i = 0; i < 4; i++) {
+                const a = i * Math.PI / 2, p = (r, s) => [Math.cos(a) * r - Math.sin(a) * s, 0, Math.sin(a) * r + Math.cos(a) * s];
+                k2.poly([p(0, -1), p(34, -1), p(34, 1), p(0, 1)], '#6D4C41');
+                k2.poly([p(6, 1), p(33, 1), p(33, 9), p(6, 9)].map(q => [q[0], -0.5, q[2]]), '#FFFDE7');
+            }
+        });
+        for (const [x, y] of [[132, 128], [152, 146], [130, 156]]) k.cyl(x, y, 1.2, 8, 11, 10, '#E8C547', '#D4AF37', 8, 1, '#F2D56B');
+        return { body: 20, top: 108, wall: '#F2C94C', wall2: '#D9AE32', roof: '#E53935', anim: t => { sails.rotation.z = -t * 1.1; } };
+    },
+    // 🐮 a white dairy barn with cow spots, a milk tank, churns, and cows in the paddock
+    dairy_farm: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#8ED36C');
+        k.at(8, 6, 0, () => emojiHouse(k, 100, 70, 40, 30, { wall: '#FAFAFA', wallSide: '#ECECEC', roof: '#2E7D32', roofDark: '#256B29', roofLine: '#1B5E20', noChimney: true,
+            front: k => {
+                k.rectOn('front', 70, 36, 0, 28, 28, '#5D4037', 0.8).rectOn('front', 70, 43, 50, 14, 10, '#5D4037', 0.8);
+                for (const [x, z, r] of [[14, 30, 6], [84, 14, 5], [20, 10, 4], [80, 34, 5], [26, 40, 3]]) k.discOn('front', 70, x, z, r, '#212121', 0.6);
+            } }));
+        k.tube([120, 34, 22], [162, 34, 22], 14, '#CFD8DC', 12);
+        for (const lx of [124, 154]) k.box(lx, 30, 1.2, 3, 8, 10, '#90A4AE');
+        for (const cx of [96, 104]) k.cyl(cx, 84, 1.2, 4, 10, 8, '#CFD8DC', '#B0BEC5', 3, 1, '#90A4AE');
+        fence3(k, 6, 92, W - 12, 74, 12, '#FFFFFF');
+        k.box(120, 110, 1.2, 30, 8, 6, C3('#8D6E63', '#795548', '#4FC3F7'));
+        sprite3(g, 'cow', 50, 140, 1, 46, 31, 60, 40);
+        sprite3(g, 'cow', 118, 158, 1, 42, 28, 60, 40);
+        return { body: 40, top: 82, wall: '#FAFAFA', wall2: '#2E7D32', roof: '#2E7D32' };
+    },
+    // 🍇 rows of grapevines heavy with purple grapes, a little winery and barrels
+    vineyard: (k, W, D) => {
+        ground(k, 0, 0, W, D, '#9CCC65');
+        k.at(30, 6, 0, () => emojiHouse(k, 112, 50, 32, 24, { wall: '#EFE3CC', wallSide: '#E0D2B6', roof: '#D2691E', roofDark: '#B85A18', roofLine: '#9C4A12', noChimney: true, door: '#6D4C41' }));
+        for (const bx of [12, 23]) k.cyl(bx, 50, 1.2, 5.5, 12, 10, '#8D6E63', '#795548', 5.5, 1, '#A1887F');
+        for (let r = 0; r < 4; r++) {
+            const y = 72 + r * 25;
+            for (let x = 10; x <= W - 14; x += 38) k.box(x, y + 2, 1.2, 3, 3, 26, C3('#8D6E63', '#795548', '#A1887F'));
+            k.box(8, y, 9, W - 16, 8, 16, C3('#558B2F', '#33691E', '#689F38'));
+            for (let x = 16; x < W - 16; x += 13) k.blob(x + (x * 7) % 5, y + 8.5, 11 + (x * 3) % 4, 3.4, (x + r) % 3 ? '#6A1B9A' : '#8E24AA', 1.4);
+        }
+        return { body: 32, top: 64, wall: '#EFE3CC', wall2: '#558B2F', roof: '#6A1B9A' };
+    },
+    // 🌿 a glass greenhouse with white frames and rows of plants inside
+    greenhouse: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#D7CCC8');
+        const x0 = 12, x1 = W - 12, y0 = 14, y1 = D - 14, H = 46, R = 32, cx = W / 2, wh = '#FFFFFF';
+        k.box(x0, y0, 1.2, x1 - x0, y1 - y0, 6, C3('#ECEFF1', '#CFD8DC', '#BCAAA4'));
+        for (let i = 0; i < 3; i++) {
+            const bx = x0 + 12 + i * 46;
+            k.box(bx, y0 + 14, 7.2, 30, y1 - y0 - 40, 8, C3('#8D6E63', '#795548', '#5D4037'));
+            for (let y = y0 + 20; y < y1 - 30; y += 14) { k.blob(bx + 8, y, 20, 7, '#43A047'); k.blob(bx + 22, y + 6, 19, 7, '#66BB6A'); }
+        }
+        const nY = 6;
+        for (let i = 0; i <= nY; i++) {
+            const y = y0 + i * (y1 - y0) / nY;
+            k.tube([x0, y, 7], [x0, y, H], 1.2, wh, 4).tube([x1, y, 7], [x1, y, H], 1.2, wh, 4);
+            k.tube([x0, y, H], [cx, y, H + R], 1.2, wh, 4).tube([x1, y, H], [cx, y, H + R], 1.2, wh, 4);
+        }
+        k.tube([cx, y0, H + R], [cx, y1, H + R], 1.4, wh, 4).tube([x0, y0, H], [x0, y1, H], 1.2, wh, 4).tube([x1, y0, H], [x1, y1, H], 1.2, wh, 4);
+        k.tube([cx - 10, y1, 7], [cx - 10, y1, 36], 1, wh, 4).tube([cx + 10, y1, 7], [cx + 10, y1, 36], 1, wh, 4).tube([cx - 10, y1, 36], [cx + 10, y1, 36], 1, wh, 4);
+        glass3(g, k2 => {
+            const gl = '#B3E5FC';
+            for (const y of [y0, y1]) k2.poly([[x0, y, 7], [x1, y, 7], [x1, y, H], [cx, y, H + R], [x0, y, H]], gl);
+            k2.poly([[x0, y0, 7], [x0, y1, 7], [x0, y1, H], [x0, y0, H]], gl).poly([[x1, y0, 7], [x1, y1, 7], [x1, y1, H], [x1, y0, H]], gl);
+            k2.poly([[x0, y0, H], [cx, y0, H + R], [cx, y1, H + R], [x0, y1, H]], '#E1F5FE').poly([[x1, y0, H], [cx, y0, H + R], [cx, y1, H + R], [x1, y1, H]], '#E1F5FE');
+        });
+        return { body: 46, top: 80, wall: '#B3E5FC', wall2: '#FFFFFF', roof: '#81D4FA' };
+    },
+    // 🌽 a huge corn field, a big red barn, two silos and a green tractor
+    mega_farm: (k, W, D) => {
+        ground(k, 0, 0, W, D, '#A1887F');
+        k.at(8, 6, 0, () => emojiHouse(k, 110, 60, 40, 32, { wall: '#D9443A', wallSide: '#C13A31', roof: '#ECEFF1', roofDark: '#CFD8DC', roofLine: '#B0BEC5', noChimney: true,
+            front: k => { k.rectOn('front', 60, 37, 0, 36, 32, '#FFFFFF', 0.5).rectOn('front', 60, 40, 0, 30, 29, '#B03A2E', 0.8); } }));
+        for (const sx of [150, 182]) { k.cyl(sx, 34, 1.2, 14, 70, 12, '#CFD8DC', '#B0BEC5'); k.dome(sx, 34, 71.2, 14, '#90A4AE', 12); }
+        for (let y = 82; y < D - 10; y += 14) for (let x = 10; x < 150; x += 12) {
+            const h = 26 + (x * 13 + y * 7) % 9;
+            k.box(x, y, 1.2, 2.5, 2.5, h, '#7CB342');
+            k.box(x + 2.5, y, h * 0.5, 3, 3, 7, '#FDD835');
+            k.box(x - 0.5, y - 0.5, h, 3.5, 3.5, 4, '#E6C35C');
+            k.poly([[x + 1, y + 1.2, h * 0.45], [x - 6, y + 1.2, h * 0.68], [x + 1, y + 1.2, h * 0.56]], '#558B2F');
+            k.poly([[x + 1.5, y + 1.2, h * 0.65], [x + 8, y + 1.2, h * 0.85], [x + 1.5, y + 1.2, h * 0.75]], '#689F38');
+        }
+        const gn = C3('#43A047', '#388E3C', '#66BB6A');
+        for (const wy of [160, 196]) { k.tube([180, wy, 13], [180, wy + 4, 13], 13, '#212121', 12); k.tube([212, wy + 2, 7], [212, wy + 5, 7], 7, '#212121', 10); }
+        k.tube([180, 200, 13], [180, 201, 13], 5, '#FDD835', 8).tube([212, 201, 7], [212, 202, 7], 3, '#FDD835', 8);
+        k.box(170, 166, 8, 50, 28, 12, gn).box(196, 170, 20, 26, 20, 8, gn);
+        k.box(168, 166, 20, 24, 28, 20, C3('#B3E5FC', '#B3E5FC', '#43A047')).box(166, 164, 40, 28, 32, 3, gn);
+        k.tube([210, 172, 28], [210, 172, 42], 1.5, '#424242', 6);
+        return { body: 40, top: 96, wall: '#D9443A', wall2: '#7CB342', roof: '#FDD835' };
+    },
+
+    // 🚇 a sunken subway entrance under a glass roof, an "M" sign, a train coming out of a tunnel
+    subway_station: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#CFCFCF');
+        const sx = 16, sy = 22, sw = 54, sd = 60;
+        k.box(sx - 4, sy - 4, 1.2, sw + 8, sd + 4, 10, C3('#9E9E9E', '#8A8A8A', '#BDBDBD'));
+        k.box(sx, sy, 11.2, sw, sd, 0.3, '#263238');
+        for (let i = 0; i < 8; i++) k.box(sx, sy + 4 + i * 7, 11.5, sw, 2.5, 0.2, '#607D8B');
+        k.rectOn('front', sy + sd, sx, 1.2, sw, 10, '#37474F', 0.6);
+        for (const rx of [sx, sx + sw]) { k.tube([rx, sy, 20], [rx, sy + sd, 20], 1, '#B0BEC5', 6); for (const py of [sy + 2, sy + sd - 2]) k.tube([rx, py, 11.2], [rx, py, 20], 0.8, '#B0BEC5', 4); }
+        for (const [px, py] of [[sx - 6, sy - 4], [sx + sw + 3, sy - 4], [sx - 6, sy + sd + 3], [sx + sw + 3, sy + sd + 3]]) k.box(px, py, 1.2, 3, 3, py < sy ? 45 : 37, '#ECEFF1');
+        glass3(g, k2 => k2.poly([[sx - 7, sy - 5, 46], [sx + sw + 7, sy - 5, 46], [sx + sw + 7, sy + sd + 7, 38], [sx - 7, sy + sd + 7, 38]], '#81D4FA'));
+        k.box(92, 80, 1.2, 6, 6, 56, '#455A64').box(84, 82, 57, 22, 4, 22, '#1565C0');
+        decal(g, texMat('metroM', () => signTex('metroM', 22, 22, '#1565C0', '#FFFFFF', 'M', '900 17px sans-serif')), 84, 86, 57, 22, 22);
+        k.box(112, 8, 1.2, 58, 46, 50, C3('#B0BEC5', '#9EA7AD', '#CFD8DC'));
+        k.rectOn('front', 54, 120, 1.2, 42, 26, '#263238', 0.6).discOn('front', 54, 141, 27.2, 21, '#263238', 0.6, 12, true);
+        for (const rx of [124, 154]) k.box(rx, 54, 1.2, 3, D - 54, 1.5, '#757575');
+        k.box(122, 40, 4, 38, 48, 36, C3('#ECEFF1', '#CFD8DC', '#ECEFF1'));
+        k.rectOn('front', 88, 126, 18, 30, 14, '#1E3A5F', 0.5).rectOn('front', 88, 122, 10, 38, 4, '#1E88E5', 0.5);
+        k.rectOn('front', 88, 126, 7, 5, 3, '#FFF59D', 0.6).rectOn('front', 88, 151, 7, 5, 3, '#FFF59D', 0.6);
+        return { body: 46, top: 80, wall: '#B0BEC5', wall2: '#1565C0', roof: '#81D4FA' };
+    },
+    // 🚂 a brick station with a clock tower, a platform, and a steam engine puffing smoke
+    train_station: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#CFCFCF');
+        const brick = C3('#C0704C', '#A85E3E', '#C0704C');
+        k.box(10, 8, 1.2, 152, 50, 38, brick);
+        for (const wx of [18, 42, 116, 140]) k.win('front', 58, wx, 14, 12, 16);
+        k.door('front', 58, 86, 28, '#6D4C41', 18);
+        k.frustum(86, 33, 39.2, 162, 60, 130, 14, 20, '#5D4037', '#4E342E');
+        k.box(74, 22, 1.2, 24, 24, 84, brick);
+        k.frustum(86, 34, 85.2, 30, 30, 2, 2, 22, '#5D4037', '#4E342E');
+        decal(g, texMat('clockFace', () => textTex('clockFace', 20, 20, c => {
+            c.fillStyle = '#FFFFFF'; c.beginPath(); c.arc(10, 10, 9.5, 0, Math.PI * 2); c.fill();
+            c.strokeStyle = '#3E2723'; c.lineWidth = 1; c.stroke();
+            c.lineWidth = 1.4; c.beginPath(); c.moveTo(10, 10); c.lineTo(10, 4); c.moveTo(10, 10); c.lineTo(14, 12); c.stroke();
+        }), { transparent: true }), 77, 46, 62, 18, 18);
+        k.box(6, 60, 1.2, 160, 22, 6, C3('#E0E0E0', '#BDBDBD', '#EEEEEE')).box(6, 80, 7.2, 160, 2, 0.3, '#FDD835');
+        for (let x = 2; x < W - 4; x += 12) k.box(x, 92, 1.2, 6, 34, 2, '#795548');
+        k.box(0, 99, 3.2, W, 3, 3, '#9E9E9E').box(0, 115, 3.2, W, 3, 3, '#9E9E9E');
+        const blk = '#263238';
+        k.box(28, 98, 8, 100, 22, 6, '#212121');
+        k.tube([42, 109, 26], [104, 109, 26], 12, blk, 12);
+        k.tube([34, 109, 26], [42, 109, 26], 12.5, '#37474F', 12);
+        k.tube([30, 109, 34], [34, 109, 34], 3, '#FFF59D', 8);
+        for (const bx of [60, 82]) k.tube([bx, 109, 26], [bx + 2, 109, 26], 12.6, '#FFD54F', 12);
+        k.cyl(46, 109, 36, 5, 16, 8, '#212121', '#212121', 6.5);
+        k.dome(72, 109, 37, 6, '#FFD54F', 8);
+        k.box(104, 97, 14, 26, 24, 30, C3('#C62828', '#B71C1C', '#C62828')).box(102, 95, 44, 30, 28, 3, '#212121');
+        k.rectOn('front', 121, 110, 30, 12, 9, '#90CAF9', 0.6);
+        for (const [x, r] of [[36, 6], [54, 10], [74, 10], [94, 10], [116, 7]]) {
+            k.tube([x, 120, r + 1], [x, 124, r + 1], r, '#C62828', 12);
+            k.tube([x, 124, r + 1], [x, 125, r + 1], r * 0.3, '#FFD54F', 8);
+        }
+        k.poly([[28, 98, 8], [28, 120, 8], [20, 120, 2], [20, 98, 2]], '#B71C1C');
+        const puff = smoke3(g, 46, 109, 54, 8, 4, 0.35, 45, 22);
+        return { body: 40, top: 100, wall: '#C0704C', wall2: '#263238', roof: '#5D4037', anim: puff };
+    },
+    // ✈️ a terminal, a control tower, a runway, and a parked jet
+    airport: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#B8C2C8');
+        k.box(0, 128, 1.2, W, 40, 0.4, '#455A64');
+        for (let x = 6; x < W; x += 26) k.box(x, 147, 1.6, 14, 2, 0.2, '#FFFFFF');
+        k.box(0, 130, 1.6, W, 1.5, 0.2, '#FFFFFF').box(0, 164.5, 1.6, W, 1.5, 0.2, '#FFFFFF');
+        texBox(g, 8, 8, 1.2, 140, 46, 30, { top: colorMat('#ECEFF1'), front: windowsMat('#ECEFF1', '#81D4FA', 3, 5, 140, 30, '#29B6F6'), side: windowsMat('#E0E0E0', '#81D4FA', 3, 5, 46, 30, '#29B6F6') });
+        k.slab([[4, 60, 33], [152, 60, 33], [152, 4, 37], [4, 4, 37]], 2.5, '#B0BEC5', '#90A4AE');
+        k.cyl(190, 34, 1.2, 8, 80, 10, '#FAFAFA', '#EEEEEE', 6);
+        k.cyl(190, 34, 81.2, 15, 12, 10, '#4FC3F7', '#29B6F6', 15, 1, '#455A64');
+        k.cyl(190, 34, 93.2, 16, 3, 10, '#ECEFF1', '#CFD8DC', 16);
+        k.box(189, 33, 96.2, 2, 2, 14, '#9E9E9E');
+        plane3(k, 34, 94);
+        return { body: 30, top: 112, wall: '#ECEFF1', wall2: '#1E88E5', roof: '#B0BEC5' };
+    },
+    // ⛴️ a terminal by the water and a ferry bobbing at the dock
+    ferry_terminal: (k, W, D, g) => {
+        ground(k, 0, 0, W, 84, '#CFCFCF');
+        k.box(0, 84, 0, W, D - 84, 1.4, C3('#29B6F6', '#039BE5', '#4FC3F7'));
+        for (const [x, y] of [[20, 100], [150, 112], [40, 162], [120, 166], [160, 96]]) k.box(x, y, 1.45, 10, 1, 0.1, '#B3E5FC');
+        k.box(0, 80, 0, W, 6, 5, C3('#9E9E9E', '#8A8A8A', '#BDBDBD'));
+        texBox(g, 16, 10, 1.2, 120, 56, 30, { top: colorMat('#ECEFF1'), front: windowsMat('#FAFAFA', '#81D4FA', 4, 6, 120, 30, '#29B6F6'), side: windowsMat('#EEEEEE', '#81D4FA', 4, 6, 56, 30, '#29B6F6') });
+        k.slab([[12, 70, 34], [140, 70, 34], [140, 40, 42], [12, 40, 42]], 2.5, '#1E88E5', '#1565C0');
+        k.slab([[12, 40, 42], [140, 40, 42], [140, 6, 36], [12, 6, 36]], 2.5, '#1976D2', '#1565C0');
+        k.box(120, 66, 14, 12, 46, 3, C3('#B0BEC5', '#90A4AE', '#CFD8DC'));
+        const boat = part3(g, 0, 0, 0, k2 => ship3(k2, 14, 110, 136, 46, { hullC: '#1565C0', decks: 2, funnels: 1, funnelC: '#E53935' }));
+        return { body: 30, top: 70, wall: '#FAFAFA', wall2: '#1565C0', roof: '#1E88E5', anim: t => { boat.position.y = Math.sin(t * 1.4) * 1.2 * S; } };
+    },
+    // 🚝 an elevated monorail beam, a sleek train, and a station with a wavy roof
+    monorail_hub: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#CFCFCF');
+        const bz = 46, by = 116, con = C3('#ECEFF1', '#CFD8DC', '#FAFAFA');
+        texBox(g, 60, 40, 1.2, 110, 60, 44, { top: colorMat('#ECEFF1'), front: windowsMat('#FAFAFA', '#80DEEA', 4, 6, 110, 44, '#26C6DA'), side: windowsMat('#EEEEEE', '#80DEEA', 4, 6, 60, 44, '#26C6DA') });
+        k.box(56, 36, 45.2, 118, 78, 4, C3('#E0E0E0', '#BDBDBD', '#EEEEEE'));
+        for (const [px, py] of [[62, 42], [168, 42], [62, 106], [168, 106]]) k.box(px, py, 49.2, 3, 3, py > 60 ? 33 : 37, '#ECEFF1');
+        k.slab([[52, 128, 84], [178, 128, 84], [178, 74, 94], [52, 74, 94]], 3, '#26C6DA', '#00ACC1');
+        k.slab([[52, 74, 94], [178, 74, 94], [178, 30, 86], [52, 30, 86]], 3, '#4DD0E1', '#00ACC1');
+        for (const px of [24, 115, 206]) { k.box(px - 6, by - 2, 1.2, 12, 16, bz - 7, con); k.box(px - 10, by - 4, bz - 6, 20, 20, 6, con); }
+        k.box(0, by, bz, W, 12, 8, con);
+        const tz = bz + 8, y0 = by - 2, y1 = by + 14, wh = '#FAFAFA';
+        k.box(34, y0, tz, 150, 16, 22, C3(wh, '#EEEEEE', '#F5F5F5'));
+        k.rectOn('front', y1, 36, tz + 10, 146, 7, '#1565C0', 0.5).rectOn('front', y1, 36, tz + 3, 146, 2, '#E53935', 0.5);
+        for (const gx of [84, 134]) k.rectOn('front', y1, gx, tz, 1.5, 22, '#90A4AE', 0.7);
+        for (const [a, b] of [[184, 200], [34, 18]]) {
+            k.poly([[a, y0, tz + 22], [a, y1, tz + 22], [b, y1, tz + 4], [b, y0, tz + 4]], '#1565C0');
+            k.poly([[a, y1, tz], [b, y1, tz], [b, y1, tz + 4], [a, y1, tz + 22]], wh).poly([[a, y0, tz], [b, y0, tz], [b, y0, tz + 4], [a, y0, tz + 22]], wh);
+            k.poly([[b, y0, tz], [b, y1, tz], [b, y1, tz + 4], [b, y0, tz + 4]], wh);
+        }
+        return { body: 50, top: 98, wall: '#FAFAFA', wall2: '#26C6DA', roof: '#1565C0' };
+    },
+    // 🛳️ a quay with stacked containers, a big gantry crane, and a cruise ship in the water
+    seaport: (k, W, D, g) => {
+        ground(k, 0, 0, W, 120, '#BDBDBD');
+        k.box(0, 120, 0, W, D - 120, 1.4, C3('#29B6F6', '#039BE5', '#4FC3F7'));
+        k.box(0, 116, 0, W, 6, 5, C3('#9E9E9E', '#8A8A8A', '#BDBDBD'));
+        const cols = ['#E53935', '#1E88E5', '#43A047', '#FB8C00', '#8E24AA', '#FDD835'];
+        let n = 0;
+        for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) {
+            const hgt = 1 + (r * 3 + c * 5) % 3;
+            for (let l = 0; l < hgt; l++) { const cc = cols[n++ % 6]; k.box(10 + c * 30, 10 + r * 30, 1.2 + l * 12, 26, 22, 12, C3(cc, shade(cc), shade(cc, 1.1))); }
+        }
+        const cr = C3('#F4511E', '#D84315', '#FF7043');
+        for (const [lx, ly] of [[150, 64], [200, 64], [150, 104], [200, 104]]) k.box(lx, ly, 1.2, 4, 4, 90, cr);
+        k.box(150, 64, 70, 54, 4, 4, cr).box(150, 104, 70, 54, 4, 4, cr);
+        k.box(172, 40, 91, 12, 170, 6, cr);
+        k.box(170, 170, 85, 16, 12, 6, '#616161');
+        k.box(177.5, 175.5, 54, 1, 1, 31, '#424242');
+        k.box(166, 170, 42, 24, 12, 12, C3('#43A047', '#388E3C', '#66BB6A'));
+        const ship = part3(g, 0, 0, 0, k2 => ship3(k2, 10, 150, 150, 62, { hullC: '#1A237E', decks: 3, funnels: 2, funnelC: '#E53935', deckH: 9 }));
+        return { body: 40, top: 110, wall: '#BDBDBD', wall2: '#1E88E5', roof: '#F4511E', anim: t => { ship.position.y = Math.sin(t * 1.1) * 1.2 * S; } };
+    },
+    // 🚀 a white rocket with red fins on its launch pad, a launch tower, and a tracking dish
+    spaceport: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#BDBDBD');
+        const rx = 116, ry = 104, z0 = 14;
+        k.cyl(rx, ry, 1.2, 54, 4, 20, '#9E9E9E', '#8E8E8E', 54, 1, '#B0B0B0');
+        k.cyl(rx, ry, 5.2, 40, 0.3, 20, '#FDD835', '#FDD835', 40, 1, '#FDD835').cyl(rx, ry, 5.2, 37, 0.5, 20, '#ABABAB', '#ABABAB', 37, 1, '#ABABAB');
+        k.cyl(rx, ry, 5.2, 10, 9, 12, '#455A64', '#37474F', 7);
+        k.cyl(rx, ry, z0, 13, 110, 14, '#FAFAFA', '#ECEFF1');
+        k.cyl(rx, ry, z0 + 70, 13.3, 6, 14, '#E53935', '#D32F2F', 13.3);
+        k.cyl(rx, ry, z0 + 110, 13, 36, 14, '#E53935', '#D32F2F', 0.6);
+        const fy = ry + 13 * Math.cos(Math.PI / 14);
+        k.discOn('front', fy, rx, z0 + 92, 4.5, '#263238', 0.4).discOn('front', fy, rx, z0 + 92, 3.2, '#4FC3F7', 0.8);
+        for (let i = 0; i < 4; i++) {
+            const a = Math.PI / 4 + i * Math.PI / 2, p = (r, z) => [rx + Math.cos(a) * r, ry + Math.sin(a) * r, z];
+            k.poly([p(12, z0), p(28, 6), p(26, z0 + 16), p(12, z0 + 34)], '#E53935');
+        }
+        for (const s of [-1, 1]) {
+            k.cyl(rx + s * 19, ry, 6, 6, 58, 10, '#FAFAFA', '#ECEFF1');
+            k.cyl(rx + s * 19, ry, 64, 6, 14, 10, '#E53935', '#D32F2F', 0.5);
+            k.cyl(rx + s * 19, ry, 1.2, 5, 5, 8, '#455A64', '#37474F', 4);
+        }
+        const tc = '#E64A19', tx = 160, ty = 92, top = 150;
+        for (const [ox, oy] of [[0, 0], [14, 0], [0, 14], [14, 14]]) k.box(tx + ox, ty + oy, 1.2, 2, 2, top, tc);
+        for (let z = 2; z < top - 10; z += 16) {
+            k.tube([tx, ty + 15, z], [tx + 15, ty + 15, z + 16], 0.9, tc, 4).tube([tx, ty, z], [tx, ty + 15, z + 16], 0.9, tc, 4);
+            k.box(tx, ty, z, 16, 16, 1.2, tc);
+        }
+        k.box(rx + 12, ry - 3, 112, tx - rx - 12, 6, 4, tc).box(rx + 24, ry - 3, 62, tx - rx - 24, 6, 4, tc);
+        k.box(tx + 7, ty + 7, top, 2, 2, 14, '#9E9E9E');
+        texBox(g, 14, 176, 1.2, 64, 40, 22, { top: colorMat('#ECEFF1'), front: windowsMat('#FAFAFA', '#81D4FA', 5, 8, 64, 22), side: windowsMat('#EEEEEE', '#81D4FA', 5, 8, 40, 22) });
+        const dish = part3(g, 46, 196, 23.2, k2 => {
+            k2.cyl(0, 0, 0, 2.5, 12, 6, '#B0BEC5');
+            const bowl = new THREE.SphereGeometry(18 * S, 14, 4, 0, Math.PI * 2, 0, 0.75);
+            bowl.rotateX(Math.PI); bowl.translate(0, 18 * S, 0); bowl.rotateX(0.55); bowl.translate(0, 12 * S, 0);
+            k2.geo(bowl, '#ECEFF1'); bowl.dispose();
+            k2.tube([0, 0, 12], [0, 6, 26], 0.8, '#90A4AE', 4);
+        });
+        for (const [x, y] of [[188, 186], [212, 206]]) { for (const [ox, oy] of [[-6, -6], [4, -6], [-6, 4], [4, 4]]) k.box(x + ox, y + oy, 1.2, 2, 2, 12, '#9E9E9E'); k.blob(x, y, 24, 13, '#FAFAFA', 1, 1); }
+        const vapor = smoke3(g, rx - 14, ry + 24, 6, 6, 3, 0.4, 14, -12);
+        return { body: 24, top: 165, wall: '#FAFAFA', wall2: '#E53935', roof: '#E64A19',
+                 anim: t => { dish.rotation.y = Math.sin(t * 0.5) * 0.8; vapor(t); } };
+    },
+    // 🛸 a hyperloop tube through a white station, and a flying saucer hovering over its pad
+    hyperloop: (k, W, D, g) => {
+        ground(k, 0, 0, W, D, '#E0E0E0');
+        const ty = 64, tz = 24;
+        for (const px of [18, 212]) { k.cyl(px, ty, 1.2, 5, tz - 12, 8, '#ECEFF1', '#CFD8DC'); k.box(px - 10, ty - 4, tz - 12, 20, 8, 3, '#CFD8DC'); }
+        k.tube([0, ty, tz], [W, ty, tz], 11, '#ECEFF1', 14);
+        for (let x = 6; x < W; x += 30) k.tube([x, ty, tz], [x + 2, ty, tz], 11.6, '#90A4AE', 14);
+        k.cyl(115, ty, 1.2, 60, 36, 24, '#FAFAFA', '#F1F1F1', 52, 0.55, '#ECEFF1');
+        k.cyl(115, ty, 18, 56.6, 10, 24, '#4DD0E1', '#26C6DA', 54.4, 0.55);
+        k.dome(115, ty, 37.2, 26, '#B2EBF2', 16, 0.55);
+        k.cyl(115, 170, 1.2, 40, 3, 24, '#455A64', '#37474F', 40, 1, '#546E7A');
+        k.cyl(115, 170, 4.2, 34, 0.3, 24, '#00E5FF', '#00E5FF', 34, 1, '#00E5FF').cyl(115, 170, 4.2, 31, 0.5, 24, '#546E7A', '#546E7A', 31, 1, '#546E7A');
+        const ufo = part3(g, 115, 170, 70, k2 => {
+            k2.blob(0, 0, 0, 34, '#CFD8DC', 0.28, 2);
+            k2.dome(0, 0, 5, 15, '#80DEEA', 12);
+            k2.cyl(0, 0, -12, 12, 5, 12, '#90A4AE', '#78909C', 10, 1, '#B0BEC5');
+            for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; k2.blob(Math.cos(a) * 30, Math.sin(a) * 30, 0, 3, ['#FF5252', '#FFEB3B', '#69F0AE'][i % 3], 1, 1); }
+        });
+        const bg = new THREE.CylinderGeometry(8 * S, 34 * S, 56 * S, 20, 1, true);
+        const beam = new THREE.Mesh(bg, BEAM_MAT); beam.userData.own = true; beam.renderOrder = 1;
+        beam.position.set(115 * S, 32 * S, 170 * S); g.add(beam);
+        return { body: 37, top: 92, wall: '#FAFAFA', wall2: '#26C6DA', roof: '#CFD8DC',
+                 anim: t => { ufo.position.y = (70 + Math.sin(t * 1.6) * 5) * S; ufo.rotation.y = t * 0.9; BEAM_MAT.opacity = 0.16 + 0.08 * Math.sin(t * 3); } };
+    },
+});
+
 // Everything without its own model yet: a box tower or a pitched-roof building with the emoji as its sign.
 function genericModel(k, W, D, g, def, type) {
     const cat = BUILDING_CATEGORY[type] || 'housing';
@@ -2839,11 +3850,11 @@ const PLANT_MAT = new THREE.MeshLambertMaterial({ transparent: true, depthWrite:
     g.fillText('🌱', w / 2, 22);
     g.font = '800 9px "Segoe UI",sans-serif'; g.fillStyle = 'rgba(255,248,235,0.98)';
     g.shadowColor = 'rgba(0,0,0,0.5)'; g.shadowBlur = 2; g.shadowOffsetY = 1;
-    g.fillText('Plant·10🪙', w / 2, 42);
+    g.fillText('Plant', w / 2, 42);
 }, 6) });
 const RING_GEO = new THREE.RingGeometry(0.36, 0.44, 28);
-const RING_MATS = { grass: new THREE.MeshBasicMaterial({ color: '#66BB6A', transparent: true, opacity: 0.85, depthWrite: false }),
-                    beans: new THREE.MeshBasicMaterial({ color: '#AB47BC', transparent: true, opacity: 0.85, depthWrite: false }) };
+const RING_MATS = {};
+const ringMat = c => RING_MATS[c] || (RING_MATS[c] = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.85, depthWrite: false }));
 
 function createObj(i, kind, t, key) {
     const [x, z] = tileCenter(i);
@@ -2854,22 +3865,24 @@ function createObj(i, kind, t, key) {
         m.position.set(x, SLAB + 0.003, z);
         o.group = m; scene.add(m);
     } else if (kind === 'growing' || kind === 'ready') {
-        const crop = t.cropType === 'beans' ? 'beans' : 'grass';
-        const g = new THREE.Group(); g.position.set(x, SLAB, z - 0.05);
-        const tree = new THREE.Mesh(TREE_GEO[kind === 'ready' ? crop + 'Ready' : crop], VC_MAT);
+        const crop = CROP_DEFS[t.cropType] ? t.cropType : 'grass', def = CROP_DEFS[crop], s = def.size || 1;
+        const cx = x + (s - 1) / 2, cz = z + (s - 1) / 2;
+        const g = new THREE.Group(); g.position.set(cx, SLAB, cz - 0.05);
+        const tree = new THREE.Mesh(plantGeo(crop, kind === 'ready'), VC_MAT);
         tree.castShadow = true;
         g.add(tree);
         if (kind === 'ready') {
-            const ring = new THREE.Mesh(RING_GEO, RING_MATS[crop]);
-            ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.006, 0.05); ring.renderOrder = 1;
+            const ring = new THREE.Mesh(RING_GEO, ringMat(def.ring));
+            ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.006, 0.05); ring.renderOrder = 1; ring.scale.setScalar(s > 1 ? s * 0.95 : 1);
             g.add(ring);
         }
-        o.group = g; o.tree = tree; o.tileIdx = i; o.disp = kind === 'ready' ? 1 : 0.05; o.phase = cementRand(i, 9) * 6;
-        tree.scale.setScalar(o.disp);
+        o.group = g; o.tree = tree; o.tileIdx = i; o.base = s > 1 ? s * 0.92 : 1; o.minGrow = t.regrown ? 0.75 : 0.08;
+        o.disp = kind === 'ready' ? 1 : t.regrown ? 0.75 : 0.05; o.phase = cementRand(i, 9) * 6;
+        tree.scale.setScalar(o.disp * o.base);
         scene.add(g); trees.add(o);
         o.label = makeLabel('tag');
-        o.label.pos.set(x, SLAB + 0.02, z + 0.42);
-        addHit(o, i, x, z, 0.8, 1.25, 0.8);
+        o.label.pos.set(cx, SLAB + 0.02, cz + 0.42 * s);
+        addHit(o, i, cx, cz, 0.8 * s, 1.25 * (s > 1 ? s * 0.8 : 1), 0.8 * s);
     } else if (kind === 'main') {
         createBuilding(o, i, t.buildingType);
     }
@@ -2971,7 +3984,10 @@ function renderTile(i, reveal = false) {
     const t = tiles[i];
     const kind = t === 'hidden' ? 'hidden' : t === 'locked' ? 'locked' : t === null ? 'empty'
         : t.state === 'growing' ? 'growing' : t.state === 'ready' ? 'ready'
+        : t.state === 'cpart' ? 'cpart'
         : t.state === 'house' ? (t.role === 'main' ? 'main' : 'part') : 'locked';
+    const onCement = t && typeof t === 'object' && t.onCement;
+    const bigCrop = kind === 'cpart' || ((kind === 'growing' || kind === 'ready') && (t.size || 1) > 1);
 
     // the floor slab
     if (kind === 'hidden') {
@@ -2982,8 +3998,8 @@ function renderTile(i, reveal = false) {
             if (!lotAnims.has(i)) { setFloor(i, 1, 0, 58 / 56); setFloorColor(i, LOT_COLOR); }
         } else {
             lotAnims.delete(i);
-            setFloor(i);
-            setFloorColor(i, kind === 'locked' ? cementColor(i) : FLOOR_COLORS[kind]);
+            setFloor(i, 1, 0, bigCrop ? 58 / 56 : 1);
+            setFloorColor(i, kind === 'locked' || onCement ? cementColor(i) : FLOOR_COLORS[kind === 'cpart' ? 'growing' : kind]);
             if (reveal) revealAnims.set(i, performance.now());
         }
     }
@@ -2996,11 +4012,14 @@ function renderTile(i, reveal = false) {
     if (!o) return;
 
     if (kind === 'growing') {
-        const remaining = Math.max(0, Math.ceil((GROW_MS - (Date.now() - t.plantedAt)) / 1000));
+        const remaining = Math.max(0, Math.ceil((cropDef(t.cropType).growMs - (Date.now() - t.plantedAt)) / 1000));
         setLabel(o.label, `${remaining}s · ${t.boosted ? '⚡✓' : `⚡${SPEED_COST}🪙`}`, 'tag');
         o.t = t;
     } else if (kind === 'ready') {
-        setLabel(o.label, `+${CROP_DEFS[t.cropType || 'grass'].harvest}🪙`, 'tag ready' + (t.cropType === 'beans' ? ' beans' : ''));
+        const d = cropDef(t.cropType), n = d.yield || 1;
+        const regrow = d.forever ? ' ♾️' : (t.left ?? d.harvests ?? 1) > 1 ? ` 🔁${t.left ?? d.harvests}` : '';
+        setLabel(o.label, `${n > 1 ? '×' + n + ' ' : ''}+${d.harvest * n}🪙${regrow}`, 'tag ready');
+        o.label.el.style.background = shade(d.ring, 0.78);
     } else if (kind === 'main') {
         const def = BUILDING_DEFS[t.buildingType];
         let timer = '', cls = 'bld';
@@ -3063,10 +4082,8 @@ function applyLoadedState() {
     document.getElementById('xp-bar-fill').style.width = `${(score / scoreNeeded()) * 100}%`;
     if (level >= 3) showSidebar();
     applyBuildingUnlocks();
-    document.querySelectorAll('#tab-crops .build-item').forEach(el => el.classList.remove('selected'));
-    const activeCropEl = document.getElementById(`item-crop-${currentCrop}`);
-    if (activeCropEl) activeCropEl.classList.add('selected');
-    document.getElementById('crop-grass-badge').textContent = currentCrop === 'grass' ? 'Active' : '';
+    if (currentCrop !== 'shovel' && !CROP_DEFS[currentCrop]) currentCrop = 'grass';
+    refreshCropBadges();
     tiles.forEach((_, i) => renderTile(i));
     updateNotifBadges();
 }
@@ -3147,13 +4164,21 @@ function mainTileOf(i) {
 }
 function clickable(i) {
     const t = tiles[i];
-    return i >= 0 && t !== 'hidden' && t !== 'locked' && t !== undefined;
+    if (t === 'locked') return i >= 0 && currentCrop !== 'shovel' && cropDef(currentCrop).cement;
+    return i >= 0 && t !== 'hidden' && t !== undefined;
 }
 function showHover(i, pressed = false) {
     if (i < 0 || buildMode || !clickable(i)) { hoverMesh.visible = false; viewEl.classList.remove('can-click'); return; }
-    const m = mainTileOf(i), t = tiles[m];
+    let m = mainTileOf(i), t = tiles[m];
+    if (t?.state === 'cpart') { m = t.main; t = tiles[m]; }
+    const hb = (j, n) => highlightBlock(hoverMesh, Math.floor(j / GRID_SIZE), j % GRID_SIZE, n, n);
     if (t?.state === 'house') { const def = BUILDING_DEFS[t.buildingType]; highlightBlock(hoverMesh, Math.floor(m / GRID_SIZE), m % GRID_SIZE, def.rows, def.cols); }
-    else highlightBlock(hoverMesh, Math.floor(i / GRID_SIZE), i % GRID_SIZE, 1, 1);
+    else if (t?.state === 'growing' || t?.state === 'ready') hb(m, t.size || 1);
+    else if ((t === null || t === 'locked') && currentCrop !== 'shovel' && (cropDef(currentCrop).size || 1) > 1) {
+        const b = findCropBlock(i, cropDef(currentCrop));
+        if (b) hb(b[0], cropDef(currentCrop).size); else hb(i, 1);
+    }
+    else hb(i, 1);
     hoverMesh.material.opacity = pressed ? 0.45 : 0.22;
     viewEl.classList.add('can-click');
 }
@@ -3259,9 +4284,9 @@ function frame(now) {
     for (const o of trees) {
         const t = tiles[o.tileIdx];
         if (o.kind === 'growing' && t && t.plantedAt) {
-            const target = 0.08 + 0.92 * Math.min(1, (wall - t.plantedAt) / GROW_MS);
+            const target = o.minGrow + (1 - o.minGrow) * Math.min(1, (wall - t.plantedAt) / cropDef(t.cropType).growMs);
             o.disp += (target - o.disp) * (1 - Math.exp(-dt * 5));
-            o.tree.scale.setScalar(o.disp);
+            o.tree.scale.setScalar(o.disp * o.base);
             const boosting = (t.boostAnimUntil || 0) > wall;
             if (boosting && !o.boostMat) { o.boostMat = VC_MAT.clone(); o.boostMat.emissive = new THREE.Color('#FFEB3B'); o.tree.material = o.boostMat; }
             if (o.boostMat) {
@@ -3304,7 +4329,7 @@ setInterval(() => {
         if (!t || typeof t !== 'object') return;
 
         if (t.state === 'growing') {
-            if (now - t.plantedAt >= GROW_MS) tiles[i] = { state: 'ready', cropType: t.cropType };
+            if (now - t.plantedAt >= cropDef(t.cropType).growMs) tiles[i] = { ...t, state: 'ready', boostAnimUntil: 0 };
             renderTile(i);
             return;
         }
@@ -3360,10 +4385,7 @@ setInterval(() => {
         let harvested = 0;
         for (let i = 0; i < tiles.length && harvested < workers.farmer; i++) {
             if (tiles[i]?.state === 'ready') {
-                const crop = CROP_DEFS[tiles[i].cropType || 'grass'];
-                coins += crop.harvest;
-                addScore(crop.score);
-                tiles[i] = null; renderTile(i);
+                harvestCrop(i);
                 harvested++;
             }
         }
