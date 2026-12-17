@@ -130,6 +130,30 @@
     #tutBox button { font:800 15px 'Segoe UI', sans-serif; border-radius:999px; padding:8px 20px; cursor:pointer; border:2px solid #c3d0da; background:#fff; color:#33506b; }
     #tutBox button:disabled { opacity:.4; cursor:default; }
     #tutBox #tutNext { margin-left:auto; color:#fff; background:#2e7d32; border-color:#2e7d32; }
+    #tutBox #tutTry { color:#fff; background:#ef6c00; border-color:#ef6c00; }
+    #tutBox #tutTry.hidden { display:none; }
+    /* Try it: a glowing ring on what to click, and a small helper on the side */
+    #tryRing { position:fixed; z-index:55; pointer-events:none; border:4px solid #ef6c00; border-radius:16px;
+               box-shadow:0 0 0 4px rgba(255,255,255,.8), 0 0 22px 6px rgba(239,108,0,.7); animation:tryPulse 1s ease-in-out infinite; }
+    #tryRing.hidden { display:none; }
+    @keyframes tryPulse { 50% { box-shadow:0 0 0 4px rgba(255,255,255,.8), 0 0 34px 12px rgba(239,108,0,.45); } }
+    #tryBox { position:fixed; z-index:56; width:290px; background:#fff; border:4px solid #ef6c00; border-radius:18px; padding:12px 16px;
+              box-shadow:0 10px 26px rgba(20,40,60,.35); font-family:'Segoe UI', sans-serif; transition:left .3s, top .3s; }
+    #tryBox.hidden { display:none; }
+    #tryBox .where { font-size:12px; font-weight:900; letter-spacing:.12em; color:#ef6c00; display:flex; justify-content:space-between; }
+    #tryBox h3 { margin-top:4px; font-size:19px; font-weight:900; color:#1f2a36; }
+    #tryGoals { margin:8px 0 0 0; padding:0; list-style:none; }
+    #tryGoals li { margin-top:5px; padding:6px 10px; border-radius:10px; font-size:14.5px; font-weight:700; color:#93a6b5; background:#f3f7fa; }
+    #tryGoals li.now { color:#1f2a36; background:#fff3e0; box-shadow:inset 0 0 0 2px #ef6c00; }
+    #tryGoals li.done { color:#2e7d32; background:#e8f5e9; }
+    #tryGoals li.done::before { content:'✓ '; }
+    #tryNote { margin-top:8px; font-size:13px; line-height:1.4; color:#4d6d84; }
+    #tryNote:empty { display:none; }
+    #tryNote b { color:#2e7d32; }
+    #tryBox .btns { margin-top:10px; display:flex; gap:6px; }
+    #tryBox button { font:800 13px 'Segoe UI', sans-serif; border-radius:999px; padding:6px 12px; cursor:pointer; border:2px solid #c3d0da; background:#fff; color:#4d6d84; }
+    #tryBox #tryCont { margin-left:auto; color:#fff; background:#2e7d32; border-color:#2e7d32; }
+    #tryBox #tryCont.hidden { display:none; }
     #tutBox #tutSkip { border-color:transparent; color:#7d93a5; padding:8px 10px; }
     #libraryBtn:hover { transform:translateY(-3px); filter:brightness(1.08); }
 
@@ -690,8 +714,16 @@
         <div class="where"><span id="tutWhere"></span><span id="tutCount"></span></div>
         <h3 id="tutTitle"></h3>
         <div class="msg" id="tutMsg"></div>
-        <div class="btns"><button id="tutSkip">Skip</button><button id="tutPrev">← Back</button><button id="tutNext">Next →</button></div>
+        <div class="btns"><button id="tutSkip">Skip</button><button id="tutPrev">← Back</button><button id="tutTry">▶ Try it</button><button id="tutNext">Next →</button></div>
     </div>
+</div>
+<div id="tryRing" class="hidden"></div>
+<div id="tryBox" class="hidden">
+    <div class="where"><span>▶ TRY IT</span><span id="tryCount"></span></div>
+    <h3 id="tryTitle"></h3>
+    <ol id="tryGoals"></ol>
+    <div id="tryNote"></div>
+    <div class="btns"><button id="tryStop">✕ Stop</button><button id="tryAgain">↺ Start over</button><button id="tryCont">Continue →</button></div>
 </div>
 
 <script>
@@ -705,10 +737,11 @@ let profiles = JSON.parse(localStorage.getItem(PROFILES_KEY) || '[]');          
 const currentProfile = sessionStorage.getItem('stickFighterProfile');
 const signedIn = profiles.some(p => p.name === currentProfile);
 const savePrefix = signedIn ? `sf:${currentProfile}:` : 'sf:__nobody__:';
+let tryOn = null;                                    // the tutorial's Try it practice, while it runs
 const store = {
     getItem: k => localStorage.getItem(savePrefix + k),
-    setItem: (k, v) => localStorage.setItem(savePrefix + k, v),
-    removeItem: k => localStorage.removeItem(savePrefix + k)
+    setItem: (k, v) => { if (!tryOn) localStorage.setItem(savePrefix + k, v); },    // tutorial practice is never saved
+    removeItem: k => { if (!tryOn) localStorage.removeItem(savePrefix + k); }
 };
 async function hashPassword(name, pw) {
     const text = name.toLowerCase() + ':' + pw;
@@ -3183,6 +3216,7 @@ function tryHit(f, o, s, ground) {
         else if (beatsItem(oItem, aItem)) { mult = WEAK_MULT; popText(hx, hy - 24 * s, 'WEAK!', '#e65100'); }
     }
     f.hitN++;
+    if (!f.isBot) m.pHits = (m.pHits || 0) + 1;
     let dmg = a.dmg * (f.isBot ? 0.75 + 0.04 * Math.min(m.level, 10) : 1) * guardMul * mult;
     if (m.mode === 'impossible' && o.isBot) m.damage += dmg;
     else o.hp = Math.max(0, o.hp - dmg);
@@ -3246,9 +3280,10 @@ function updateMatch(ground, s) {
     if (held.Escape) { quitMatch(); return; }
     const live = m.phase === 'fight';
     const pin = live ? playerInput() : (playerInput(), {});
-    const bin = live ? botInput(m.b, m.p, m.level, s) : {};
+    const bin = !live ? {} : m.practice === 'advantage' ? practiceBot(m.b, m.p, s) : botInput(m.b, m.p, m.level, s);
     updateFighter(m.p, m.b, pin, s, live);
     updateFighter(m.b, m.p, bin, s, live);
+    if (m.practice === 'advantage' && m.b.state === 'attack' && m.b.st > 3) m.b.st = 3;   // the practice punch waits, mid wind-up
     // fighters can't walk through each other
     const gap = 46 * s, d = m.b.x - m.p.x;
     if (Math.abs(d) < gap && !m.p.ko && !m.b.ko && m.p.h < 40 * s && m.b.h < 40 * s) {
@@ -3271,6 +3306,7 @@ function updateMatch(ground, s) {
 
 function endRound() {
     const m = match;
+    if (m.practice) { practiceRoundOver(); return; }
     m.phase = 'result'; m.banner = '';
     if (m.mode === 'impossible') { showImpossibleResult(); return; }
     const res = m.b.hp <= 0 || (m.p.hp > 0 && m.p.hp > m.b.hp) ? 'win'
@@ -4561,15 +4597,16 @@ const tutFighters = () => {
 };
 const tutColl = sel => () => document.querySelector('#collMoves ' + sel) || document.querySelector('#collCombos ' + sel) || $id('collMoves');
 const tutLib = sel => () => [...document.querySelectorAll('#libTrees ' + sel)].find(e => e.offsetParent);
+const tutHome = () => {                               // your fighter and every circle around them
+    const s = fightScale() * 1.45, g = H * 0.82;
+    return tutAround([{ left: W / 2 - 70 * s, top: g - 185 * s, width: 140 * s, height: 205 * s },
+                      ...tutCircles().flatMap(c => [tutCircleBox(c), tutChangeBox(c)])]);
+};
 const TUT_STEPS = [
-    ['Homepage', 'Your fighter', 'This is you! The circles around your fighter are the moves you have equipped.',
-        () => { const s = fightScale() * 1.45, g = H * 0.82; return { left: W / 2 - 70 * s, top: g - 185 * s, width: 140 * s, height: 205 * s }; }],
-    ['Homepage', 'Move circles', 'Click a circle to watch your fighter do that move.',
-        () => tutCircleBox(tutCircles()[0])],
+    ['Homepage', 'Your fighter', 'This is you! The circles around your fighter are the moves you have equipped. Click a circle to watch your fighter do that move. You start with 4 move slots and can buy up to 10. More slots means more moves in a fight!',
+        tutHome],
     ['Homepage', 'CHANGE button', 'This opens the move\'s page. There you can:<ul><li>read what it does</li><li>see its advantages and weaknesses</li><li>see its combos</li><li>change its key</li><li>upgrade it</li><li>replace it with another move</li></ul>',
         () => tutChangeBox(tutCircles()[0])],
-    ['Homepage', 'Move slots', 'You start with 4 move slots and can buy up to 10. More slots means more moves in a fight!',
-        () => { const c = tutCircles().find(c => c.buy); return c && tutAround([tutCircleBox(c), tutChangeBox(c)]); }],
     ['Homepage', 'Gems', 'You win gems by fighting and spend them on moves, slots and upgrades. 10 Jade = 1 Sapphire, and 10 Sapphires = 1 Ruby.',
         () => walletEl],
     ['Homepage', 'Profile button', 'Click here to switch players. Every profile keeps its own progress.',
@@ -4577,16 +4614,14 @@ const TUT_STEPS = [
     ['Homepage', 'Restart progress', 'This erases your progress and starts you over. Be careful, it can\'t be undone!',
         () => $id('resetBtn')],
 
+    ['Fight', 'Controls', 'Press <b>Space</b> to jump, your move keys to attack or defend, and <b>Esc</b> to quit. There\'s no walking: your moves move you!',
+        () => help, m => {}],
     ['Fight', 'Tournament', '32 fighters in a bracket. Win every fight to take the crown, gems and new moves!', tutMode('tournament')],
     ['Fight', '1v1', 'Fight a rival near your level. Win to level up and earn gems. If you lose, you drop a level.', tutMode('1v1')],
     ['Fight', 'Adaptive Matchup', '10 rounds. The bots get harder when you win and easier when you lose. Beat your record to earn gems.', tutMode('adaptive')],
     ['Fight', 'Impossible Bot', 'You can\'t beat it, so just do as much damage as you can! Beat your record to earn gems.', tutMode('impossible')],
-    ['Fight', 'Controls', 'Press <b>Space</b> to jump, your move keys to attack or defend, and <b>Esc</b> to quit. There\'s no walking: your moves move you!',
-        () => help, m => {}],
     ['Fight', 'Health and timer', 'Knock them out, or have more health when the 45 seconds run out. The Impossible Bot has no timer.',
         () => ({ left: 16, top: 14, width: W - 32, height: 86 }), m => { m.p.hp = 80; m.b.hp = 45; m.timer = 28 * 60; }],
-    ['Fight', 'Dodging', 'Low attacks pass right under you if you jump over them.',
-        tutFighters, m => { m.p.h = 95 * fightScale(); startAttack(m.b, 'lowKick'); m.b.st = 9; m.b.vx = 0; }],
     ['Fight', 'ADVANTAGE! and WEAK!', 'When you both attack at once, the move with the better matchup does more damage. Here, the kick beats the punch!',
         tutFighters, m => {
             for (const [f, id] of [[m.p, 'lowKick'], [m.b, 'highPunch']]) { f.state = 'attack'; f.atk = id; f.st = ATK[id].start + 1; }
@@ -4650,6 +4685,7 @@ function tutGo(i) {
     $id('tutMsg').innerHTML = msg;
     $id('tutPrev').disabled = i === 0;
     $id('tutNext').textContent = i === TUT_STEPS.length - 1 ? 'Done ✓' : 'Next →';
+    $id('tutTry').classList.toggle('hidden', !tryFor(i));
     if (stop === 'Move Library') foldLibTo(title === 'Move cards' ? 5 : title === 'Defense types' ? 2 : 1);   // folded up small, until it's time to see a card
     const el = tutTarget();
     if (el instanceof Element && (libScreen.contains(el) || collScreen.contains(el)))
@@ -4690,6 +4726,7 @@ function startTutorial() {
     tutGo(0);
 }
 function endTutorial() {
+    if (tryOn) stopTry(false);
     tutStep = -1;
     $id('tut').classList.add('hidden');
     if (tutLibState) { [libFoldLevel, libPriceRange, libSearch, libSearchKind, libSearchExact] = tutLibState; tutLibState = null; }
@@ -4698,20 +4735,287 @@ function endTutorial() {
 }
 const tutNext = () => tutStep >= TUT_STEPS.length - 1 ? endTutorial() : tutGo(tutStep + 1);
 const tutPrev = () => { if (tutStep > 0) tutGo(tutStep - 1); };
+// ---------- Try it ----------
+// Every tutorial message has a Try it button: you do the thing yourself, a helper on the side
+// says what to do next and a ring shows where, and finishing moves you on to the next message.
+// It's all practice: nothing is saved while you try, and everything goes back the way it was after.
+// Fights don't move you on by themselves: fight as long as you like, then press Continue.
+const PRACTICE_GEMS = 5000;
+const visible = el => !!el && !el.classList.contains('hidden');
+const $q = sel => document.querySelector(sel);
+const firstShown = sel => [...document.querySelectorAll(sel)].find(e => e.offsetParent && !e.disabled);
+const goal = (text, target, done, start) => ({ text, target, done, start });
+// a fight with a beginner bot, made for one lesson ('spar', 'ko', 'quick' or 'advantage')
+function practiceFight(kind) {
+    startMatch('1v1');
+    Object.assign(match, { practice: kind, level: 1, kos: 0, quick: 0, pHits: 0 });
+    practiceSetup();
+}
+function practiceSetup() {
+    const m = match;
+    makeBotKit(m.b, 1, false);
+    m.b.name = 'SENSEI'; m.b.color = '#6d4c41';
+    if (m.practice === 'ko' || m.practice === 'quick') m.b.hp = 30;       // easy to knock out
+    m.banner = 'PRACTICE';
+}
+// a practice round ended (KO or time): count it and go again straight away
+function practiceRoundOver() {
+    const m = match;
+    if (m.b.hp <= 0) { m.kos++; if (ROUND_TIME - m.timer < QUICK_KO_SECS * 60) m.quick++; }
+    nextRound();
+    practiceSetup();
+}
+// the practice punch: walks into range and starts a High Punch, which then waits for your kick
+function practiceBot(f, o, s) {
+    const inp = { left: false, right: false, jump: false, attack: null }, dist = Math.abs(o.x - f.x) / s, toward = Math.sign(o.x - f.x);
+    f.ai.cool = (f.ai.cool || 0) - 1;
+    if (f.state !== 'idle' && f.state !== 'walk') return inp;
+    if (dist > 80) inp[toward > 0 ? 'right' : 'left'] = true;
+    else if (dist < 60) inp[toward > 0 ? 'left' : 'right'] = true;
+    else if (f.ai.cool <= 0) { inp.attack = 'highPunch'; f.ai.cool = 45; popText(f.x, H * 0.82 - 200 * s, 'PUNCH COMING!', '#c62828'); }
+    return inp;
+}
+const modeName = { '1v1': '1v1', adaptive: 'Adaptive Matchup', impossible: 'Impossible Bot' };
+const fightGoals = (mode, what, done) => [
+    goal(`Click ${modeName[mode]}`, () => $q(`.mode[data-mode="${mode}"]`), () => match?.mode === mode),
+    goal(what, null, done)
+];
+// T holds what each try needs to remember (where you started, what you clicked)
+let T = {};
+const TRIES = {
+    'Your fighter': { page: 'Homepage', goals: [
+        goal('Click one of your move circles', () => tutCircleBox(tutCircles().find(c => c.item) || tutCircles()[0]), () => !!homeMove, () => { homeMove = null; }),
+        goal('Click NEW SLOT', () => { const c = tutCircles().find(c => c.buy); return c && tutAround([tutCircleBox(c), tutChangeBox(c)]); }, () => visible(buyScreen),
+             () => { if (slotCount >= MAX_SLOTS) slotCount = MAX_SLOTS - 1; T.slots = slotCount; gemTotal = PRACTICE_GEMS; showWallet(); }),
+        goal('Click Buy', () => $id('buyConfirm'), () => slotCount > T.slots)
+    ] },
+    'CHANGE button': { page: 'Homepage', goals: [
+        goal('Click a CHANGE button', () => tutChangeBox(tutCircles()[0]), () => visible(moveScreen), () => { T.keys = JSON.stringify(customKeys); }),
+        goal('Click the key', () => $q('#moveKey kbd'), () => !!$q('kbd.listening') || JSON.stringify(customKeys) !== T.keys),
+        goal('Press the key you want', () => $q('#moveKey kbd'), () => JSON.stringify(customKeys) !== T.keys),
+        goal('Click Back', () => $id('moveBack'), () => !visible(moveScreen))
+    ] },
+    'Gems': { page: 'Homepage', gems: 99, note: 'You have 9 Sapphires and 9 Jade.', goals: [
+        goal('Click your Jade to add 1 Jade', () => $id('cur-jade'), () => gemTotal >= 100, () => { T.jade = true; }),
+        goal('Look: 10 Jade made a Sapphire, and 10 Sapphires made a Ruby!', () => walletEl, () => (T.look = (T.look || 0) + 1) > 40)
+    ] },
+    'Profile button': { page: 'Homepage', goals: [
+        goal('Click the profile button', () => profileChip, () => T.profile),
+        goal('That\'s where you\'d switch players. We\'ll stay signed in for now!', () => profileChip, () => (T.look = (T.look || 0) + 1) > 40)
+    ] },
+    'Restart progress': { page: 'Homepage', goals: [
+        goal('Click Restart progress', () => $id('resetBtn'), () => visible(resetScreen)),
+        goal('Click Cancel', () => $id('resetCancel'), () => !visible(resetScreen))
+    ] },
+    'Controls': { practice: 'spar', goals: [
+        goal('Press Space to jump', null, () => match?.p.h > 0),
+        goal('Press a move key to attack', () => help, () => !!match && ['attack', 'defend'].includes(match.p.state)),
+        goal('Press Esc to quit', null, () => !match)
+    ] },
+    'Tournament': { page: 'Fight', fight: true, goals: [
+        goal('Click Tournament', () => $q('.mode[data-mode="tournament"]'), () => visible(tourScreen) || visible(bracketScreen) || match?.mode === 'tournament'),
+        goal('Pick a level', () => $id('tourLevels'), () => visible(bracketScreen) || match?.mode === 'tournament'),
+        goal('Click FIGHT to start your first fight', () => $q('#brButtons .go'), () => match?.mode === 'tournament'),
+        goal('Land a hit', null, () => match?.pHits >= 1)
+    ] },
+    '1v1': { page: 'Fight', fight: true, goals: fightGoals('1v1', 'Land 3 hits', () => match?.pHits >= 3) },
+    'Adaptive Matchup': { page: 'Fight', fight: true, goals: fightGoals('adaptive', 'Land 3 hits', () => match?.pHits >= 3) },
+    'Impossible Bot': { page: 'Fight', fight: true, goals: fightGoals('impossible', 'Do 25 damage', () => match?.damage >= 25) },
+    'Health and timer': { practice: 'ko', fight: true, goals: [
+        goal('Knock out SENSEI', () => ({ left: W - 30 - Math.min(340, W * 0.34), top: 26, width: Math.min(340, W * 0.34), height: 44 }), () => match?.kos >= 1)
+    ] },
+    'ADVANTAGE! and WEAK!': { practice: 'advantage', fight: true, note: 'SENSEI winds up a punch and waits. A kick beats a punch!', goals: [
+        goal('Hit the punch with a kick', null, () => !!match?.pops?.some(p => p.text === 'ADVANTAGE!'))
+    ] },
+    'Finding combos': { practice: 'spar', fight: true, note: 'In a real fight, the right moves in the right order unlock a secret combo.', goals: [
+        goal('Do 3 different moves in a row', () => help, () => new Set(comboChain.slice(-3).map(a => a.id)).size >= 3)
+    ] },
+    'Bonus gems': { practice: 'quick', fight: true, goals: [
+        goal('Knock out SENSEI in under 15 seconds', () => ({ left: W / 2 - 46, top: 30, width: 92, height: 62 }), () => match?.quick >= 1)
+    ] },
+
+    'Attack and defense moves': { page: 'Move Library', fold: 1, goals: [
+        goal('Click a category to open it', () => firstShown('#libTrees .tnode[data-depth="1"] > .tlbl'),
+             () => !!(T.node = [...document.querySelectorAll('#libTrees .tnode[data-depth="1"]')].find(n => !n.classList.contains('folded')))),
+        goal('Click it again to close it', () => T.node?.firstChild, () => !!T.node?.classList.contains('folded'))
+    ] },
+    'Defense types': { page: 'Move Library', fold: 2, goals: [
+        goal('Open a Dodge category', () => firstShown('#libTrees .tnode[data-depth="2"][data-path$="Dodge"] > .tlbl'),
+             () => [...document.querySelectorAll('#libTrees .tnode[data-depth="2"][data-path$="Dodge"]')].some(n => !n.classList.contains('folded')))
+    ] },
+    'Combos': { page: 'Move Library', fold: 1, gems: PRACTICE_GEMS, goals: [
+        goal('Open a combo length', () => T.len?.firstChild, () => !!T.len && !T.len.classList.contains('folded'), () => {
+            T.leaf = [...document.querySelectorAll('#libTrees .tleaf[data-path^="Combos"]')].find(n => n.querySelector('.buybtn:not([disabled])'));
+            T.len = T.leaf?.parentElement.closest('.tnode');
+            T.len?.scrollIntoView({ block: 'center' });
+            T.combos = unlockedCombos.length;
+        }),
+        goal('Open a combo style', () => T.leaf?.firstChild, () => !!T.leaf && !T.leaf.classList.contains('folded')),
+        goal('Click Buy on a combo', () => [...(T.leaf?.querySelectorAll('.buybtn:not([disabled])') || [])].find(e => e.offsetParent) || T.leaf,
+             () => visible(buyScreen) || unlockedCombos.length > T.combos),
+        goal('Click Buy', () => $id('buyConfirm'), () => unlockedCombos.length > T.combos)
+    ] },
+    'Finding things': { page: 'Move Library', fold: 1, goals: [
+        goal('Search for "kick"', () => $q('#libSearch input'), () => libSearch.toLowerCase().includes('kick')),
+        goal('Pick a price', () => $id('libPrice'), () => libPriceRange !== 0),
+        goal('Jump to a category with Go to', () => $q('#libNav .opt'), () => navPath.length > 0)
+    ] },
+    'Move cards': { page: 'Move Library', fold: 5, gems: PRACTICE_GEMS, goals: [
+        goal('Click Buy on a move', () => T.card, () => visible(buyScreen) || ownedMoves().length > T.owned, () => {
+            T.owned = ownedMoves().length;
+            T.card = firstShown('#libTrees .mcard[data-kind="move"] .buybtn');
+            T.card?.scrollIntoView({ block: 'center' });
+        }),
+        goal('Click Buy', () => $id('buyConfirm'), () => ownedMoves().length > T.owned)
+    ] },
+
+    'Equipped': { page: 'My Moves', goals: [
+        goal('Click one of your equipped cards', () => $q('#collEquipped .ccard'), () => visible(moveScreen)),
+        goal('Click Back', () => $id('moveBack'), () => visible(collScreen))
+    ] },
+    'All Moves': { page: 'My Moves', goals: [goal('Click any move you own', () => $q('#collMoves .ccard'), () => T.clicked === 'collMoves')] },
+    'Dragging': { page: 'My Moves', goals: [
+        goal('Drag one equipped card onto another', () => $id('collEquipped'), () => JSON.stringify(loadout) !== T.loadout, () => { T.loadout = JSON.stringify(loadout); })
+    ] },
+    'Changing keys': { page: 'My Moves', goals: [
+        goal('Click a key badge', () => $q('#collEquipped .st kbd'), () => !!$q('kbd.listening') || JSON.stringify(customKeys) !== T.keys, () => { T.keys = JSON.stringify(customKeys); }),
+        goal('Press the key you want', () => $q('#collEquipped kbd.listening') || $q('#collEquipped .st kbd'), () => JSON.stringify(customKeys) !== T.keys)
+    ] },
+    'Upgrades': { page: 'My Moves', gems: PRACTICE_GEMS, goals: [
+        goal('Click Upgrade on a move', () => $q('#collMoves .csell .upbtn'), () => visible(upScreen), () => { T.up = JSON.stringify(upgrades); }),
+        goal('Buy an upgrade', () => $id('upRows'), () => JSON.stringify(upgrades) !== T.up),
+        goal('Click Done', () => $id('upClose'), () => !visible(upScreen))
+    ] },
+    'Selling': { page: 'My Moves', goals: [
+        goal('Click Sell on a move', () => $q('#collMoves .csell .sell'), () => visible(buyScreen), () => { T.owned = ownedMoves().length; }),
+        goal('Click Sell', () => $id('buyConfirm'), () => ownedMoves().length < T.owned)
+    ] }
+};
+// My Moves has a Combos message too (the Move Library's is in TRIES)
+const TRY_MY_COMBOS = { page: 'My Moves', goals: [
+    goal('Click one of your combos', () => $q('#collCombos .ccard:not(.locked)'), () => T.clicked === 'collCombos', () => {
+        if (!unlockedCombos.length) { unlockedCombos = [BOT_COMBOS[0].id]; openCollection(); }    // a practice combo to look at
+    })
+] };
+const tryFor = i => TUT_STEPS[i][0] === 'My Moves' && TUT_STEPS[i][1] === 'Combos' ? TRY_MY_COMBOS : TRIES[TUT_STEPS[i][1]];
+
+// everything the game saves, so practice can be undone
+const savedVars = () => JSON.stringify({ gemTotal, upgrades, upSpent, customKeys, knownCombos, soldStarters, paid, ownedExtra, loadout, slotCount, unlockedCombos, playerLevel });
+function restoreVars(json) {
+    ({ gemTotal, upgrades, upSpent, customKeys, knownCombos, soldStarters, paid, ownedExtra, loadout, slotCount, unlockedCombos, playerLevel } = JSON.parse(json));
+    Object.assign(SLOT_KEYS, DEFAULT_SLOT_KEYS);
+    for (const sl in customKeys) SLOT_KEYS[sl] = customKeys[sl].label;
+}
+function clearScreens() {
+    match = null; tour = null; newCombos = []; homeMove = null;
+    for (const el of [homeScreen, fightScreen, tourScreen, bracketScreen, resultScreen, libScreen, collScreen, moveScreen, buyScreen, upScreen, resetScreen]) el.classList.add('hidden');
+    help.classList.add('hidden');
+    for (const k in held) held[k] = false;
+}
+function startTry() {
+    const def = tryFor(tutStep);
+    if (!def) return;
+    if (!tryOn) tryOn = { saved: savedVars() };
+    else restoreVars(tryOn.saved);
+    Object.assign(tryOn, { def, goal: 0, doneAt: 0 });
+    T = {};
+    document.activeElement?.blur();
+    $id('tut').classList.add('hidden');
+    clearScreens();
+    if (def.gems !== undefined) gemTotal = def.gems;
+    showWallet();
+    if (def.practice) practiceFight(def.practice);
+    else {
+        tutPage(def.page);
+        if (def.fold) foldLibTo(def.fold);
+    }
+    tutShown = '';
+    $id('tryTitle').textContent = TUT_STEPS[tutStep][1];
+    $id('tryCount').textContent = `${tutStep + 1} / ${TUT_STEPS.length}`;
+    $id('tryGoals').innerHTML = def.goals.map(g => `<li>${g.text}</li>`).join('');
+    $id('tryBox').classList.remove('hidden');
+    def.goals[0].start?.();
+    tryShow();
+}
+// leave the practice: put everything back, then go to the next message (or back to this one)
+function stopTry(next) {
+    if (!tryOn) return;
+    clearScreens();
+    restoreVars(tryOn.saved);
+    tryOn = null;
+    showWallet(); setTimeout(showWallet, 2000);      // after any gems still flying in
+    $id('tryBox').classList.add('hidden');
+    $id('tryRing').classList.add('hidden');
+    if (tutStep < 0) return;
+    $id('tut').classList.remove('hidden');
+    tutShown = '';
+    if (next && tutStep >= TUT_STEPS.length - 1) endTutorial();
+    else tutGo(next ? tutStep + 1 : tutStep);
+}
+function tryShow() {
+    const def = tryOn.def, n = tryOn.goal, all = n >= def.goals.length;
+    [...$id('tryGoals').children].forEach((li, i) => { li.className = i < n ? 'done' : i === n ? 'now' : ''; });
+    const gems = def.gems >= PRACTICE_GEMS || def === TRIES['Your fighter'] ? 'You have practice gems to spend. ' : '';
+    $id('tryNote').innerHTML = all ? (def.fight ? '<b>You did it!</b> Keep fighting as long as you like, then press Continue.' : '<b>Nice! ✓</b>')
+                                   : `${gems}${def.note ? def.note + ' ' : ''}It's only practice: nothing here is saved.`;
+    $id('tryCont').classList.toggle('hidden', !(all && def.fight));
+}
+// many times a second: check the goal, move the ring and the helper
+function tryTick() {
+    if (!tryOn) return;
+    const def = tryOn.def, g = def.goals[tryOn.goal];
+    if (g && g.done()) {
+        tryOn.goal++;
+        def.goals[tryOn.goal]?.start?.();
+        tryShow();
+        if (tryOn.goal >= def.goals.length && !def.fight) tryOn.doneAt = performance.now();
+    }
+    if (tryOn.doneAt && performance.now() - tryOn.doneAt > 900) { stopTry(true); return; }
+    const cur = def.goals[tryOn.goal], ring = $id('tryRing'), box = $id('tryBox');
+    let r = null;
+    try { const t = cur?.target?.(); r = t instanceof Element ? t.getBoundingClientRect() : t; } catch (e) { r = null; }
+    const on = !!(r && r.width);
+    if (on) Object.assign(ring.style, { left: r.left - 6 + 'px', top: r.top - 6 + 'px', width: r.width + 12 + 'px', height: r.height + 12 + 'px' });
+    ring.classList.toggle('hidden', !on);
+    // the helper goes in the first spot that keeps clear of what you're doing
+    // (on the homepage: under your fighter, out of the way of the move circles)
+    const bw = box.offsetWidth, bh = box.offsetHeight, vw = innerWidth, vh = innerHeight;
+    const midY = Math.max(80, Math.min(vh - bh - 90, vh / 2 - bh / 2));
+    const spots = match ? [[vw - bw - 18, 110], [18, 110]]
+                : [...(visible(homeScreen) ? [[(vw - bw) / 2, vh - bh - 86]] : []), [vw - bw - 18, midY], [18, midY], [(vw - bw) / 2, vh - bh - 86], [(vw - bw) / 2, 80]];
+    const clear = ([x, y]) => !on || x > r.left + r.width + 10 || x + bw < r.left - 10 || y > r.top + r.height + 10 || y + bh < r.top - 10;
+    const [x, y] = spots.find(clear) || spots[0];
+    Object.assign(box.style, { left: x + 'px', top: y + 'px' });
+}
+setInterval(tryTick, 50);
+$id('tutTry').addEventListener('click', startTry);
+$id('tryStop').addEventListener('click', () => stopTry(false));
+$id('tryAgain').addEventListener('click', startTry);
+$id('tryCont').addEventListener('click', () => stopTry(true));
+// clicks the practice listens for (and the profile button, which mustn't sign you out mid-practice)
+addEventListener('click', e => {
+    if (!tryOn) return;
+    if (profileChip.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); T.profile = true; return; }
+    if (T.jade && $id('cur-jade').contains(e.target)) {
+        gemTotal++; showWallet();
+        for (const c of ['jade', 'sapphire', 'ruby']) bump($id('cur-' + c));
+    }
+    for (const id of ['collMoves', 'collCombos']) if (e.target.closest?.(`#${id} .ccard:not(.locked)`)) T.clicked = id;
+}, true);
 $id('tutBtn').addEventListener('click', startTutorial);
 $id('tutNext').addEventListener('click', tutNext);
 $id('tutPrev').addEventListener('click', tutPrev);
 $id('tutSkip').addEventListener('click', endTutorial);
 // keyboard: Enter / right arrow = next, left arrow = back, Esc = skip; nothing reaches the game underneath
 addEventListener('keydown', e => {
-    if (tutStep < 0 || e.metaKey || e.ctrlKey) return;
+    if (tutStep < 0 || tryOn || e.metaKey || e.ctrlKey) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (e.repeat) return;
     if (['Enter', 'ArrowRight', 'Space'].includes(e.code)) tutNext();
     else if (e.code === 'ArrowLeft') tutPrev();
     else if (e.code === 'Escape') endTutorial();
 }, true);
-addEventListener('resize', () => { if (tutStep >= 0) tutGo(tutStep); });
+addEventListener('resize', () => { if (tutStep >= 0 && !tryOn) tutGo(tutStep); });
 </script>
 </body>
 </html>
