@@ -55,6 +55,22 @@
   .pausebtn { position: fixed; top: 16px; left: 130px; z-index: 7; width: 44px; height: 40px; border: 0; border-radius: 99px;
               background: #fff; color: #6a3fe0; font-size: 1.1rem; font-weight: 900; cursor: pointer; box-shadow: 0 4px 0 rgba(70,40,160,.45); }
   .pausebtn.hidden { display: none; }
+  /* mobile / tablet */
+  html.mobile, html.mobile body { touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  .pad { position: fixed; left: 50%; bottom: 1.2vh; transform: translateX(-50%); z-index: 6; display: flex; gap: 1vw; }
+  .pad.hidden { display: none; }
+  .padbtn { width: min(11.5vw, 120px); height: min(12.5vh, 100px); border: 0; border-radius: 18px; background: rgba(255,255,255,.92);
+            color: #6a3fe0; font-family: inherit; box-shadow: 0 5px 0 rgba(70,40,160,.5); display: flex; flex-direction: column;
+            align-items: center; justify-content: center; touch-action: none; }
+  .padbtn b { font-size: min(4.2vh, 2rem); font-weight: 900; line-height: 1; }
+  .padbtn small { font-size: min(1.7vh, .8rem); font-weight: 800; margin-top: 3px; white-space: nowrap; }
+  .padbtn.hit { transform: translateY(4px); box-shadow: 0 1px 0 rgba(70,40,160,.5); background: #e6dcff; }
+  .padbtn.want { animation: want .8s ease-in-out infinite; background: #fff3a8; }
+  @keyframes want { 50% { box-shadow: 0 5px 0 rgba(70,40,160,.5), 0 0 0 6px rgba(255,230,90,.85); } }
+  .turn { position: fixed; inset: 0; z-index: 50; background: linear-gradient(135deg, #3a7bfd, #8a4df0 60%, #b44fe0); color: #fff;
+          display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-weight: 900; }
+  .turn div { font-size: 5rem; } .turn p { font-size: 1.6rem; margin-top: 12px; }
+  .turn.hidden { display: none; }
   /* run stats */
   .panel { max-height: 92vh; overflow-y: auto; }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 16px; max-width: 680px; }
@@ -80,6 +96,8 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<div class="pad hidden" id="pad"></div>
+<div class="turn hidden" id="turn"><div>📱↻</div><p>Turn your tablet sideways to play!</p></div>
 <a class="back" href="allie.html#menu">← Back</a>
 <button class="pausebtn hidden" id="pausebtn" title="Pause (P)">⏸</button>
 <div class="progress"><div id="prog"></div></div>
@@ -96,6 +114,15 @@
 // ================================================================
 const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d');
+// ---------- mobile / tablet mode: on-screen buttons instead of the keyboard ----------
+const MOBILE = (() => {
+  const q = new URLSearchParams(location.search).get('mobile');
+  if (q === '1' || q === '0') { localStorage.setItem('allieParkour_mobile', q); return q === '1'; }
+  const saved = localStorage.getItem('allieParkour_mobile');
+  if (saved !== null) return saved === '1';
+  return matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1;
+})();
+if (MOBILE) document.documentElement.classList.add('mobile');
 const LH = 540;                 // logical height; width depends on window
 let S = 1, LW = 960;            // scale + logical width
 
@@ -190,7 +217,7 @@ for (const [name, t] of Object.entries(TYPES)) { if (!KEY_TYPE[t.key]) KEY_TYPE[
 const NEW_KEYS = { '3': '3', '4': '4', '5': 'LL', '6': 'S2', 'S3': 'WR', 'S4': 'DOWN', 'S5': 'CON', 'S6': 'UP' };
 const NEW_PHYS = {}; for (const [k, m] of Object.entries(NEW_KEYS)) NEW_PHYS[m] = k;
 const phys = (move, isNew) => isNew ? (NEW_PHYS[move] || move) : move;
-const keyLabel = (move, isNew) => { const k = phys(move, isNew); return k[0] === 'S' ? 'Shift + ' + k[1] : k; };
+const keyLabel = (move, isNew) => { const k = phys(move, isNew); return k[0] === 'S' ? (MOBILE ? '⇧' : 'Shift + ') + k[1] : k; };
 const keyBadge = (move, isNew) => { const k = phys(move, isNew); return k[0] === 'S' ? '⇧' + k[1] : k; };
 const keyHtml = (move, isNew) => `<span class="key">${keyLabel(move, isNew)}</span>`;
 const BLOCK_LOOK = {
@@ -466,7 +493,19 @@ function beep(f1, f2, dur, type = 'sine', vol = 0.15) {
 // ---------- overlay / HUD ----------
 const overlay = document.getElementById('overlay');
 const panel = document.getElementById('panel');
-function showOverlay(html) { panel.innerHTML = html; overlay.classList.remove('hidden'); }
+function mobileText(html) {
+  if (!MOBILE) return html;
+  return html
+    .replace(/Press <span class="key">1<\/span> to (start|try again|play again|play)/g, 'Tap to $1')
+    .replace(/Press any key to go/g, 'Tap to go')
+    .replace('New here? Press <span class="key">T</span> for the Tutorial', 'New here? Tap here for the Tutorial')
+    .replace(/ <span class="key">[PS]<\/span>/g, '')
+    .replace('Press that number to get over it!', 'Tap that number on the buttons at the bottom to get over it!')
+    .replace(/<span class="key">Shift<\/span>\+<span class="key">(\d)<\/span>/g, '<span class="key">⇧$1</span>')
+    .replace(/Shift \+ (\d)/g, '⇧$1')
+    .replace(/Press (<span class="key">)/g, 'Tap $1').replace(/press (<span class="key">)/g, 'tap $1');
+}
+function showOverlay(html) { panel.innerHTML = mobileText(html); overlay.classList.remove('hidden'); }
 function hideOverlay() { overlay.classList.add('hidden'); }
 
 function startScreen() {
@@ -608,7 +647,11 @@ function showKeyCard() {
     <div class="kgrid">${rows}</div>
     <div class="go">Press any key to go</div>`);
 }
-canvas.addEventListener('pointerdown', () => press('1'));
+canvas.addEventListener('pointerdown', () => {
+  if (MOBILE && (state === 'run' || state === 'crash' || (state === 'tut' && tut.need !== 'GO'))) return;   // moves come from the buttons
+  press('1');
+});
+document.getElementById('tip').addEventListener('pointerdown', () => { if (state === 'tut' && tut.need === 'GO') press('1'); });
 overlay.addEventListener('pointerdown', () => { if (!document.getElementById('statsback')) press('1'); });   // not while reading stats
 
 // arc from height h0 to h1 with an extra bump A in the middle
@@ -679,6 +722,40 @@ function surfaceUnderCat() {
   }
   return 0;
 }
+
+// ---------- the on-screen buttons (mobile) ----------
+const PAD_OLD = [['1', 'Jump'], ['2', 'Leap'], ['3', 'High Jump'], ['4', 'Climb Up'], ['S1', 'Land On It'], ['S2', 'Bar Swing'], ['S3', 'High Land']];
+const PAD_NEW = NEW_KEY_ROWS.map(([k, n]) => [k, n]);
+let padSig = '';
+const pad = document.getElementById('pad');
+function buildPad() {
+  const rows = keysNew() ? PAD_NEW : PAD_OLD;
+  pad.innerHTML = rows.map(([k, n]) => `<button class="padbtn" data-k="${k}"><b>${k[0] === 'S' ? '⇧' + k[1] : k}</b><small>${n}</small></button>`).join('');
+  pad.querySelectorAll('.padbtn').forEach(b => b.addEventListener('pointerdown', e => {
+    e.preventDefault(); e.stopPropagation();
+    b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 120);
+    press(b.dataset.k);
+  }));
+}
+function updatePad() {
+  if (!MOBILE) return;
+  const show = state === 'run' || state === 'tut' || state === 'crash';
+  const want = state === 'tut' && tut.need && tut.need !== 'GO' ? phys(tut.need, keysNew()) : '';
+  const sig = keysNew() + '|' + show + '|' + want;
+  if (sig === padSig) return;
+  if (padSig.split('|')[0] !== String(keysNew())) buildPad();
+  padSig = sig;
+  pad.classList.toggle('hidden', !show);
+  pad.querySelectorAll('.padbtn').forEach(b => b.classList.toggle('want', b.dataset.k === want));   // tutorial: glow the right one
+}
+if (MOBILE) { buildPad(); setInterval(updatePad, 100); }
+// turn the tablet sideways: the course needs a wide screen
+function checkTurn() {
+  const portrait = MOBILE && innerHeight > innerWidth;
+  document.getElementById('turn').classList.toggle('hidden', !portrait);
+  if (portrait && (state === 'run' || state === 'tut')) togglePause();
+}
+addEventListener('resize', checkTurn); addEventListener('orientationchange', checkTurn); checkTurn();
 
 // ---------- pause ----------
 let pausedFrom = null;
@@ -889,9 +966,9 @@ let tutPractice = null, tutGuided = 0, tutOnGo = null, tutYay = '';   // tutYay:
 // a message that waits for any key, then runs onGo
 function tutSay(html, onGo) {
   tut.need = 'GO'; tut.key = ''; tutOnGo = onGo || null;
-  document.getElementById('tiptext').innerHTML = html;
+  document.getElementById('tiptext').innerHTML = mobileText(html);
   document.getElementById('tipoops').textContent = '';
-  document.getElementById('tipnow').innerHTML = 'Press any key to go';
+  document.getElementById('tipnow').innerHTML = MOBILE ? 'Tap to go' : 'Press any key to go';
   document.getElementById('tip').classList.remove('hidden', 'shake');
   state = 'tut'; stateTime = 0;
 }
@@ -947,9 +1024,9 @@ function tutPause(move, kind, o, chain) {
   text = takeYay() + text.split('{K}').join(K);
   if (chain) text = `<b>Two in a row!</b> ${text} <small>(In the real game you only get ${chain} seconds after you land, so be quick!)</small>`;
   tut.need = move; tut.key = K;
-  document.getElementById('tiptext').innerHTML = text;
+  document.getElementById('tiptext').innerHTML = mobileText(text);
   document.getElementById('tipoops').textContent = '';
-  document.getElementById('tipnow').innerHTML = `Press ${K} now`;
+  document.getElementById('tipnow').innerHTML = `${MOBILE ? 'Tap' : 'Press'} ${K} now`;
   const tip = document.getElementById('tip'); tip.classList.remove('hidden', 'shake');
   state = 'tut'; stateTime = 0;
 }
