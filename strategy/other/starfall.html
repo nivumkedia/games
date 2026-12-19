@@ -467,6 +467,12 @@ body {
 .side-count { font-size: 12px; letter-spacing: 0.1em; color: rgba(214, 230, 255, 0.6); }
 .side-hint { margin-top: auto; font-size: 13px; color: rgba(214, 230, 255, 0.7); }
 .side-hint b, .side-title { color: #ffcf4a; }
+#lockChip {
+    position: absolute; left: 50%; top: 22px; transform: translateX(-50%);
+    padding: 8px 18px; border-radius: 20px; font-family: var(--scifi); font-weight: 900; font-size: 13px; letter-spacing: 0.1em;
+    color: #ffe0e6; background: rgba(60, 12, 30, 0.85); border: 2px solid #ff7a9a; box-shadow: 0 0 16px rgba(255, 90, 130, 0.4);
+    animation: tutPop 0.3s ease-out;
+}
 .side-eq { padding: 3px 12px; border-radius: 12px; font-weight: 900; font-size: 12px; letter-spacing: 0.12em; color: #0d1430; background: #9dffb0; }
 .inv-slot .eq { position: absolute; right: 3px; top: 3px; padding: 0 4px; border-radius: 3px; font-weight: 900; font-size: 10px; color: #0d1430; background: #9dffb0; }
 .side-empty { margin: auto 0; font-size: 14px; color: rgba(214, 230, 255, 0.55); }
@@ -2548,6 +2554,7 @@ function setPrompt(html) {
 }
 function updatePlanetPrompt() {
     const P = sim.planet;
+    if (P.kingdom && P.kingdom.battle) { setPrompt(P.kingdom.battle.prompt); return; }
     if (P.onFoot) {
         const npc = nearestNpc(), item = nearestItem();
         if (P.talk || inv.open) setPrompt('');
@@ -2572,6 +2579,10 @@ function planetKey(k) {
     const P = sim.planet;
     if (!P || sim.world !== 'planet') return;
     if (P.onFoot) {
+        if (P.kingdom && P.kingdom.battle) {   // the battle at Veloria: just walking (and jumping), until your keys turn off
+            if (k === ' ' && P.grounded && !P.locked) { P.vy = 8.5; P.grounded = false; }
+            return;
+        }
         if (P.talk) { talkInput(k); return; }
         if (inv.open) { invKey(k); return; }
         if (P.items) {   // you have an inventory here
@@ -2722,7 +2733,7 @@ function stepPlanet(dt, t) {
     const L = simKeys.ArrowLeft ? 1 : 0, R = simKeys.ArrowRight ? 1 : 0, U = simKeys.ArrowUp ? 1 : 0, Dn = simKeys.ArrowDown ? 1 : 0;
     const ease = x => x * x * (3 - 2 * x);
     if (P.boom) stepExplosion(P.boom, dt);
-    if (P.kingdom) stepKingdom(dt);
+    if (P.kingdom) { stepKingdom(dt); if (P.kingdom.battle) stepBattle(P.kingdom, dt); }
     model.userData.tipLights.forEach(l => l.visible = (t % 1.2) < 0.15);
     const flames = model.userData.flames;
 
@@ -2791,7 +2802,7 @@ function stepPlanet(dt, t) {
 // on foot: ↑↓ walk, ←→ turn, Shift to run, Space to jump
 function stepWalk(dt, t, L, R, U, Dn) {
     const P = sim.planet, pl = P.player, { camera } = sim;
-    const talking = !!P.talk || inv.open;   // stand still while talking or looking in your inventory
+    const talking = !!P.talk || inv.open || P.locked;   // stand still while talking, looking in your inventory, or when your keys are off
     if (!talking) P.heading += (L - R) * 2.4 * dt;
     const run = simKeys.Shift ? 2 : 1;
     const input = talking ? 0 : (U - Dn);
@@ -2811,7 +2822,7 @@ function stepWalk(dt, t, L, R, U, Dn) {
     pl.position.x = Math.max(-PLANET_EDGE, Math.min(PLANET_EDGE, pl.position.x));
     pl.position.z = Math.max(-PLANET_EDGE, Math.min(PLANET_EDGE, pl.position.z));
     // low gravity
-    const gy = terrainH(pl.position.x, pl.position.z);
+    const gy = terrainH(pl.position.x, pl.position.z) + (P.standOn ? P.standOn(pl.position.x, pl.position.z) : 0);
     if (!P.grounded) {
         P.vy -= 15 * dt;
         pl.position.y += P.vy * dt;
@@ -2847,14 +2858,34 @@ function stepWalk(dt, t, L, R, U, Dn) {
     if (P.items) stepItems(dt, t);
     updatePlanetPrompt();
 
-    // camera follows behind you
-    const want = new THREE.Vector3(pl.position.x - fx * 8, pl.position.y + 4.2, pl.position.z - fz * 8);
-    want.y = Math.max(want.y, terrainH(want.x, want.z) + 1.5);
-    if (!P.camPos) P.camPos = want.clone();
-    P.camPos.lerp(want, 1 - Math.exp(-dt * 6));
-    camera.position.copy(P.camPos);
-    camera.up.set(0, 1, 0);
-    camera.lookAt(pl.position.x, pl.position.y + 1.6, pl.position.z);
+    if (P.cine) {   // a movie camera (the battle at Veloria)
+        let pos = P.cine.pos, look = P.cine.look;
+        if (P.cine.orbit) {   // slowly circling the battlefield
+            const B = P.kingdom.battle, a = -1.95 + B.fightT * 0.055;
+            pos = B.L2W(4 + Math.sin(a) * 31, 10, B.H + 26 + Math.cos(a) * 31);
+            look = B.L2W(4, 2, B.H + 26);
+        }
+        if (!P.camPos) P.camPos = pos.clone();
+        if (!P.camLook) P.camLook = look.clone();
+        const k = 1 - Math.exp(-dt * P.cine.speed);
+        P.camPos.lerp(pos, k); P.camLook.lerp(look, k);
+        camera.position.copy(P.camPos);
+        camera.up.set(0, 1, 0);
+        camera.lookAt(P.camLook);
+    } else {
+        // camera follows behind you
+        const want = new THREE.Vector3(pl.position.x - fx * 8, pl.position.y + 4.2, pl.position.z - fz * 8);
+        want.y = Math.max(want.y, terrainH(want.x, want.z) + 1.5);
+        if (!P.camPos) P.camPos = want.clone();
+        P.camPos.lerp(want, 1 - Math.exp(-dt * 6));
+        camera.position.copy(P.camPos);
+        camera.up.set(0, 1, 0);
+        const look = new THREE.Vector3(pl.position.x, pl.position.y + 1.6, pl.position.z);
+        if (!P.camLook) P.camLook = look.clone();
+        P.camLook.lerp(look, 1 - Math.exp(-dt * 8));
+        camera.lookAt(P.camLook);
+    }
+    if (P.shake > 0) { P.shake -= dt; const sh = P.shake * 0.8; camera.position.x += rand(-sh, sh); camera.position.y += rand(-sh, sh); }
     sim.renderer.render(P.scene, camera);
 }
 
@@ -4156,8 +4187,8 @@ function buildKingdom(P, x, z, ry) {
 
     // trees inside and outside the walls
     const trees = [[-13, 17, 1], [13, 17.5, 1.1], [-12, -5, 0.9], [12, -5, 0.95], [-9, H + 14, 1.2], [9, H + 18, 1.1], [-10, H + 30, 1.3], [11, H + 34, 1.2]];
-    const treeSpots = [];
-    for (const [tx2, tz, sc] of trees) { const t = buildTree(sc); t.position.set(tx2, 0, tz); t.rotation.y = rand(0, 6); group.add(t); treeSpots.push({ x: tx2, z: tz, r: 0.9 }); }
+    const treeSpots = [], treeObjs = [];
+    for (const [tx2, tz, sc] of trees) { const t = buildTree(sc); t.position.set(tx2, 0, tz); t.rotation.y = rand(0, 6); group.add(t); treeSpots.push({ x: tx2, z: tz, r: 0.9 }); treeObjs.push(t); }
 
     // the castle: a big stone keep with two front towers, rows of windows, a balcony and a tall spire
     box(18, 12, 11, stone, 0, 6, -13.5);
@@ -4241,7 +4272,7 @@ function buildKingdom(P, x, z, ry) {
         { obj: king, name: 'the King', talk: kingTalk },
         ...villagers.map((v, i) => ({ obj: v.obj, name: 'the Villager', talk: () => [{ who: 'Villager', text: lines[(i + Math.floor(Math.random() * 5)) % lines.length] }], villager: v }))
     ];
-    return { group, x, z, y, ry, boxes, gate, gateBox, guards, king, villagers, flags, torches, treeSpots, crest, SPOTS, gateOpen: false, gateT: 0, t: 0, obstacle: { x, z, r: 36, noWalk: true } };
+    return { group, x, z, y, ry, boxes, gate, gateBox, guards, king, villagers, flags, torches, treeSpots, treeObjs, crest, SPOTS, gateOpen: false, gateT: 0, t: 0, obstacle: { x, z, r: 36, noWalk: true } };
 }
 // landing safely on the flat planet: wherever you land, the kingdom is right there in front of you
 function placeKingdom() {
@@ -4387,6 +4418,8 @@ function clearPlanetHud() {
     if (sim && sim.planet) sim.planet.talk = null;
     hideDialog(); closeInv(); setPrompt('');
     document.getElementById('reward').classList.remove('show');
+    document.getElementById('stageTag').style.visibility = '';
+    const lock = document.getElementById('lockChip'); if (lock) lock.remove();
 }
 async function startKingdom() {
     await loadThree();
@@ -4451,9 +4484,530 @@ function showInventoryTutorial() {
     fade.textContent = '';
     document.getElementById('tutorial').classList.add('show');
 }
-function afterInventoryTutorial() {
+function afterInventoryTutorial() { startVeloriaBattle(); }   // next: back at Veloria
+
+// ============================================================
+//  After the Inventory tutorial: the Battle of Veloria
+//  You're back at Veloria. Suddenly a big alien ship lands. The king runs to you and tells you to
+//  stand on a special platform, then tells you not to move (your keys turn off). Scary Void aliens
+//  come out of the ship, the Velorian army charges out with space guns, and they fight an epic
+//  battle for 20 seconds. The Velorians win, and the Void aliens that are left fly away.
+// ============================================================
+const BATTLE_SECS = 20;
+// a scary Void alien: hunched, spiky and black, with three red eyes and a dark energy orb (faces -z)
+function buildVoidAlien() {
+    const g = new THREE.Group();
+    const skin = stdMat(0x1c1426, { roughness: 0.45, metalness: 0.3, flatShading: true }),
+        vein = new THREE.MeshStandardMaterial({ color: 0x9a30ff, emissive: 0x7a10e0, emissiveIntensity: 1.2 }),
+        eye = new THREE.MeshStandardMaterial({ color: 0xff3048, emissive: 0xff1030, emissiveIntensity: 1.6 });
+    const legs = [];
+    for (const s of [-1, 1]) {
+        const hip = new THREE.Group(); hip.position.set(s * 0.32, 1.25, 0);
+        const th = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.17, 0.8, 7), skin); th.position.set(0, -0.3, -0.18); th.rotation.x = 0.5; hip.add(th);
+        const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.85, 7), skin); sh.position.set(0, -0.85, -0.12); sh.rotation.x = -0.35; hip.add(sh);
+        const claw = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.4, 5), skin); claw.position.set(0, -1.2, -0.3); claw.rotation.x = -Math.PI / 2; hip.add(claw);
+        g.add(hip); legs.push(hip);
+    }
+    const body = new THREE.Mesh(new THREE.IcosahedronGeometry(0.72, 0), skin); body.scale.set(1, 1.25, 0.85); body.position.set(0, 1.95, 0.05); body.rotation.x = 0.35; g.add(body);
+    for (let k = 0; k < 5; k++) {   // glowing spikes down its back
+        const sp = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.55, 5), vein); sp.position.set(0, 2.55 - k * 0.28, 0.45 + k * 0.06); sp.rotation.x = 0.9; g.add(sp);
+    }
+    const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.42, 0), skin); head.scale.set(1, 0.85, 1.2); head.position.set(0, 2.85, -0.45); g.add(head);
+    for (const [ex, ey] of [[-0.17, 2.92], [0.17, 2.92], [0, 3.08]]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), eye); e.position.set(ex, ey, -0.88); g.add(e); }
+    for (const s of [-1, 1]) {
+        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.6, 6), skin); horn.position.set(s * 0.25, 3.25, -0.3); horn.rotation.set(-0.5, 0, -s * 0.5); g.add(horn);
+        const jaw = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.25, 4), stdMat(0xe8e0f0)); jaw.position.set(s * 0.12, 2.6, -0.92); jaw.rotation.x = Math.PI; g.add(jaw);
+    }
+    const arms = [];
+    for (const s of [-1, 1]) {
+        const sh = new THREE.Group(); sh.position.set(s * 0.68, 2.35, -0.15);
+        const up = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 1.1, 7), skin); up.position.set(0, -0.5, -0.15); up.rotation.x = 0.3; sh.add(up);
+        for (let c = -1; c <= 1; c++) { const cl = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.32, 4), stdMat(0xe8e0f0)); cl.position.set(c * 0.07, -1.15, -0.32); cl.rotation.x = Math.PI - 0.4; sh.add(cl); }
+        g.add(sh); arms.push(sh);
+    }
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), vein); orb.position.set(0, -1.0, -0.5); arms[1].add(orb);
+    g.userData = { legs, arms };
+    return g;
+}
+// a Velorian soldier: like the guards, but in blue battle armor with a space gun (faces -z)
+function buildSoldier() {
+    const g = buildGuard();
+    g.remove(g.children[g.children.length - 1]); g.remove(g.children[g.children.length - 1]);   // no spear
+    g.traverse(o => {
+        if (!o.isMesh) return;
+        const h = o.material.color.getHex();
+        if (h === 0xc8cfe0) { o.material = o.material.clone(); o.material.color.setHex(0x5a7ab8); }   // blue armor
+        else if (h === 0xd8344a) { o.material = new THREE.MeshStandardMaterial({ color: 0x5ff8ff, emissive: 0x20c8e8, emissiveIntensity: 1 }); }
+    });
+    const gun = new THREE.Group(), dark = stdMat(0x2a3040, { metalness: 0.6, roughness: 0.35 }), glow = new THREE.MeshBasicMaterial({ color: 0x7ff8ff });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 1.1), dark); gun.add(body);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.8, 10), dark); barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.04, -0.9); gun.add(barrel);
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 10), glow); tip.rotation.x = Math.PI / 2; tip.position.set(0, 0.04, -1.3); gun.add(tip);
+    const coil = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, 0.5), glow); coil.position.set(0, 0.2, -0.05); gun.add(coil);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.4, 0.2), dark); grip.position.set(0, -0.3, 0.3); gun.add(grip);
+    gun.position.set(0.55, 1.75, -0.55);
+    g.add(gun);
+    return g;
+}
+// close-range weapons: glowing energy spears and swords for the soldiers, a void blade for the aliens.
+// The weapon is held in a group that swings when they strike.
+function meleeWeapon(kind) {
+    const g = new THREE.Group(), dark = stdMat(0x2a3040, { metalness: 0.6, roughness: 0.35 });
+    const glowMat = c => new THREE.MeshBasicMaterial({ color: c });
+    const haloMat = c => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
+    if (kind === 'spear') {   // a long metal shaft with a glowing energy blade
+        const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.6, 8), dark); sh.position.y = 0.9; g.add(sh);
+        for (const y of [0.2, 1.6]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.025, 6, 12), glowMat(0x7ff8ff)); r.rotation.x = Math.PI / 2; r.position.y = y; g.add(r); }
+        const bl = new THREE.Mesh(new THREE.OctahedronGeometry(0.22), glowMat(0xaffcff)); bl.scale.set(0.8, 3, 0.35); bl.position.y = 3.25; g.add(bl);
+        const halo = new THREE.Mesh(new THREE.OctahedronGeometry(0.34), haloMat(0x5ff8ff)); halo.scale.set(0.9, 2.8, 0.6); halo.position.y = 3.25; g.add(halo);
+        g.userData.tip = new THREE.Vector3(0, 3.6, 0);
+    } else if (kind === 'sword') {   // an energy sword
+        const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.45, 8), dark); g.add(hilt);
+        const guard = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.14), stdMat(0xffcf4a, { metalness: 0.7, roughness: 0.3 })); guard.position.y = 0.25; g.add(guard);
+        const bl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.8, 0.04), glowMat(0xc8fcff)); bl.position.y = 1.2; g.add(bl);
+        const halo = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.95, 0.16), haloMat(0x5ff8ff)); halo.position.y = 1.2; g.add(halo);
+        g.userData.tip = new THREE.Vector3(0, 2, 0);
+    } else {   // the Void's blade: a curved, glowing purple-black edge
+        const bl = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.7, 4), glowMat(0xd070ff)); bl.scale.z = 0.3; bl.position.y = -0.85; bl.rotation.z = 0.15; g.add(bl);
+        const halo = new THREE.Mesh(new THREE.ConeGeometry(0.3, 1.9, 6), haloMat(0x9a20ff)); halo.scale.z = 0.5; halo.position.y = -0.85; g.add(halo);
+        g.userData.tip = new THREE.Vector3(0, -1.7, 0);
+    }
+    return g;
+}
+function armSoldier(g, kind) {   // swap the space gun for a close-range weapon
+    g.remove(g.children[g.children.length - 1]);
+    const w = meleeWeapon(kind);
+    w.position.set(0.78, 1.55, -0.25);
+    w.rotation.x = kind === 'spear' ? -0.35 : -0.6;   // held ready, tipped forward
+    w.userData.rest = w.rotation.x;
+    g.add(w); g.userData.weapon = w;
+    return g;
+}
+// the Void ship: long, black and spiky, with purple glowing seams, red engines and a ramp at the front (faces -z)
+function buildVoidShip() {
+    const g = new THREE.Group();
+    const hullM = stdMat(0x18101f, { metalness: 0.7, roughness: 0.35, flatShading: true }),
+        seam = new THREE.MeshStandardMaterial({ color: 0xb040ff, emissive: 0x9020ff, emissiveIntensity: 1.4 }),
+        red = new THREE.MeshBasicMaterial({ color: 0xff2a40 });
+    const hull = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), hullM); hull.scale.set(6.5, 3.2, 14); hull.position.y = 6.2; g.add(hull);
+    const top = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), hullM); top.scale.set(3, 2.4, 8); top.position.set(0, 8.4, 2); g.add(top);
+    for (const s of [-1, 1]) {
+        const wing = new THREE.Mesh(new THREE.BoxGeometry(12, 0.5, 6), hullM); wing.position.set(s * 9, 6.4, 4); wing.rotation.set(0, s * 0.35, s * -0.28); g.add(wing);
+        const wtip = new THREE.Mesh(new THREE.ConeGeometry(0.6, 5, 5), hullM); wtip.position.set(s * 15, 4.6, 6); wtip.rotation.x = Math.PI / 2; g.add(wtip);
+        const ws = new THREE.Mesh(new THREE.BoxGeometry(10, 0.15, 0.3), seam); ws.position.set(s * 9, 6.75, 2.4); ws.rotation.set(0, s * 0.35, s * -0.28); g.add(ws);
+        const side = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.25, 20), seam); side.position.set(s * 3.9, 6.2, 0); side.rotation.y = s * 0.06; g.add(side);
+        for (const lz of [-6, 6]) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 4, 6), hullM); leg.position.set(s * 3.2, 1.8, lz); g.add(leg); const ft = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1, 0.3, 8), hullM); ft.position.set(s * 3.2, 0.15, lz); g.add(ft); }
+    }
+    for (let k = 0; k < 6; k++) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.45, 3, 5), hullM); sp.position.set(0, 10.3 - k * 0.2, -4 + k * 2.6); sp.rotation.x = 0.5; g.add(sp); }
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(1.1, 16, 12), red); eye.scale.set(1.6, 0.6, 0.6); eye.position.set(0, 7.2, -10.6); g.add(eye);
+    const engines = [];
+    for (const ex of [-2.6, 0, 2.6]) {
+        const en = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.3, 2.6, 12), hullM); en.rotation.x = Math.PI / 2; en.position.set(ex, 6, 13.3); g.add(en);
+        const fl = new THREE.Mesh(new THREE.CircleGeometry(0.95, 14), red); fl.position.set(ex, 6, 14.65); g.add(fl); engines.push(fl);
+    }
+    // the ramp: hinged at the front, under the nose
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 3.2), new THREE.MeshBasicMaterial({ color: 0x5a10a8, side: THREE.DoubleSide })); door.position.set(0, 5, -6.6); g.add(door);   // the glowing doorway inside
+    const ramp = new THREE.Group(); ramp.position.set(0, 3.4, -7);
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.3, 8.5), hullM); plank.position.z = -4.25; ramp.add(plank);
+    for (const s of [-1, 1]) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.1, 8.3), seam); st.position.set(s * 1.9, 0.2, -4.25); ramp.add(st); }
+    ramp.rotation.x = 1.4;   // shut (folded up against the ship)
+    g.add(ramp);
+    g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    g.userData = { ramp, engines };
+    return g;
+}
+// a round, raised platform that glows: a light shines up from it until you step on, then it puts a shield around you
+const PLAT_R = 2.4, PLAT_H = 0.55;
+function buildPlatform() {
+    const g = new THREE.Group();
+    const metal = stdMat(0x8a90b0, { metalness: 0.7, roughness: 0.3 }), glow = new THREE.MeshBasicMaterial({ color: 0x7ff8ff });
+    const add = (geo, mat, y, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.y = y; m.rotation.x = rx; g.add(m); return m; };
+    const base = add(new THREE.CylinderGeometry(PLAT_R, PLAT_R + 0.25, PLAT_H, 40), metal, PLAT_H / 2); base.castShadow = base.receiveShadow = true;
+    add(new THREE.CylinderGeometry(PLAT_R + 0.3, PLAT_R + 0.35, 0.12, 40), stdMat(0x5a6080, { metalness: 0.6 }), 0.06);
+    const top = add(new THREE.CircleGeometry(PLAT_R - 0.15, 40), new THREE.MeshBasicMaterial({ color: 0x3ad8f0, transparent: true, opacity: 0.55 }), PLAT_H + 0.01, -Math.PI / 2);
+    const rim = add(new THREE.TorusGeometry(PLAT_R - 0.05, 0.09, 8, 48), glow, PLAT_H, Math.PI / 2);
+    const ring = add(new THREE.TorusGeometry(1.55, 0.07, 8, 40), glow, PLAT_H + 0.02, Math.PI / 2);
+    const ring2 = add(new THREE.TorusGeometry(0.8, 0.06, 8, 30), glow, PLAT_H + 0.02, Math.PI / 2);
+    for (let k = 0; k < 8; k++) {   // glowing strips around the side
+        const st = new THREE.Mesh(new THREE.BoxGeometry(0.35, PLAT_H * 0.6, 0.05), glow), a = k / 8 * Math.PI * 2;
+        st.position.set(Math.sin(a) * (PLAT_R + 0.1), PLAT_H / 2, Math.cos(a) * (PLAT_R + 0.1)); st.rotation.y = a; g.add(st);
+    }
+    const marker = add(new THREE.ConeGeometry(0.75, 1.5, 4), new THREE.MeshBasicMaterial({ color: 0xffcf4a }), 6, Math.PI); marker.visible = false;
+    const beam = add(new THREE.CylinderGeometry(PLAT_R - 0.2, PLAT_R - 0.2, 14, 32, 1, true), new THREE.MeshBasicMaterial({ color: 0x7ff8ff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }), PLAT_H + 7);
+    const shield = add(new THREE.SphereGeometry(2.4, 32, 20), new THREE.MeshBasicMaterial({ color: 0x7ff8ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }), PLAT_H + 1.2);
+    g.userData = { ring, ring2, marker, beam, shield, top, rim };
+    return g;
+}
+
+async function startVeloriaBattle() {
+    await loadThree();
+    if (!sim) sim = buildSim();
+    chal.kind = 'kingdom'; chal.active = false; chal.dying = false; chal.paused = null;
+    clearPlanetHud();
+    resetShip();
+    setMode('angles');
+    newSystem();
+    setChallengeWorld('kingdom');
+    enterKPlanet(sim.system.planets.findIndex(kp => kp.flat));
+    const P = sim.planet;
+    // your ship is parked near the kingdom
+    let spot = { x: 0, z: 0 };
+    search: for (let r = 0; r < 600; r += 12) for (let a = 0; a < 6.28; a += 0.35) {
+        const x = Math.cos(a) * r, z = Math.sin(a) * r;
+        if (isSafeGround(x, z, 30)) { spot = { x, z }; break search; }
+    }
+    sim.ship.position.set(spot.x, terrainH(spot.x, spot.z) + 0.86, spot.z);
+    sim.ship.quaternion.setFromEuler(new THREE.Euler(0, rand(0, 6), 0));
+    P.target.set(spot.x, terrainH(spot.x, spot.z), spot.z);
+    placeKingdom();
+    const K = P.kingdom, H = 22;
+    const L2W = (x, y, z) => K.group.localToWorld(new THREE.Vector3(x, y, z));
+    const gy = (x, z) => { const w = L2W(x, 0, z); return terrainH(w.x, w.z) - K.y; };
+    const sp = L2W(-26, 0, H + 20);
+    sim.ship.position.set(sp.x, terrainH(sp.x, sp.z) + 0.86, sp.z);
+    sim.ship.quaternion.setFromEuler(new THREE.Euler(0, K.ry + 0.6, 0));
+    sim.model.userData.legs.forEach(l => l.rotation.x = 0);
+    P.state = 'landed'; P.safe = true;
+    // the gate is open (you already met the king); he's come out into the courtyard
+    K.gateOpen = true; K.gateT = 1; K.gate.position.y = -9.8;
+    K.guards.forEach((gd, i) => { const sx = i ? 1 : -1; gd.position.x = sx * 7.8; gd.rotation.y = Math.PI - sx * Math.PI / 2; });
+    K.king.position.set(0, 0, H - 7); K.king.rotation.y = Math.PI;
+    P.npcs = [];   // no chatting during this
+    K.treeObjs.forEach((t, i) => { if (t.position.z > H) { t.visible = false; K.treeSpots[i].r = 0; } });   // the trees out front were cleared for the battlefield
+    document.getElementById('stageTag').style.visibility = 'hidden';
+    // you, out on the road in front of the gate
+    exitShip(true);
+    const st = L2W(-2, 0, H + 15);
+    P.player.position.set(st.x, terrainH(st.x, st.z), st.z);
+    P.heading = K.ry; P.camPos = null;
+
+    // everything in the battle (kept in the kingdom's own directions: +z is out of the gate)
+    const B = K.battle = { t: 0, H, gy, L2W, prompt: '', units: [], bolts: [], flashes: [], kills: { v: 0, s: 0 }, fighting: false, fightT: 0 };
+    B.ship = buildVoidShip(); B.shipX = 8; B.shipZ = H + 56; B.shipY = gy(B.shipX, B.shipZ);
+    B.ship.visible = false; K.group.add(B.ship);
+    B.platform = buildPlatform(); B.platX = -12; B.platZ = H + 9;
+    B.platform.position.set(B.platX, gy(B.platX, B.platZ), B.platZ);
+    const pc = L2W(B.platX, 0, B.platZ);
+    K.group.add(B.platform);
+    P.standOn = (x, z) => Math.hypot(x - pc.x, z - pc.z) < PLAT_R ? PLAT_H : 0;   // you can step up onto it
+    B.boltGeo = { s: new THREE.CylinderGeometry(0.08, 0.08, 1.8, 6), v: new THREE.SphereGeometry(0.28, 10, 8), flash: new THREE.SphereGeometry(1, 12, 10) };
+    B.boltMat = { s: new THREE.MeshBasicMaterial({ color: 0x7ff8ff }), v: new THREE.MeshBasicMaterial({ color: 0xc050ff }) };
+    // Void aliens: they'll come down the ramp and line up facing the kingdom
+    for (let i = 0; i < 12; i++) {
+        const a = buildVoidAlien(); a.visible = false; a.rotation.y = 0; K.group.add(a);
+        const melee = [0, 2, 3, 5].includes(i);   // the front ones fight up close with void blades
+        if (melee) { const w = meleeWeapon('void'); w.position.set(0, -1.05, -0.4); w.rotation.x = -0.4; w.userData.rest = -0.4; a.userData.arms[1].add(w); a.userData.weapon = w; a.userData.arms[1].children.forEach(c => { if (c.geometry && c.geometry.type === 'SphereGeometry') c.visible = false; }); }
+        const fx = -6 + (i % 6) * 5 + (i >= 6 ? 2.5 : 0), fz = H + 33 + (i >= 6 ? 4 : 0);
+        B.units.push({ obj: a, side: 'v', hp: 3, melee, state: 'hidden', path: [[B.shipX, B.shipZ - 15.5], [fx, fz]], speed: 4.2, ph: rand(0, 6), cd: rand(0.5, 2) });
+    }
+    // Velorian soldiers: they'll march out of the gate and line up between the kingdom and the Void
+    const FRONT = ['spear', 'sword', 'spear', null, 'spear', 'sword', 'spear'];   // the front row fights up close
+    for (let i = 0; i < 14; i++) {
+        const s = buildSoldier(), kind = i < 7 ? FRONT[i] : null; s.visible = false; s.rotation.y = Math.PI; K.group.add(s);
+        if (kind) armSoldier(s, kind);
+        const fx = -5 + (i % 7) * 3.8 + (i >= 7 ? 1.9 : 0), fz = H + 18 - (i >= 7 ? 3.5 : 0);
+        B.units.push({ obj: s, side: 's', hp: 2, melee: !!kind, state: 'hidden', path: [[0, H + 4], [fx, fz]], speed: 6.5, ph: rand(0, 6), cd: rand(0.3, 1.5) });
+    }
+    // the screen
+    tutOpen.style.visibility = 'hidden';
+    fade.textContent = '';
+    tipBubble.classList.remove('show', 'right', 'above');
+    const el = document.getElementById('sim');
+    el.classList.add('challenge', 'show', 'onplanet', 'onfoot');
+    runSim();
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 900 });
+    battleScript(P, K, B).catch(e => showError(e));
+}
+// words in the talk box that go on by themselves
+async function sceneSay(who, text, hold = 1300) {
+    const d = document.getElementById('dialog'), out = d.querySelector('.dlg-text');
+    d.classList.add('show'); d.classList.remove('choosing');
+    d.style.setProperty('--who', SPEAKERS[who] || '#4fd8b0');
+    d.querySelector('.dlg-name').textContent = who;
+    d.querySelector('.dlg-next').textContent = '';
+    const my = ++dlgToken;
+    for (let i = 1; i <= text.length; i++) { if (my !== dlgToken) return; out.textContent = text.slice(0, i); await wait(24); }
+    await wait(hold + text.length * 14);
+}
+const until = async f => { while (!f()) await wait(60); };
+async function battleScript(P, K, B) {
+    const { H, L2W } = B, alive = () => sim.planet === P && sim.running;
+    const cine = (pos, look, speed = 2) => { P.cine = { pos, look, speed }; };
+    await wait(2600);
+    // suddenly: a big ship comes down out of the sky
+    B.ship.visible = true; B.shipState = 'down'; B.shipT = 0; P.shake = 0.8;
+    cine(L2W(-14, 4.5, H + 6), L2W(B.shipX, 18, B.shipZ), 1.6);
+    await until(() => B.shipState === 'landed' || !alive());
+    await wait(900);
+    P.cine = null;
+    // the king runs out to you
+    B.kingRun = true;
+    await until(() => B.kingArrived || !alive());
+    await sceneSay('King', 'Star Guardian! That is a Void ship!');
+    await sceneSay('King', 'Quick! Stand on that platform, over there!', 600);
+    B.platformOn = true;
+    cine(L2W(-3, 6, H + 22), L2W(B.platX, 1, B.platZ), 2.2);   // look: that's the platform
+    await wait(2200);
+    P.camPos = null; P.camLook = null; P.cine = null;
+    hideDialog();
+    B.prompt = 'Walk onto the glowing platform (look for the light and the gold arrow, to your left)';
+    await until(() => B.onPlatform || !alive());
+    // on the platform: the king tells you not to move, and your keys turn off
+    P.locked = true; clearSimKeys();
+    B.prompt = '';
+    B.shieldOn = true;
+    const lock = document.createElement('div'); lock.id = 'lockChip'; lock.innerHTML = '🔒 Your keys are off. Don\'t move!';
+    document.querySelector('#sim .sim-hud').appendChild(lock);
+    await sceneSay('King', 'Now don\'t move! Whatever happens, stay on the platform. It will keep you safe.');
+    hideDialog();
+    // the ramp opens and the Void aliens come out
+    cine(L2W(-20, 8, H + 22), L2W(B.shipX, 3, B.shipZ - 12), 1.4);
+    B.rampOpen = true;
+    await wait(1500);
+    B.units.filter(u => u.side === 'v').forEach((u, i) => { u.state = 'march'; u.delay = i * 0.45; });
+    await wait(6200);
+    // the Velorian army charges out of the gate
+    cine(L2W(-14, 6, H + 30), L2W(2, 2.5, H + 6), 1.4);
+    sceneSay('King', 'Soldiers of Veloria! Defend the kingdom!', 400).then(() => { if (!B.fighting) hideDialog(); });
+    B.units.filter(u => u.side === 's').forEach((u, i) => { u.state = 'march'; u.delay = i * 0.28; });
+    await wait(5600);
+    hideDialog();
+    // the battle: 20 seconds
+    B.fighting = true; B.fightT = 0;
+    P.cine = { orbit: true, speed: 1.2 };
+    await until(() => B.fightT >= BATTLE_SECS || !alive());
+    // the Velorians win: the Void aliens that are left run back to their ship and fly away
+    B.fighting = false; B.over = true;
+    B.units.filter(u => u.side === 'v' && u.state !== 'dead' && u.state !== 'dying').forEach(u => { u.state = 'retreat'; u.path = [[B.shipX, B.shipZ - 15.5], [B.shipX, B.shipZ - 7]]; u.speed = 7; });
+    cine(L2W(-16, 6, H + 16), L2W(B.shipX, 4, B.shipZ - 8), 1.5);
+    await until(() => B.units.every(u => u.side !== 'v' || u.state === 'in' || u.state === 'dead') || !alive());
+    B.rampOpen = false;
+    await wait(1200);
+    B.shipState = 'up'; B.shipT = 0; P.shake = 0.6;
+    cine(L2W(-15, 3, H + 5), L2W(B.shipX, 30, B.shipZ), 1.2);
+    await wait(2200);
+    B.cheer = true;
+    await until(() => B.shipState === 'gone' || !alive());
+    P.cine = null;
+    await sceneSay('King', 'Victory! The Void has been driven away from Veloria!', 1800);
+    hideDialog();
+    await wait(1200);
+    if (!alive()) return;
+    // to be continued
+    const el = document.getElementById('sim');
+    await el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 1200, fill: 'forwards' }).finished;
+    lock.remove();
+    sim.running = false;
+    el.classList.remove('show', 'challenge', 'kingdom', 'onplanet', 'onfoot');
+    el.getAnimations().forEach(a => a.cancel());
+    P.locked = false; P.cine = null; P.standOn = null;
     tutOpen.classList.add('show'); tutOpen.style.visibility = '';
+    document.getElementById('stageTag').style.visibility = '';
     fade.textContent = 'To be continued...';
+}
+// every frame of the battle scene
+function stepBattle(K, dt) {
+    const B = K.battle, P = sim.planet, ease = x => x * x * (3 - 2 * x);
+    B.t += dt;
+    if (B.fighting) B.fightT += dt;
+    // the Void ship coming down, sitting there, and flying off
+    const S = B.ship, U = S.userData;
+    if (B.shipState === 'down') {
+        B.shipT = Math.min(1, B.shipT + dt / 5.5);
+        const k = ease(B.shipT);
+        S.position.set(B.shipX, B.shipY + 110 * (1 - k), B.shipZ + 60 * (1 - k));
+        S.rotation.x = 0.2 * (1 - k);
+        if (B.shipT >= 1) { B.shipState = 'landed'; P.shake = 1.1; for (let k2 = 0; k2 < 14; k2++) flash(B, new THREE.Vector3(B.shipX + rand(-8, 8), 0.5, B.shipZ + rand(-10, 10)), 0xb8a890, rand(1.5, 3), 1.2, 0.55); }
+    } else if (B.shipState === 'up') {
+        B.shipT += dt;
+        const k = B.shipT;
+        S.position.set(B.shipX, B.shipY + k * k * 7, B.shipZ + Math.max(0, k - 1.5) ** 3 * 6);
+        S.rotation.x = Math.min(0.45, Math.max(0, k - 1) * 0.25);
+        if (k > 7) { S.visible = false; B.shipState = 'gone'; }
+    }
+    U.engines.forEach(e => e.scale.setScalar(0.85 + Math.random() * 0.3));
+    const rampTo = B.rampOpen ? -0.41 : 1.4;
+    U.ramp.rotation.x += (rampTo - U.ramp.rotation.x) * Math.min(1, dt * 2.5);
+    // the platform: a marker shows where it is, and the shield turns on once you're on it
+    const Pl = B.platform.userData;
+    Pl.ring.rotation.z += dt * (B.shieldOn ? 3 : 0.8); Pl.ring2.rotation.z -= dt * 2;
+    Pl.marker.visible = !!B.platformOn && !B.onPlatform;
+    Pl.marker.position.y = 6 + Math.sin(B.t * 5) * 0.5; Pl.marker.rotation.y += dt * 2;
+    const calling = B.platformOn && !B.onPlatform;   // a pulsing pillar of light while it's waiting for you
+    Pl.beam.material.opacity += ((calling ? 0.22 + Math.sin(B.t * 5) * 0.1 : B.shieldOn ? 0.05 : 0) - Pl.beam.material.opacity) * Math.min(1, dt * 4);
+    Pl.top.material.opacity = 0.45 + Math.sin(B.t * (calling ? 6 : 2)) * 0.2;
+    Pl.shield.material.opacity += ((B.shieldOn ? 0.07 + Math.sin(B.t * 4) * 0.02 : 0) - Pl.shield.material.opacity) * Math.min(1, dt * 3);
+    // where you are, in the kingdom's directions
+    const me = K.group.worldToLocal(P.player.position.clone());
+    if (B.platformOn && !B.onPlatform && Math.hypot(me.x - B.platX, me.z - B.platZ) < PLAT_R - 0.4) {
+        B.onPlatform = true;
+        const c = B.L2W(B.platX, 0, B.platZ);
+        P.player.position.set(c.x, terrainH(c.x, c.z) + PLAT_H, c.z);
+        P.heading = K.ry + Math.PI;   // facing the field
+    }
+    // the king runs to you
+    const king = K.king;
+    if (B.kingRun && !B.kingArrived) {
+        const dx = me.x + 2.2 - king.position.x, dz = me.z - 2.2 - king.position.z, d = Math.hypot(dx, dz);
+        if (d < 0.4) B.kingArrived = true;
+        else { const sp = Math.min(d, 7.5 * dt); king.position.x += dx / d * sp; king.position.z += dz / d * sp; king.rotation.y = Math.atan2(-dx, -dz); }
+        king.position.y = Math.abs(Math.sin(B.t * 11)) * 0.15;
+    } else if (B.kingArrived) {
+        king.position.y = 0;
+        const tx = B.fighting || B.onPlatform ? 6 : me.x, tz = B.fighting || B.onPlatform ? 60 : me.z;   // watches you, then the battle
+        let want = Math.atan2(-(tx - king.position.x), -(tz - king.position.z)), dl = want - king.rotation.y; dl = Math.atan2(Math.sin(dl), Math.cos(dl));
+        king.rotation.y += dl * Math.min(1, dt * 4);
+    }
+    // the soldiers and the Void aliens
+    const live = side => B.units.filter(u => u.side === side && (u.state === 'fight' || u.state === 'wait' || u.state === 'retreat' || u.state === 'march'));
+    for (const u of B.units) stepUnit(B, u, dt, live);
+    // shots and flashes
+    B.bolts = B.bolts.filter(b => {
+        b.t += dt;
+        const k = Math.min(1, b.t / b.dur);
+        b.mesh.position.lerpVectors(b.from, b.to, k);
+        if (k < 1) return true;
+        K.group.remove(b.mesh);
+        if (b.hit && b.target.state !== 'dead' && b.target.state !== 'dying') {
+            flash(B, b.to, b.side === 's' ? 0x9ff8ff : 0xc050ff, 1.1, 0.35);
+            if (--b.target.hp <= 0) { b.target.state = 'dying'; b.target.dt = 0; B.kills[b.target.side]++; }
+        } else if (b.side === 'v') flash(B, new THREE.Vector3(b.to.x, B.gy(b.to.x, b.to.z) + 0.3, b.to.z), 0xb040ff, 1.8, 0.5);   // a dark blast on the ground
+        else flash(B, b.to, 0x9ff8ff, 0.5, 0.2);
+        return false;
+    });
+    B.flashes = B.flashes.filter(f => {
+        f.t += dt;
+        const k = f.t / f.dur;
+        f.mesh.scale.setScalar(f.size * (0.3 + k));
+        f.mesh.material.opacity = Math.max(0, 1 - k) * f.op;
+        if (k < 1) return true;
+        K.group.remove(f.mesh); f.mesh.material.dispose();
+        return false;
+    });
+}
+function flash(B, at, color, size, dur, op = 0.9) {
+    const K = sim.planet.kingdom;
+    const m = new THREE.Mesh(B.boltGeo.flash, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false }));
+    m.position.copy(at); K.group.add(m);
+    B.flashes.push({ mesh: m, t: 0, dur, size, op });
+}
+function stepUnit(B, u, dt, live) {
+    const o = u.obj, K = sim.planet.kingdom;
+    if (u.state === 'hidden' || u.state === 'in' || u.state === 'dead') return;
+    if (u.state === 'dying') {   // soldiers fall over; Void aliens fall and fade away into dark smoke
+        u.dt += dt;
+        const k = Math.min(1, u.dt / 0.7);
+        o.rotation.x = -k * Math.PI / 2 * (u.side === 's' ? 1 : -1);
+        o.position.y = B.gy(o.position.x, o.position.z) + (u.side === 's' ? k * 0.4 : 0);
+        if (u.side === 'v' && u.dt > 0.9) { o.scale.setScalar(Math.max(0.01, 1 - (u.dt - 0.9) * 1.5)); if (Math.random() < 0.3) flash(B, o.position.clone().add(new THREE.Vector3(rand(-1, 1), rand(0, 1), rand(-1, 1))), 0x2a1038, 0.8, 0.6, 0.7); }
+        if (u.side === 'v' && u.dt > 1.6) { o.visible = false; u.state = 'dead'; }
+        if (u.side === 's' && u.dt > 0.8) u.state = 'dead';
+        return;
+    }
+    if (u.state === 'march' || u.state === 'retreat') {
+        if (u.delay > 0) { u.delay -= dt; return; }
+        if (!o.visible) {   // comes out of the ship, or out through the gate
+            o.visible = true;
+            if (u.side === 'v') o.position.set(B.shipX + rand(-1, 1), 3.4, B.shipZ - 7.5);
+            else o.position.set(rand(-1.5, 1.5), 0, B.H - 4);
+        }
+        const to = u.path[0], dx = to[0] - o.position.x, dz = to[1] - o.position.z, d = Math.hypot(dx, dz);
+        if (d < 0.3) {
+            u.path.shift();
+            if (!u.path.length) {
+                if (u.state === 'retreat') { o.visible = false; u.state = 'in'; return; }
+                u.state = B.fighting ? 'fight' : 'wait';
+            }
+        } else {
+            const sp = Math.min(d, u.speed * dt);
+            o.position.x += dx / d * sp; o.position.z += dz / d * sp;
+            turnTo(o, Math.atan2(-dx, -dz), dt * 8);
+            u.ph += dt * u.speed * 1.6;
+        }
+        // on the ramp, you're higher up
+        const rx = B.shipX, inRamp = Math.abs(o.position.x - rx) < 2.4 && o.position.z > B.shipZ - 15.5 && o.position.z < B.shipZ - 7;
+        const gy = B.gy(o.position.x, o.position.z);
+        o.position.y = (inRamp ? Math.max(gy, 3.4 * (o.position.z - (B.shipZ - 15.5)) / 8.5 + B.shipY) : gy) + Math.abs(Math.sin(u.ph)) * 0.12;
+        walkPose(u, Math.sin(u.ph));
+    }
+    if (u.state === 'wait' && B.fighting) u.state = 'fight';
+    if (u.state === 'wait' || u.state === 'fight' || (u.state === 'retreat' && false)) {
+        o.position.y = B.gy(o.position.x, o.position.z);
+        walkPose(u, 0);
+        const foes = live(u.side === 's' ? 'v' : 's');
+        let foe = null, bd = 1e9;
+        for (const f of foes) { const d = Math.hypot(f.obj.position.x - o.position.x, f.obj.position.z - o.position.z); if (d < bd) { bd = d; foe = f; } }
+        if (foe) turnTo(o, Math.atan2(-(foe.obj.position.x - o.position.x), -(foe.obj.position.z - o.position.z)), dt * 6);
+        else turnTo(o, u.side === 's' ? Math.PI : 0, dt * 3);
+        if (u.side === 's' && B.cheer) { o.position.y += Math.abs(Math.sin(B.t * 7 + u.ph)) * 0.7; return; }
+    }
+    // close-range fighters run at the nearest enemy and strike with their glowing weapons
+    if (u.melee) {
+        const w = o.userData.weapon;
+        if (u.swing > 0) {   // the strike: wind up, then swing through
+            u.swing -= dt;
+            const k = 1 - Math.max(0, u.swing) / 0.45;
+            w.rotation.x = w.userData.rest + (k < 0.4 ? 1.1 * (k / 0.4) : 1.1 - 2.6 * ((k - 0.4) / 0.6)) * (u.side === 's' ? -1 : 1);
+        } else w.rotation.x += (w.userData.rest - w.rotation.x) * Math.min(1, dt * 8);
+        if (!(u.state === 'fight' && B.fighting)) return;
+        const foes = live(u.side === 's' ? 'v' : 's');
+        let foe = null, bd = 1e9;
+        for (const f of foes) { const d = Math.hypot(f.obj.position.x - o.position.x, f.obj.position.z - o.position.z); if (d < bd) { bd = d; foe = f; } }
+        if (!foe) return;
+        const dx = foe.obj.position.x - o.position.x, dz = foe.obj.position.z - o.position.z;
+        turnTo(o, Math.atan2(-dx, -dz), dt * 8);
+        if (bd > 2.3) {   // charge
+            const sp = Math.min(bd - 2.2, (u.side === 's' ? 6 : 5) * dt);
+            o.position.x += dx / bd * sp; o.position.z += dz / bd * sp;
+            u.ph += dt * 11; walkPose(u, Math.sin(u.ph));
+            o.position.y = B.gy(o.position.x, o.position.z) + Math.abs(Math.sin(u.ph)) * 0.12;
+            return;
+        }
+        u.cd -= dt;
+        if (u.cd > 0) return;
+        u.cd = rand(0.8, 1.4); u.swing = 0.45;
+        const left = B.units.filter(x => x.side === 'v' && x.state !== 'dead' && x.state !== 'dying').length;
+        const canDown = u.side === 's' ? left > 3 && B.kills.v < Math.floor(B.fightT / 2) + 1 : B.kills.s < 3 && B.fightT > 4;
+        setTimeout(() => {   // the hit lands partway through the swing
+            if (!sim.planet || !sim.planet.kingdom || sim.planet.kingdom.battle !== B) return;
+            const at = foe.obj.position.clone().add(new THREE.Vector3(0, 1.8, 0)).lerp(o.position.clone().add(new THREE.Vector3(0, 1.8, 0)), 0.4);
+            flash(B, at, u.side === 's' ? 0xbffcff : 0xd070ff, 0.9, 0.25);
+            if (canDown && Math.random() < (u.side === 's' ? 0.45 : 0.3) && foe.state !== 'dead' && foe.state !== 'dying') {
+                if (--foe.hp <= 0) { foe.state = 'dying'; foe.dt = 0; B.kills[foe.side]++; }
+            }
+        }, 200);
+        return;
+    }
+    // shooting (soldiers keep firing at the Void aliens as they run away)
+    const shooting = (u.state === 'fight' && B.fighting) || (u.side === 's' && B.over && !B.cheer && u.state !== 'march');
+    if (!shooting) return;
+    u.cd -= dt;
+    if (u.cd > 0) return;
+    u.cd = rand(1.1, 2.1);
+    const foes = live(u.side === 's' ? 'v' : 's');
+    if (!foes.length) return;
+    const foe = foes[Math.floor(Math.random() * foes.length)];
+    // who can go down: the Void loses steadily (but some always get away), and only a few soldiers fall
+    const left = B.units.filter(x => x.side === 'v' && x.state !== 'dead' && x.state !== 'dying').length;
+    const canDown = u.side === 's'
+        ? B.fighting && left > 3 && B.kills.v < Math.floor(B.fightT / 2) + 1
+        : B.kills.s < 3 && B.fightT > 5;
+    const hit = canDown && Math.random() < (u.side === 's' ? 0.3 : 0.2);
+    const from = o.position.clone().add(new THREE.Vector3(-Math.sin(o.rotation.y) * 1.2, u.side === 's' ? 1.8 : 1.4, -Math.cos(o.rotation.y) * 1.2));
+    const to = foe.obj.position.clone().add(new THREE.Vector3(0, 1.6, 0));
+    if (!hit) to.add(new THREE.Vector3(rand(-2.5, 2.5), rand(-1.5, 1.5), rand(-2.5, 2.5)));
+    const mesh = new THREE.Mesh(B.boltGeo[u.side], B.boltMat[u.side]);
+    if (u.side === 's') mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+    mesh.position.copy(from);
+    K.group.add(mesh);
+    flash(B, from, u.side === 's' ? 0x9ff8ff : 0xc050ff, 0.35, 0.12);
+    B.bolts.push({ mesh, from, to, t: 0, dur: from.distanceTo(to) / (u.side === 's' ? 75 : 32), hit, target: foe, side: u.side });
+}
+function turnTo(o, want, k) { let dl = want - o.rotation.y; dl = Math.atan2(Math.sin(dl), Math.cos(dl)); o.rotation.y += dl * Math.min(1, k); }
+function walkPose(u, s) {
+    const ud = u.obj.userData;
+    if (ud.legs) ud.legs.forEach((l, i) => l.rotation.x = (i ? s : -s) * 0.5);
+    if (ud.arms) ud.arms.forEach((a, i) => a.rotation.x = (i ? -s : s) * 0.4 - (u.side === 'v' ? 0.3 : 0));
 }
 
 // ============================================================
@@ -5310,7 +5864,7 @@ const MILESTONES = [
     { key: 'challenge-1.2-clear', group: 'Challenges', ico: '🏆', title: 'Challenge .1.2 cleared',
       where: 'Right after The Kingdom', what: 'The King of Veloria gave you a scroll.', todo: 'Read the scroll to learn how to use your inventory.' },
     { key: 'after-inventory-tutorial', group: 'Tutorials', ico: '📜', title: 'Inventory',
-      where: 'Right after the Inventory tutorial', what: 'You learned how to collect items and use your inventory.', todo: 'Coming soon!' }
+      where: 'Veloria, right after the Inventory tutorial', what: 'You learned how to collect items and use your inventory. You\'re back at Veloria.', todo: 'Something is about to happen...' }
 ];
 const INV_TUT_SAVE = { title: 'Inventory', ico: '📜',
     where: 'The Inventory tutorial (the king\'s scroll)', what: 'The King of Veloria just gave you a scroll.', todo: 'Learn the controls (try them with TRY IT!), then press Continue.' };

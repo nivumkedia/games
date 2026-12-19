@@ -216,6 +216,8 @@
         .worker-info { flex: 1; }
         .worker-name { font-size: 14px; font-weight: 800; color: #222; }
         .worker-desc { font-size: 11px; color: #888; margin-top: 2px; }
+        .worker-slots { font-size: 11px; color: #2E7D32; font-weight: 700; margin-top: 1px; }
+        .worker-slots.full { color: #C62828; }
         .worker-salary-txt { font-size: 11px; color: #E65100; font-weight: 700; margin-top: 2px; }
         .worker-controls { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
         .worker-adj {
@@ -713,32 +715,7 @@
         <div id="workers-total-salary" style="background:#FFF3E0;border-radius:10px;padding:6px 12px;margin-bottom:10px;font-size:12px;font-weight:700;color:#E65100;display:none">
             💸 Total salary: <span id="workers-salary-amt">0</span>🪙/min
         </div>
-        <div class="worker-item" id="worker-item-farmer">
-            <div class="worker-icon">🌾</div>
-            <div class="worker-info">
-                <div class="worker-name">Farmer</div>
-                <div class="worker-desc">Auto-harvests ready crops</div>
-                <div class="worker-salary-txt">5🪙/min salary · max 5</div>
-            </div>
-            <div class="worker-controls">
-                <button class="worker-adj" id="w-minus-farmer" onclick="fireWorker('farmer')" disabled>−</button>
-                <span class="worker-count-num" id="wc-farmer">0</span>
-                <button class="worker-adj hire-btn" id="w-plus-farmer" onclick="hireWorker('farmer')" disabled>+30🪙</button>
-            </div>
-        </div>
-        <div class="worker-item locked-item" id="worker-item-collector">
-            <div class="worker-icon">📦</div>
-            <div class="worker-info">
-                <div class="worker-name">Collector <span class="lv-badge">Lv 5</span></div>
-                <div class="worker-desc">Auto-collects farm building produce</div>
-                <div class="worker-salary-txt">6🪙/min salary · max 3</div>
-            </div>
-            <div class="worker-controls">
-                <button class="worker-adj" id="w-minus-collector" onclick="fireWorker('collector')" disabled>−</button>
-                <span class="worker-count-num" id="wc-collector">0</span>
-                <button class="worker-adj hire-btn" id="w-plus-collector" onclick="hireWorker('collector')" disabled>+40🪙</button>
-            </div>
-        </div>
+        <div id="worker-list"></div>
     </div>
 </div>
 
@@ -1383,9 +1360,21 @@ function payBill() {
 }
 
 const WORKER_DEFS = {
-    farmer:    { icon: '🌾', name: 'Farmer',    hireCost: 30,  salary: 5,  unlockLevel: 3, max: 5, actMs: 2000  },
-    collector: { icon: '📦', name: 'Collector', hireCost: 40,  salary: 6,  unlockLevel: 5, max: 3, actMs: 3000  },
+    farmer:     { icon: '🌾', name: 'Farmer',      hireCost: 30,  salary: 5,  unlockLevel: 3,  per: 'small_house', actMs: 2000,  desc: 'Auto-harvests ready crops' },
+    gardener:   { icon: '🧑‍🌾', name: 'Gardener',    hireCost: 35,  salary: 4,  unlockLevel: 4,  per: 'house', actMs: 2500,  desc: 'Replants empty farm plots with your chosen crop (pays the seed cost)' },
+    waterer:    { icon: '💧', name: 'Waterer',     hireCost: 30,  salary: 4,  unlockLevel: 4,  per: 'house', actMs: 3000,  desc: `Waters growing crops: ⚡ boosts them for ${3}🪙 each` },
+    collector:  { icon: '📦', name: 'Collector',   hireCost: 40,  salary: 6,  unlockLevel: 5,  per: 'chicken_coop', actMs: 3000,  desc: 'Auto-collects farm building produce' },
+    accountant: { icon: '🧮', name: 'Accountant',  hireCost: 80,  salary: 8,  unlockLevel: 6,  per: 'bank', actMs: 2000,  desc: 'Pays your bill as soon as you can afford it, and haggles 10% off' },
+    builder:    { icon: '👷', name: 'Builder',     hireCost: 120, salary: 10, unlockLevel: 7,  per: 'townhouse',               desc: 'Each one makes building upgrades 10% cheaper' },
+    promoter:   { icon: '📣', name: 'Promoter',    hireCost: 150, salary: 12, unlockLevel: 8,  per: 'tech_campus',               desc: 'Each one adds +10% to all building income' },
+    rancher:    { icon: '🤠', name: 'Rancher',     hireCost: 160, salary: 12, unlockLevel: 9,  per: 'wheat_farm',               desc: 'Each one makes farm buildings produce 15% faster' },
+    tour_guide: { icon: '🎟️', name: 'Tour Guide',  hireCost: 250, salary: 15, unlockLevel: 10, per: 'airport', actMs: 30000, desc: 'Brings tourists: +3🪙 per building every 30s' },
 };
+// Each worker needs a place to live: 3 of them per building of its kind.
+const WORKERS_PER = 3;
+const countBuilt = type => tiles.filter(x => x?.state === 'house' && x.role === 'main' && x.buildingType === type).length;
+const workerMax = def => WORKERS_PER * countBuilt(def.per);
+const produceTime = def => def.produceMs * (1 - 0.15 * (workers.rancher || 0));
 
 // 80×80 grid. Center 2×2 at rows 39–40, cols 39–40.
 // Ring = Chebyshev distance from center block.
@@ -1408,7 +1397,7 @@ let buildMode  = null;
 let currentCrop = 'grass';
 let buildPanelOpen = false;
 let buildHoverTiles = [];
-let workers = { farmer: 0, collector: 0 };
+let workers = Object.fromEntries(Object.keys(WORKER_DEFS).map(k => [k, 0]));
 let workerSalaryTimers = {};
 let workerActTimers    = {};
 
@@ -1469,7 +1458,7 @@ function maxUpgrades(def) {
     return 1;
 }
 function upgradeCost(def, lvl) {
-    return Math.round(def.cost * 0.6 * Math.pow(1.5, lvl));
+    return Math.round(def.cost * 0.6 * Math.pow(1.5, lvl) * (1 - 0.1 * (workers.builder || 0)));
 }
 
 let upgradePanelTile = -1;
@@ -1619,6 +1608,24 @@ function upgradeBuilding() {
 
 
 // ── Workers ────────────────────────────────────────────────────────────────────
+function buildWorkerList() {
+    document.getElementById('worker-list').innerHTML = Object.entries(WORKER_DEFS).map(([type, d]) => `
+        <div class="worker-item${d.unlockLevel > 3 ? ' locked-item' : ''}" id="worker-item-${type}">
+            <div class="worker-icon">${d.icon}</div>
+            <div class="worker-info">
+                <div class="worker-name">${d.name}${d.unlockLevel > 3 ? ` <span class="lv-badge">Lv ${d.unlockLevel}</span>` : ''}</div>
+                <div class="worker-desc">${d.desc}</div>
+                <div class="worker-salary-txt">${d.salary}🪙/min salary</div>
+                <div class="worker-slots" id="wslots-${type}"></div>
+            </div>
+            <div class="worker-controls">
+                <button class="worker-adj" id="w-minus-${type}" onclick="fireWorker('${type}')" disabled>−</button>
+                <span class="worker-count-num" id="wc-${type}">0</span>
+                <button class="worker-adj hire-btn" id="w-plus-${type}" onclick="hireWorker('${type}')" disabled>+${d.hireCost}🪙</button>
+            </div>
+        </div>`).join('');
+}
+buildWorkerList();
 function applyWorkerUnlocks() {
     Object.entries(WORKER_DEFS).forEach(([type, def]) => {
         if (level >= def.unlockLevel) {
@@ -1632,7 +1639,8 @@ function applyWorkerUnlocks() {
 
 function hireWorker(type) {
     const def = WORKER_DEFS[type];
-    if (!def || level < def.unlockLevel || workers[type] >= def.max) return;
+    if (!def || level < def.unlockLevel) return;
+    if (workers[type] >= workerMax(def)) { popup(document.getElementById('top-bar'), `Build a ${BUILDING_DEFS[def.per].emoji} ${BUILDING_DEFS[def.per].name} for 3 more`, '#F44336'); return; }
     if (coins < def.hireCost) { popup(document.getElementById('top-bar'), `Need ${def.hireCost}🪙`, '#F44336'); return; }
     coins -= def.hireCost;
     workers[type]++;
@@ -1663,7 +1671,13 @@ function updateWorkerPanel() {
         const minusBtn = document.getElementById(`w-minus-${type}`);
         const plusBtn  = document.getElementById(`w-plus-${type}`);
         if (minusBtn) minusBtn.disabled = workers[type] <= 0;
-        if (plusBtn)  plusBtn.disabled  = workers[type] >= def.max || coins < def.hireCost || level < def.unlockLevel;
+        const max = workerMax(def), b = BUILDING_DEFS[def.per];
+        if (plusBtn)  plusBtn.disabled  = workers[type] >= max || coins < def.hireCost || level < def.unlockLevel;
+        const slots = document.getElementById(`wslots-${type}`);
+        if (slots) {
+            slots.textContent = `3 per ${b.emoji} ${b.name} · ${workers[type]}/${max} hired`;
+            slots.classList.toggle('full', workers[type] >= max);
+        }
     });
     const salaryEl  = document.getElementById('workers-salary-amt');
     const salaryRow = document.getElementById('workers-total-salary');
@@ -4027,7 +4041,7 @@ function renderTile(i, reveal = false) {
             timer = `<span class="tmr">${Math.max(0, Math.ceil((def.incomeMs - (Date.now() - t.lastIncome)) / 1000))}s</span>`;
         } else if (def.produceMs) {
             if (t.productReady) { timer = `<span class="tmr prod">${def.productEmoji}</span>`; cls = 'bld farm-ready'; }
-            else if (t.lastProduced !== undefined) timer = `<span class="tmr">${Math.max(0, Math.ceil((def.produceMs - (Date.now() - t.lastProduced)) / 1000))}s</span>`;
+            else if (t.lastProduced !== undefined) timer = `<span class="tmr">${Math.max(0, Math.ceil((produceTime(def) - (Date.now() - t.lastProduced)) / 1000))}s</span>`;
         }
         const star = (t.upgradeLevel || 0) > 0 ? `<span class="star">★${t.upgradeLevel}</span>` : '';
         setLabel(o.label, timer + star, cls);
@@ -4349,7 +4363,7 @@ setInterval(() => {
                             : allHouseCount;
                         income += def.incomePerHouse * cnt;
                     }
-                    income = Math.round(income * (1 + 0.4 * (t.upgradeLevel || 0)));
+                    income = Math.round(income * (1 + 0.4 * (t.upgradeLevel || 0)) * (1 + 0.1 * (workers.promoter || 0)));
                     if (income > 0) {
                         coins += income;
                         updateCoins();
@@ -4358,7 +4372,7 @@ setInterval(() => {
                 }
             }
 
-            if (def.produceMs && !t.productReady && hasSupply && now - (t.lastProduced || 0) >= def.produceMs) {
+            if (def.produceMs && !t.productReady && hasSupply && now - (t.lastProduced || 0) >= produceTime(def)) {
                 t.productReady = true;
             }
             if (def.produceMs && !hasSupply) t.lastProduced = now;
@@ -4410,6 +4424,50 @@ setInterval(() => {
         if (collected > 0) updateCoins();
     }
 
+
+    const acts = type => workers[type] > 0 && now - (workerActTimers[type] || 0) >= WORKER_DEFS[type].actMs && (workerActTimers[type] = now);
+
+    // ── Gardener: replant empty plots ──────────────────────────────────────────
+    if (acts('gardener')) {
+        const want = currentCrop !== 'shovel' && (cropDef(currentCrop).size || 1) === 1 ? currentCrop : 'grass';
+        const crop = cropDef(want);
+        let n = 0;
+        for (let i = 0; i < tiles.length && n < workers.gardener; i++) {
+            if (tiles[i] !== null || coins < crop.cost) continue;
+            coins -= crop.cost;
+            tiles[i] = { state: 'growing', plantedAt: now, cropType: want, onCement: false, size: 1, left: crop.harvests || undefined };
+            renderTile(i); n++;
+        }
+        if (n) updateCoins();
+    }
+    // ── Waterer: boost growing crops ───────────────────────────────────────────
+    if (acts('waterer')) {
+        let n = 0;
+        for (let i = 0; i < tiles.length && n < workers.waterer; i++) {
+            const t = tiles[i];
+            if (t?.state !== 'growing' || t.boosted || coins < SPEED_COST) continue;
+            coins -= SPEED_COST;
+            t.plantedAt -= Math.max(0, cropDef(t.cropType).growMs - (now - t.plantedAt)) / 2;
+            t.boosted = true; t.boostAnimUntil = now + 1000;
+            renderTile(i); n++;
+        }
+        if (n) updateCoins();
+    }
+    // ── Accountant: pays the bill with a discount ──────────────────────────────
+    if (acts('accountant') && billDue > 0) {
+        const price = Math.ceil(billDue * 0.9);
+        if (coins >= price) {
+            coins -= price; updateCoins();
+            popup(document.getElementById('bill-row'), `🧮 Bill paid: ${price}🪙 (10% off)`, '#43A047');
+            billDue = 0; renderBill();
+        }
+    }
+    // ── Tour guide: tourists pay per building ──────────────────────────────────
+    if (acts('tour_guide')) {
+        const blds = tiles.filter(t => t?.state === 'house' && t.role === 'main').length;
+        const earned = blds * 3 * workers.tour_guide;
+        if (earned) { coins += earned; updateCoins(); popup(document.getElementById('top-bar'), `🎟️ +${earned}🪙 tourists`, '#FFD700'); }
+    }
 
     // Refresh workers panel button states if open
     if (document.getElementById('tab-workers')?.classList.contains('active')) updateWorkerPanel();
