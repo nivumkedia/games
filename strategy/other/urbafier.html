@@ -1360,20 +1360,21 @@ function payBill() {
 }
 
 const WORKER_DEFS = {
-    farmer:     { icon: '🌾', name: 'Farmer',      hireCost: 30,  salary: 5,  unlockLevel: 3,  per: 'small_house', actMs: 2000,  desc: 'Auto-harvests ready crops' },
-    gardener:   { icon: '🧑‍🌾', name: 'Gardener',    hireCost: 35,  salary: 4,  unlockLevel: 4,  per: 'house', actMs: 2500,  desc: 'Replants empty farm plots with your chosen crop (pays the seed cost)' },
-    waterer:    { icon: '💧', name: 'Waterer',     hireCost: 30,  salary: 4,  unlockLevel: 4,  per: 'house', actMs: 3000,  desc: `Waters growing crops: ⚡ boosts them for ${3}🪙 each` },
-    collector:  { icon: '📦', name: 'Collector',   hireCost: 40,  salary: 6,  unlockLevel: 5,  per: 'chicken_coop', actMs: 3000,  desc: 'Auto-collects farm building produce' },
-    accountant: { icon: '🧮', name: 'Accountant',  hireCost: 80,  salary: 8,  unlockLevel: 6,  per: 'bank', actMs: 2000,  desc: 'Pays your bill as soon as you can afford it, and haggles 10% off' },
-    builder:    { icon: '👷', name: 'Builder',     hireCost: 120, salary: 10, unlockLevel: 7,  per: 'townhouse',               desc: 'Each one makes building upgrades 10% cheaper' },
-    promoter:   { icon: '📣', name: 'Promoter',    hireCost: 150, salary: 12, unlockLevel: 8,  per: 'tech_campus',               desc: 'Each one adds +10% to all building income' },
-    rancher:    { icon: '🤠', name: 'Rancher',     hireCost: 160, salary: 12, unlockLevel: 9,  per: 'wheat_farm',               desc: 'Each one makes farm buildings produce 15% faster' },
-    tour_guide: { icon: '🎟️', name: 'Tour Guide',  hireCost: 250, salary: 15, unlockLevel: 10, per: 'airport', actMs: 30000, desc: 'Brings tourists: +3🪙 per building every 30s' },
+    farmer:     { icon: '🌾', name: 'Farmer',      hireCost: 30,  salary: 5,  unlockLevel: 3,  per: { name: 'Small House or Cottage', types: ['small_house','cottage'] }, actMs: 2000,  desc: 'Auto-harvests ready crops' },
+    gardener:   { icon: '🧑‍🌾', name: 'Gardener',    hireCost: 35,  salary: 4,  unlockLevel: 4,  per: { name: 'House or Villa', types: ['house','villa'] }, actMs: 2500,  desc: 'Replants empty farm plots with your chosen crop (pays the seed cost)' },
+    waterer:    { icon: '💧', name: 'Waterer',     hireCost: 30,  salary: 4,  unlockLevel: 4,  per: { name: 'House or Fish Pond', types: ['house','fish_pond'] }, actMs: 3000,  desc: `Waters growing crops: ⚡ boosts them for ${3}🪙 each` },
+    collector:  { icon: '📦', name: 'Collector',   hireCost: 40,  salary: 6,  unlockLevel: 5,  per: { name: 'farm building', types: ['chicken_coop','cow_barn','sheep_pen','pig_pen','beehive','fish_pond','orchard','wheat_farm','dairy_farm','vineyard','greenhouse','mega_farm'] }, actMs: 3000,  desc: 'Auto-collects farm building produce' },
+    accountant: { icon: '🧮', name: 'Accountant',  hireCost: 80,  salary: 8,  unlockLevel: 6,  per: { name: 'money building', types: ['bank','financial_hub','stock_exchange'] }, actMs: 2000,  desc: 'Pays your bill as soon as you can afford it, and haggles 10% off' },
+    builder:    { icon: '👷', name: 'Builder',     hireCost: 120, salary: 10, unlockLevel: 7,  per: { name: 'Town House or Factory', types: ['townhouse','factory'] },               desc: 'Each one makes building upgrades 10% cheaper' },
+    promoter:   { icon: '📣', name: 'Promoter',    hireCost: 150, salary: 12, unlockLevel: 8,  per: { name: 'shop or venue', types: ['mall','tech_campus','convention_hall'] },               desc: 'Each one adds +10% to all building income' },
+    rancher:    { icon: '🤠', name: 'Rancher',     hireCost: 160, salary: 12, unlockLevel: 9,  per: { name: 'animal farm', types: ['chicken_coop','cow_barn','sheep_pen','pig_pen','dairy_farm'] },               desc: 'Each one makes farm buildings produce 15% faster' },
+    tour_guide: { icon: '🎟️', name: 'Tour Guide',  hireCost: 250, salary: 15, unlockLevel: 10, per: { name: 'transport building', types: ['bus_stop','taxi_stand','subway_station','train_station','airport','ferry_terminal','monorail_hub','seaport','spaceport','hyperloop'] }, actMs: 30000, desc: 'Brings tourists: +3🪙 per building every 30s' },
 };
 // Each worker needs a place to live: 3 of them per building of its kind.
 const WORKERS_PER = 3;
-const countBuilt = type => tiles.filter(x => x?.state === 'house' && x.role === 'main' && x.buildingType === type).length;
-const workerMax = def => WORKERS_PER * countBuilt(def.per);
+const countBuilt = types => tiles.filter(x => x?.state === 'house' && x.role === 'main' && types.includes(x.buildingType)).length;
+const workerMax = def => WORKERS_PER * countBuilt(def.per.types);
+const perIcons = def => def.per.types.length > 5 ? '' : ' ' + def.per.types.map(t => BUILDING_DEFS[t].emoji).join('');
 const produceTime = def => def.produceMs * (1 - 0.15 * (workers.rancher || 0));
 
 // 80×80 grid. Center 2×2 at rows 39–40, cols 39–40.
@@ -1640,7 +1641,7 @@ function applyWorkerUnlocks() {
 function hireWorker(type) {
     const def = WORKER_DEFS[type];
     if (!def || level < def.unlockLevel) return;
-    if (workers[type] >= workerMax(def)) { popup(document.getElementById('top-bar'), `Build a ${BUILDING_DEFS[def.per].emoji} ${BUILDING_DEFS[def.per].name} for 3 more`, '#F44336'); return; }
+    if (workers[type] >= workerMax(def)) { popup(document.getElementById('top-bar'), `Build a ${def.per.name}${perIcons(def)} for 3 more`, '#F44336'); return; }
     if (coins < def.hireCost) { popup(document.getElementById('top-bar'), `Need ${def.hireCost}🪙`, '#F44336'); return; }
     coins -= def.hireCost;
     workers[type]++;
@@ -1671,11 +1672,11 @@ function updateWorkerPanel() {
         const minusBtn = document.getElementById(`w-minus-${type}`);
         const plusBtn  = document.getElementById(`w-plus-${type}`);
         if (minusBtn) minusBtn.disabled = workers[type] <= 0;
-        const max = workerMax(def), b = BUILDING_DEFS[def.per];
+        const max = workerMax(def);
         if (plusBtn)  plusBtn.disabled  = workers[type] >= max || coins < def.hireCost || level < def.unlockLevel;
         const slots = document.getElementById(`wslots-${type}`);
         if (slots) {
-            slots.textContent = `3 per ${b.emoji} ${b.name} · ${workers[type]}/${max} hired`;
+            slots.textContent = `3 per ${def.per.name}${perIcons(def)} · ${workers[type]}/${max} hired`;
             slots.classList.toggle('full', workers[type] >= max);
         }
     });
