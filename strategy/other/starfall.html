@@ -274,6 +274,22 @@ body {
 #tutOpen .ico { font-size: 18px; line-height: 1; color: #5fd4ff; }
 #tutOpen.show { display: flex; animation: tutPop 0.45s cubic-bezier(.3, 1.6, .5, 1); }
 #tutOpen:hover { transform: translateY(-2px); }
+#spotBtn {
+    position: fixed; top: 18px; left: 184px; z-index: 13;
+    display: none; align-items: center; gap: 8px;
+    font-family: var(--scifi); font-weight: 900; font-size: 12px; letter-spacing: 0.14em;
+    color: #fff6d8; text-transform: uppercase;
+    background: linear-gradient(180deg, #5a4a1a, #2e260e);
+    border: 2px solid #ffc84a; border-radius: 6px;
+    padding: 9px 14px; cursor: pointer;
+    box-shadow: 0 0 18px rgba(255, 200, 74, 0.45);
+    transition: transform 0.12s;
+}
+#spotBtn .ico { font-size: 16px; line-height: 1; }
+#spotBtn:hover { transform: translateY(-2px); }
+#spotBtn.show { display: flex; }
+.sv-row.spot { border-color: #ffc84a; }
+.sv-del { margin-left: auto; align-self: center; background: none; border: 1px solid #ff8a8a; color: #ff8a8a; border-radius: 4px; font-size: 11px; padding: 3px 7px; cursor: pointer; }
 @keyframes tutPop { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 #tipBubble {
     position: fixed; z-index: 13;
@@ -935,6 +951,7 @@ body {
 <canvas id="ship3d"></canvas>
 <div id="fade"></div>
 <button id="tutOpen" title="Gameplay"><span class="ico">🕹</span>Gameplay</button>
+<button id="spotBtn" title="Save this exact spot: where you are and everything in your inventory"><span class="ico">💾</span>Save</button>
 <!-- clicking Gameplay folds these buttons out underneath it -->
 <div id="gpFold">
     <button class="gp-fold" data-gp="tuts" style="--i:0"><span class="gp-ico">🎮</span>Tutorials</button>
@@ -3451,6 +3468,10 @@ Object.assign(ITEMS, {
     fin:          { name: 'Cooling Fin', svg: '<path d="M6 30 L30 8 L34 12 L10 34 Z" fill="#ecd6d4" stroke="#8a6a70" stroke-width="2" stroke-linejoin="round"/><path d="M12 28 L28 13 M16 30 L31 16" stroke="#c8a8a8" stroke-width="1.2"/>' },
     lens:         { name: 'Lens', svg: LZ.lens(20, 20, 13) },
     cpiece:       { name: 'Crystal Piece', svg: [[11, 26], [22, 29], [16, 14], [28, 17]].map(([x, y]) => `<path d="M${x} ${y - 6} L${x + 3.5} ${y} L${x} ${y + 5} L${x - 3.5} ${y} Z" fill="#7fe8ff" stroke="#1a6f8a" stroke-width="1.4"/>`).join('') },
+    ringc1:       { name: 'Ring + 1 Crystal Piece', svg: LZ.ring(['#7fe8ff']) },
+    ringc2:       { name: 'Ring + 2 Crystal Pieces', svg: LZ.ring(['#7fe8ff', '#7fe8ff']) },
+    ringc3:       { name: 'Ring + 3 Crystal Pieces', svg: LZ.ring(['#7fe8ff', '#7fe8ff', '#7fe8ff']) },
+    ringc4:       { name: 'Ring + 4 Crystal Pieces', svg: LZ.ring(['#7fe8ff', '#7fe8ff', '#7fe8ff', '#7fe8ff']) },
     cring:        { name: 'Crystal Ring', svg: LZ.ring(['#7fe8ff', '#7fe8ff', '#7fe8ff', '#7fe8ff', '#7fe8ff']) },
     ringq1:       { name: 'Ring + 1 Quartzite', svg: LZ.ring(['#ecd6d4']) },
     ringq3:       { name: 'Ring + 3 Quartzite', svg: LZ.ring(['#ecd6d4', '#ecd6d4', '#ecd6d4']) },
@@ -3480,6 +3501,14 @@ Object.assign(MERGES, sortKeys({
     'crystal+crystal': 'bigcrystal', 'crystal+metal': 'cmetal', 'mpiece+mpiece+mpiece': 'button',
     'cpiece+cpiece+cpiece+cpiece+cpiece+ring': 'cring'
 }));
+// the quartzite rings and their lenses merge too, not just build (merging is what the crystal ring uses)
+for (const k of Object.keys(BUILDS)) if (/\bring(q\d)?\b|\bcirc4\b/.test(k) && /qpiece|lens/.test(k) && !MERGES[k]) MERGES[k] = BUILDS[k];
+// crystal pieces can be merged onto a ring a few at a time (5 in all)
+for (let j = 0; j < 5; j++) for (let k = 1; j + k <= 5; k++)
+    MERGES[recipeKey([j ? 'ringc' + j : 'ring', ...Array(k).fill('cpiece')])] = j + k === 5 ? 'cring' : 'ringc' + (j + k);
+// the rings and circles can be put together with Build OR Merge, whichever you try
+for (const [A, B] of [[BUILDS, MERGES], [MERGES, BUILDS]])
+    for (const k in A) if (/^(ringq\d|ringc\d|cring|circ\d)$/.test(A[k]) && !B[k]) B[k] = A[k];
 HARD.push('cylinder', 'tube', 'qchunk', 'lasergun');
 Object.assign(ITEM_INFO, {
     bigcrystal: 'Crystals merged into one, buzzing with power. They need to be switched on (Activate).',
@@ -3502,6 +3531,8 @@ Object.assign(ITEM_INFO, {
     lens: 'A clear, polished lens. Light goes right through it.',
     cpiece: 'A little crystal piece.',
     cring: 'A ring with 5 crystal pieces on it.',
+    ringc1: 'A ring with 1 crystal piece on it. Room for more!', ringc2: 'A ring with 2 crystal pieces on it. Room for more!',
+    ringc3: 'A ring with 3 crystal pieces on it. Room for more!', ringc4: 'A ring with 4 crystal pieces on it. One more!',
     ringq1: 'A ring with 1 quartzite piece on it.',
     ringq3: 'A ring with 3 quartzite pieces on it.',
     circ1: 'Circle 1, Distance: how far the laser goes. Far reaches more, but gets weaker. Near hits hard up close.',
@@ -4056,7 +4087,7 @@ function worldAction(k) {
     } else if (o.kind === 'quartzite') {
         if (act === 'hit') {
             if (tool !== 'smithhammer') { msg = `Ping! The ${nm(tool)} bounces right off. This rock is much too hard!`; wobble(o); }
-            else if ((o.hp = (o.hp ?? 3) - 1) <= 0) { breakTarget(o); drops = ['qpiece', 'qpiece', 'qpiece']; msg = 'Crash! Quartzite breaks quartzite!'; }
+            else if ((o.hp = (o.hp ?? 3) - 1) <= 0) { breakTarget(o); const M = !!sim.planet.junk; drops = M ? ['qchunk', 'qchunk', 'qchunk'] : ['qpiece', 'qpiece', 'qpiece']; msg = M ? 'Crash! The rock breaks into big Quartzite Chunks!' : 'Crash! Quartzite breaks quartzite!'; }
             else { msg = 'Crack! Quartzite against quartzite... it\'s cracking!'; wobble(o); }
         } else if (tool !== 'flintaxe') msg = `The ${nm(tool)} just slides over the rock. It needs a harder, sharper edge.`;
         else if ((o.scraped = (o.scraped || 0) + 1) <= 3) { drops = ['qpiece']; msg = 'Scrrrape! Some sparkly pieces flake off.'; }
@@ -6283,10 +6314,10 @@ function giantCrystalMesh() {
     g.userData = {};
     return g;
 }
-const WORKSHOP_CLEAR = (x, z) => Math.hypot(x, z) < 30 || (Math.abs(x) < 9 && z > 0 && z < 60);   // the workshop and the target range
+const WORKSHOP_CLEAR = (x, z) => Math.hypot(x, z) < 19 || (Math.abs(x) < 9 && z > 0 && z < 60);   // the workshop and the target range
 function placeMaterials(P) {
     P.wobblers = P.wobblers || [];
-    const spot = () => { for (;;) { const a = rand(0, 6.28), r = rand(32, 130), x = Math.cos(a) * r, z = Math.sin(a) * r; if (!WORKSHOP_CLEAR(x, z) && !P.obstacles.some(o => Math.hypot(o.x - x, o.z - z) < o.r + 4)) return [x, z]; } };
+    const spot = () => { for (let t = 0; ; t++) { const a = rand(0, 6.28), r = Math.random() < 0.8 ? rand(19, 55) : rand(55, 130), x = Math.cos(a) * r, z = Math.sin(a) * r; if (!WORKSHOP_CLEAR(x, z) && !P.obstacles.some(o => Math.hypot(o.x - x, o.z - z) < o.r + (t < 200 ? 3 : 1))) return [x, z]; } };
     const add = (kind, n, make) => { for (let i = 0; i < n; i++) {
         const [x, z] = spot(), m = make();
         m.obj.position.set(x, terrainH(x, z) + (m.lift || 0), z); m.obj.rotation.y = rand(0, 6);
@@ -6294,10 +6325,11 @@ function placeMaterials(P) {
         const o = Object.assign({ x, z, kind }, m);
         P.obstacles.push(o); P.wobblers.push(o);
     } };
-    add('crystals', 8, () => ({ r: 1.3, obj: crystalClusterMesh() }));
-    add('giantcrystal', 4, () => ({ r: 3.6, obj: giantCrystalMesh() }));
-    add('flintrock', 4, () => { const r = rand(1.4, 1.7); return { r, lift: r * 0.35, obj: flintRockMesh(r) }; });
-    add('quartzite', 7, () => { const r = rand(1.5, 1.8); return { r, lift: r * 0.35, obj: quartziteMesh(r) }; });
+    add('redrock', 26, () => { const r = rand(1.3, 1.7); return { r, lift: r * 0.35, obj: oreRockMesh(r) }; });   // the most important: iron for metal
+    add('crystals', 22, () => ({ r: 1.3, obj: crystalClusterMesh() }));
+    add('giantcrystal', 6, () => ({ r: 3.6, obj: giantCrystalMesh() }));
+    add('flintrock', 14, () => { const r = rand(1.4, 1.7); return { r, lift: r * 0.35, obj: flintRockMesh(r) }; });
+    add('quartzite', 20, () => { const r = rand(1.5, 1.8); return { r, lift: r * 0.35, obj: quartziteMesh(r) }; });
 }
 // old Tigo: a tiger-like alien, a little hunched, with a white beard, goggles, a leather apron and a cane (faces -z)
 function buildTigo() {
@@ -6450,6 +6482,7 @@ async function startLaserGun(done) {
     sim.tripM.told = true; sim.tripM.landed = true;
     if (done) { sim.laser = { done: true }; invAdd('lasergun'); chal.kind = 'tripm'; }
     else { sim.laser = {}; beginLaserGun(); }
+    if (lgInv) { inv.slots = lgInv.map(x => ({ ...x })); lgInv = null; inv.cur = 0; if (invCount('smithhammer')) setEquip('smithhammer'); }
     document.getElementById('sim').classList.add('onplanet', 'onfoot');
     updatePlanetPrompt();
 }
@@ -6496,9 +6529,9 @@ function showLaserDiagram() {
             ['Charging Chamber', 'Metal merged with a crystal, then shaped into a triangle with a strong hammer. Four triangles attached together make a pyramid. A crystal and metal built together go inside it.'],
             ['Trigger', 'Metal, scraped into little pieces. Three pieces merged make a button. Flint, shaped into a thin rod with something that can grip it tight.'],
             ['Barrel', 'Metal, shaped round with a hammer. Then it needs a hole drilled through it, with something harder than metal.'],
-            ['Cooling Fins (3)', 'A quartzite block, hit until it breaks into a chunk. Then the chunk is shaped thin with a hammer.'],
-            ['5 Rings &amp; Lenses', 'Another tube, cut into 5 rings with something harder than metal. Lenses: quartzite pieces, polished with something very hard until they are clear.'],
-            ['The Circles', '<b>1:</b> a crystal scraped into five pieces, merged with a ring, then a lens attached. <b>2:</b> a ring with four quartzite pieces attached. <b>3:</b> three pieces and a lens. <b>4:</b> two pieces. <b>5:</b> one piece and a lens.'],
+            ['Cooling Fins (3)', 'A quartzite rock, broken with a strong hammer into chunks. Then each chunk is shaped thin with a hammer.'],
+            ['5 Rings &amp; Lenses', 'Another tube, cut into 5 rings with something harder than metal. Quartzite pieces are scraped off a quartzite rock. Lenses: quartzite pieces, polished with something very hard until they are clear.'],
+            ['The Circles', '<b>1:</b> a crystal scraped into five pieces, merged with a ring (a few at a time is fine), then a lens attached. <b>2:</b> a ring with four quartzite pieces attached. <b>3:</b> three pieces and a lens. <b>4:</b> two pieces. <b>5:</b> one piece and a lens.'],
             ['Putting it together', 'Everything gets attached, from the back to the front: the core to the chamber, the barrel, the trigger (button, then rod), the 3 fins, then circles 1 to 5.'],
             ['Using it', 'Equip it. <b>S</b> shoots. Click a circle on the gun panel and turn it with the <b>arrow keys</b> (5 notches). Each circle has a good and a bad side, up and down. Too much shooting overheats it!']
         ];
@@ -8068,6 +8101,7 @@ function stageLineText(code) {
 // every explanation box, so the Gameplay menu can show them again
 const EXPLANATIONS = {
     gameplay: { title: 'Gameplay button', text: 'This is your Gameplay button. Open it any time for the tutorials if you forget how to do something, the explanations, and your saves!' },
+    savebtn: { title: 'Save button', text: 'Press 💾 Save next to the Gameplay button to keep this exact spot: the stage you are on, where you are standing, and everything in your inventory. Your saves show at the top of Saves (and Load Game), together with the milestones. The ✕ deletes one.' },
     stage: { title: 'Stage line', text: stageLineText('.1.1.2') },
     hearts: { title: 'Hearts', text: 'These are your hearts. You start with 3. Getting hit takes some away, so a heart can be 1/4, 1/2, 3/4 or full. A direct hit does full damage, a small hit does 1/4 heart less, and a graze does 1/2 heart less. Hearts slowly heal by themselves, 0.009 of a heart every second. Lose them all and you restart the challenge. Later you will learn how to make them stronger!' }
 };
@@ -8510,7 +8544,7 @@ gpExpl.addEventListener('click', e => {
         const x = EXPLANATIONS[b.dataset.ex];
         title = x.title; html = `<div class="gp-explain"><p>${x.text}</p></div>`;
     } else {   // a save: where you are, what's happening, what to do, and a Load button
-        const key = b.dataset.sv, m = key === 'tutorial' ? TUTORIAL_SAVE : key === 'planet-tutorial' ? PLANET_TUT_SAVE : key === 'inventory-tutorial' ? INV_TUT_SAVE : key === 'sword-tutorial' ? SWORD_TUT_SAVE : key === 'tablet-tutorial' ? TABLET_TUT_SAVE : MILESTONES.find(x => x.key === key);
+        const key = b.dataset.sv, m = key === 'tutorial' ? TUTORIAL_SAVE : key === 'planet-tutorial' ? PLANET_TUT_SAVE : key === 'inventory-tutorial' ? INV_TUT_SAVE : key === 'sword-tutorial' ? SWORD_TUT_SAVE : key === 'tablet-tutorial' ? TABLET_TUT_SAVE : key.startsWith('spot:') ? spotMeta(readSpots().find(x => 'spot:' + x.id === key)) : MILESTONES.find(x => x.key === key);
         title = m.title;
         html = `<div class="gp-explain"><p><b class="sv-lbl">Where</b>${m.where}</p><p><b class="sv-lbl">What's happening</b>${m.what}</p><p><b class="sv-lbl">To do</b>${m.todo}</p></div>`
             + `<button class="gp-load" data-loadsave="${key}">Load this save</button>`;
@@ -8603,6 +8637,7 @@ function saveButtons() {
     if (cur && cur.stage === 'sword-tutorial') list.push({ key: 'sword-tutorial', m: SWORD_TUT_SAVE });
     if (cur && cur.stage === 'tablet-tutorial') list.push({ key: 'tablet-tutorial', m: TABLET_TUT_SAVE });
     MILESTONES.forEach((m, i) => { if (i <= f) list.push({ key: m.key, m }); });
+    readSpots().reverse().forEach(sp => list.unshift({ key: 'spot:' + sp.id, m: spotMeta(sp) }));
     if (!list.length) return '<button class="gp-fold" style="--i:0" disabled>No saves yet</button>';
     return list.map(({ key, m }, i) => `<button class="gp-fold${cur && cur.stage === key ? ' current' : ''}" data-sv="${key}" style="--i:${i}"><span class="gp-ico">${m.ico}</span>${m.title}</button>`).join('');
 }
@@ -8720,10 +8755,62 @@ function saveGame(stage) {
         localStorage.setItem(SAVE_KEY, JSON.stringify({ stage, time: Date.now() }));
     } catch (e) { /* saving not allowed here */ }
 }
-// the list of saves you can load: your current save, then every milestone you've reached
+// ---------- Your own saves: the Save button keeps this exact spot (stage, where you stand, your whole inventory)
+const SPOTS_KEY = 'starfall-spots';
+function readSpots() { try { return JSON.parse(localStorage.getItem(SPOTS_KEY)) || []; } catch (e) { return []; } }
+function writeSpots(list) { try { localStorage.setItem(SPOTS_KEY, JSON.stringify(list)); return true; } catch (e) { return false; } }
+function spotMeta(sp) {
+    const when = new Date(sp.time).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const things = sp.inv.filter(x => x.id).slice(0, 6).map(x => nm(x.id) + (x.count > 1 ? ' ×' + x.count : '')).join(', ');
+    return { title: sp.name, ico: '💾', where: `${CHECKPOINT_NAMES[sp.stage] || sp.stage}${sp.pos ? ', right where you were standing' : ''}`,
+        what: `Saved ${when}. You had: ${things}${sp.inv.length > 6 ? '…' : ''}`, todo: 'Pick up right where you left off.' };
+}
+function saveSpot() {
+    const cur = readSave();
+    if (!sim || !sim.running || !cur || sim.cut || chal.dying) { flashSpot('You can\'t save right now'); return; }
+    const P = sim.world === 'planet' ? sim.planet : null;
+    const list = readSpots(), n = list.length + 1;
+    const sp = { id: Date.now().toString(36), stage: cur.stage, time: Date.now(), name: `Save ${n}: ${CHECKPOINT_NAMES[cur.stage] || cur.stage}`,
+        inv: inv.slots.map(x => ({ id: x.id, count: x.count })), equip: inv.equip || null,
+        pos: P && P.onFoot ? { x: P.player.position.x, z: P.player.position.z, h: P.heading } : null };
+    list.unshift(sp);
+    if (list.length > 20) list.length = 20;
+    flashSpot(writeSpots(list) ? 'Saved! Find it in Saves' : 'Saving isn\'t allowed here');
+    sfx('click');
+}
+function flashSpot(text) {
+    const el = document.createElement('div');
+    el.className = 'inv-toast'; el.innerHTML = `<span>💾 ${text}</span>`;
+    document.querySelector('#sim .sim-hud').appendChild(el);
+    setTimeout(() => el.remove(), 1600);
+}
+document.getElementById('spotBtn').addEventListener('click', e => { e.currentTarget.blur(); saveSpot(); });
+// the Save button shows next to Gameplay while you're playing
+setInterval(() => {
+    const on = !!(sim && sim.running && document.getElementById('sim').classList.contains('show') && tutOpen.classList.contains('show') && tutOpen.style.visibility !== 'hidden' && !document.getElementById('tutorial').classList.contains('show'));
+    document.getElementById('spotBtn').classList.toggle('show', on);
+}, 250);
+let pendingSpot = null;
+// after a spot's stage has loaded, put back your inventory and where you stood
+function restoreSpot(sp, tries = 0) {
+    const ready = sim && sim.running && !sim.cut && (!sp.pos || (sim.world === 'planet' && sim.planet && sim.planet.onFoot));
+    if (!ready) { if (tries < 80) setTimeout(() => restoreSpot(sp, tries + 1), 150); return; }
+    setTimeout(() => {
+        inv.slots = sp.inv.filter(x => ITEMS[x.id]).map(x => ({ ...x })); inv.cur = 0; inv.pick = {};
+        if (sp.equip && invCount(sp.equip)) setEquip(sp.equip); else setEquip(null);
+        if (sp.pos && sim.world === 'planet' && sim.planet.onFoot) {
+            const P = sim.planet; P.player.position.set(sp.pos.x, terrainH(sp.pos.x, sp.pos.z), sp.pos.z); P.heading = sp.pos.h; P.camPos = null;
+        }
+        if (typeof drawInv === 'function' && document.getElementById('inventory') && document.getElementById('inventory').classList.contains('show')) drawInv();
+        flashSpot('Loaded ' + sp.name);
+    }, 400);
+}
+// the list of saves you can load: your own saves, your current save, then every milestone you've reached
 function renderSaves(box, onPick) {
     const cur = readSave(), f = furthestMilestone();
-    let html = '<div class="sv-note">The game saves by itself. Load any milestone you have reached. Going back never loses your newer saves.</div>';
+    let html = '<div class="sv-note">The game saves by itself. Load any milestone you have reached. Going back never loses your newer saves. Press <b>💾 Save</b> in the game to keep an exact spot.</div>';
+    const spots = readSpots();
+    if (spots.length) html += '<div class="sv-group">Your saves</div>' + spots.map(sp => saveRow(spotMeta(sp), 'spot:' + sp.id, false).replace('class="sv-row', 'class="sv-row spot').replace('</span></button>', `</span><span class="sv-del" data-delspot="${sp.id}" title="Delete this save">✕</span></button>`)).join('');
     if (!cur) html += '<div class="sv-note">No saves yet.</div>';
     if (cur && cur.stage === 'tutorial') html += '<div class="sv-group">Current</div>' + saveRow(TUTORIAL_SAVE, 'tutorial', true);
     if (cur && cur.stage === 'planet-tutorial') html += '<div class="sv-group">Current</div>' + saveRow(PLANET_TUT_SAVE, 'planet-tutorial', true);
@@ -8738,7 +8825,11 @@ function renderSaves(box, onPick) {
         html += saveRow(m, m.key, isCur);
     });
     box.innerHTML = html;
-    box.onclick = e => { const b = e.target.closest('[data-load]'); if (b) onPick(b.dataset.load); };
+    box.onclick = e => {
+        const d = e.target.closest('[data-delspot]');
+        if (d) { e.stopPropagation(); if (confirm('Delete this save?')) { writeSpots(readSpots().filter(x => x.id !== d.dataset.delspot)); renderSaves(box, onPick); } return; }
+        const b = e.target.closest('[data-load]'); if (b) onPick(b.dataset.load);
+    };
 }
 function readSave() {
     try { const d = JSON.parse(localStorage.getItem(SAVE_KEY)); return d && CHECKPOINT_NAMES[d.stage] ? d : null; } catch (e) { return null; }
@@ -8749,8 +8840,15 @@ function readSave() {
     const m = location.hash.match(/^#save=([\w.-]+)$/);
     if (m && CHECKPOINT_NAMES[m[1]]) { saveGame(m[1]); history.replaceState(null, '', location.pathname + location.search); }
 }
+// a link ending in #lg=id:n,id:n,... starts Stage .1.5.1 with exactly that inventory (for testing)
+let lgInv = null;
+{
+    const m = location.hash.match(/^#lg=([\w:,]+)$/);
+    if (m) { lgInv = m[1].split(',').map(t => { const [id, n] = t.split(':'); return { id, count: +n || 1 }; }).filter(x => ITEMS[x.id]); history.replaceState(null, '', location.pathname + location.search); }
+}
 const loadBtn = document.getElementById('loadBtn');
 const save = readSave();
+if (lgInv) setTimeout(() => goToSave({ stage: 'challenge-1.5.1' }), 300);
 if (save) {
     const when = new Date(save.time).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     document.getElementById('saveInfo').textContent = `Last save: ${CHECKPOINT_NAMES[save.stage]} · ${when}`;
@@ -8790,6 +8888,12 @@ async function loadFromHome(key) {
 }
 
 function goToSave(s) {
+    if (s.stage.startsWith('spot:')) {   // one of your own saves: load its stage, then put everything back
+        const sp = readSpots().find(x => 'spot:' + x.id === s.stage);
+        if (!sp) return;
+        s = { stage: sp.stage };
+        restoreSpot(sp);
+    }
     if (sim) { sim.running = false; document.getElementById('sim').classList.remove('show', 'challenge', 'paused'); }
     clearPlanetHud();
     chal.active = false;
