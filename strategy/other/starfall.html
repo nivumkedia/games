@@ -2309,7 +2309,8 @@ function stepSim(dt, t) {
         if (sim.planet.kingdom) stepKingdom(dt);
         // in the challenge: fly high enough and you leave the planet
         if (sim.challenge === 'kingdom' && chal.active && !chal.paused && sim.ship.position.y > LEAVE_Y) leaveKPlanet();
-    } else if (sim.challenge === 'kingdom' && chal.active && !chal.paused) spaceApproach();
+    } else if (sim.challenge === 'kingdom' && chal.active && !chal.paused && !sim.cut) spaceApproach();
+    if (sim.cut && sim.world === 'space') setPrompt('');
     stepTablet();
     if (sim.cutFn) sim.cutFn(dt);
     if (sim.voidCap) stepVoidCap(dt);
@@ -5544,15 +5545,16 @@ async function capsuleScene() {
         t += dt;
         const u = cap.userData;
         u.engine.scale.setScalar(0.8 + Math.random() * 0.5);
-        u.beacon.scale.setScalar(Math.max(1, cap.position.distanceTo(ship.position) / 120));
+        const cd = cap.position.distanceTo(ship.position); u.beacon.visible = cd > 120; u.beacon.scale.setScalar(Math.max(1, cd / 120));
         if (phase === 'come') {   // zooms right at you
             const to = ship.position.clone().sub(cap.position), d = to.length();
             if (d > 34) cap.position.addScaledVector(to.normalize(), Math.min(d - 32, 230 * dt));
             else phase = 'look';
             cap.lookAt(ship.position); cap.rotateY(Math.PI);   // nose (-z) toward you
             shipFace(cap.position, dt);
-        } else if (phase === 'look') {
+        } else if (phase === 'look') {   // turns a little so you can see it
             cap.position.y += Math.sin(t * 9) * 0.03;
+            const q = cap.quaternion.clone(); cap.lookAt(ship.position); cap.rotateY(Math.PI * 0.65); const q2 = cap.quaternion.clone(); cap.quaternion.copy(q).slerp(q2, 1 - Math.exp(-dt * 3));
             shipFace(cap.position, dt);
         } else if (phase === 'flee' || phase === 'fly') {   // runs away to the far planet
             if (!land) {

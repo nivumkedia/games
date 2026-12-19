@@ -2471,6 +2471,7 @@ function animateCounter(elId, from, to, duration, flashClass) {
 }
 
 function updateHub() {
+    players.forEach(syncSplit);
     const p = players[currentPlayer];
     document.getElementById('hub-player-label').textContent = 'PLAYER ' + (currentPlayer + 1);
     document.getElementById('hub-pw-display').textContent = 'PW: ' + p.password.join(' · ');
@@ -2595,12 +2596,30 @@ function buySplit() {
     resetSplit(p);
     document.getElementById('buy-split-btn').disabled = true;
     document.getElementById('buy-split-btn').textContent = 'OWNED';
+    openShopDefending();
     updateHub();
 }
 
 function resetSplit(p) {
     p.splitAmounts = Array(p.boxes).fill(0);
     p.splitAmounts[p.boxCoinsSlot] = p.coins;
+}
+
+// Keep the split boxes adding up to the player's real coins:
+// new coins go into the main box, spent coins come out of the main box first.
+function syncSplit(p) {
+    if (!p || !p.splitEnabled || !p.boxes) return;
+    if (!Array.isArray(p.splitAmounts) || p.splitAmounts.length !== p.boxes) { resetSplit(p); return; }
+    const sum = p.splitAmounts.reduce((a, b) => a + (b || 0), 0);
+    let d = p.coins - sum;
+    if (d > 0) { p.splitAmounts[p.boxCoinsSlot] = (p.splitAmounts[p.boxCoinsSlot] || 0) + d; return; }
+    d = -d;
+    const order = [p.boxCoinsSlot].concat(p.splitAmounts.map((_, i) => i).filter(i => i !== p.boxCoinsSlot));
+    for (const i of order) {
+        const take = Math.min(d, p.splitAmounts[i] || 0);
+        p.splitAmounts[i] -= take; d -= take;
+        if (!d) break;
+    }
 }
 
 // ── Hack mechanics ───────────────────────────────────────────
@@ -2652,6 +2671,7 @@ function startHack() {
 
 function showBoxHack() {
     const t = players[hackTarget];
+    syncSplit(t);
     illuminateMode = false;
     document.getElementById('box-hack-label').textContent = 'HACKING PLAYER ' + (hackTarget + 1);
     document.getElementById('box-hack-sublabel').textContent = 'WHICH BOX HAS THE COINS?';
@@ -2707,10 +2727,11 @@ function guessBox(slot) {
             const victimPts = t.points;
             players[currentPlayer].coins += stolen;
             players[currentPlayer].points += stolen * 10 + victimPts + 1000;
+            t.coins = Math.max(0, t.coins - stolen);
             t.splitAmounts[slot] = 0;
             t.points = 0;
             if (!t.permanentBoxes) { t.boxes = 0; t.boxesBought = 0; t.splitEnabled = false; t.touchIdDot = null; t.safePassword = null; }
-            else { t.boxCoinsSlot = Math.floor(Math.random() * t.boxes); t.splitAmounts = Array(t.boxes).fill(0); }
+            else { t.boxCoinsSlot = Math.floor(Math.random() * t.boxes); }
             hackedPlayers.add(hackTarget);
             if (tutorialMode && tutDemoKey === 'split') { setTimeout(tutDemoComplete, 600); return; }
             updateHub(); goTo('hub');
@@ -2795,11 +2816,15 @@ function updateHackDisplay() {
 }
 
 function stealCoins() {
-    const stolen = players[hackTarget].coins;
-    const victimPts = players[hackTarget].points;
+    const vt = players[hackTarget];
+    syncSplit(vt);
+    const splitSteal = vt.splitEnabled && vt.boxes > 0;
+    const stolen = splitSteal ? (vt.splitAmounts[vt.boxCoinsSlot] || 0) : vt.coins;
+    const victimPts = vt.points;
     players[currentPlayer].coins += stolen;
     players[currentPlayer].points += stolen * 10 + victimPts + 1000;
-    players[hackTarget].coins = 0;
+    vt.coins = Math.max(0, vt.coins - stolen);
+    if (splitSteal) vt.splitAmounts[vt.boxCoinsSlot] = 0;
     players[hackTarget].points = 0;
     if (!players[hackTarget].permanentBoxes) {
         players[hackTarget].boxes = 0;
@@ -2809,9 +2834,6 @@ function stealCoins() {
     } else {
         // re-randomise real box so hacker can't reuse knowledge
         players[hackTarget].boxCoinsSlot = Math.floor(Math.random() * players[hackTarget].boxes);
-        if (players[hackTarget].splitEnabled) {
-            players[hackTarget].splitAmounts = Array(players[hackTarget].boxes).fill(0);
-        }
     }
     hackedPlayers.add(hackTarget);
     if (tutorialMode) { tutHandleSteal(); return; }
