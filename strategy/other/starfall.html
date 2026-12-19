@@ -2860,11 +2860,7 @@ function stepWalk(dt, t, L, R, U, Dn) {
 
     if (P.cine) {   // a movie camera (the battle at Veloria)
         let pos = P.cine.pos, look = P.cine.look;
-        if (P.cine.orbit) {   // slowly circling the battlefield
-            const B = P.kingdom.battle, a = -1.95 + B.fightT * 0.055;
-            pos = B.L2W(4 + Math.sin(a) * 31, 10, B.H + 26 + Math.cos(a) * 31);
-            look = B.L2W(4, 2, B.H + 26);
-        }
+        if (P.cine.fn) { const r = P.cine.fn(); pos = r.pos; look = r.look; if (r.cut) { P.camPos = null; P.camLook = null; } }   // a shot that moves (and cuts to the next)
         if (!P.camPos) P.camPos = pos.clone();
         if (!P.camLook) P.camLook = look.clone();
         const k = 1 - Math.exp(-dt * P.cine.speed);
@@ -2892,7 +2888,7 @@ function stepWalk(dt, t, L, R, U, Dn) {
 // ----- talking -----
 // A talk is a list of steps. A step is a line ({ who, text }), a line with up to 5 things you can
 // say back ({ who, text, choices: [{ text, then: [steps] }] }), or something that happens ({ act }).
-const SPEAKERS = { Pip: '#4fd8b0', You: '#5fd4ff', Guard: '#ff7a9a', King: '#ffcf4a', Villager: '#b8a0ff' };
+const SPEAKERS = { Pip: '#4fd8b0', You: '#5fd4ff', Guard: '#ff7a9a', King: '#ffcf4a', Villager: '#b8a0ff', Captain: '#7ff8ff' };
 function pipTalk() {
     return [
         { who: 'Pip', text: 'Oh! A visitor! Hello, hello!' },
@@ -4529,59 +4525,178 @@ function buildVoidAlien() {
     g.userData = { legs, arms };
     return g;
 }
-// a Velorian soldier: like the guards, but in blue battle armor with a space gun (faces -z)
-function buildSoldier() {
-    const g = buildGuard();
-    g.remove(g.children[g.children.length - 1]); g.remove(g.children[g.children.length - 1]);   // no spear
-    g.traverse(o => {
-        if (!o.isMesh) return;
-        const h = o.material.color.getHex();
-        if (h === 0xc8cfe0) { o.material = o.material.clone(); o.material.color.setHex(0x5a7ab8); }   // blue armor
-        else if (h === 0xd8344a) { o.material = new THREE.MeshStandardMaterial({ color: 0x5ff8ff, emissive: 0x20c8e8, emissiveIntensity: 1 }); }
-    });
-    const gun = new THREE.Group(), dark = stdMat(0x2a3040, { metalness: 0.6, roughness: 0.35 }), glow = new THREE.MeshBasicMaterial({ color: 0x7ff8ff });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 1.1), dark); gun.add(body);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.8, 10), dark); barrel.rotation.x = Math.PI / 2; barrel.position.set(0, 0.04, -0.9); gun.add(barrel);
-    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.08, 10), glow); tip.rotation.x = Math.PI / 2; tip.position.set(0, 0.04, -1.3); gun.add(tip);
-    const coil = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.08, 0.5), glow); coil.position.set(0, 0.2, -0.05); gun.add(coil);
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.4, 0.2), dark); grip.position.set(0, -0.3, 0.3); gun.add(grip);
-    gun.position.set(0.55, 1.75, -0.55);
-    g.add(gun);
+// a Velorian soldier in blue battle armor, with real joints (hips, knees, shoulders) so they can run,
+// kneel, aim and swing. kind: a gun (rifle, minigun, beam, wave, plasma) or a close-range weapon (spear, sword). Faces -z.
+function buildSoldier(kind) {
+    const g = new THREE.Group(); g.rotation.order = 'YXZ';
+    const skin = stdMat(0x9a7fe0, { roughness: 0.6 }), armor = stdMat(0x5a7ab8, { metalness: 0.6, roughness: 0.35 }),
+        plate = stdMat(0x9ab0e0, { metalness: 0.7, roughness: 0.28 }), dark = stdMat(0x2a2f40, { metalness: 0.5, roughness: 0.5 }),
+        glow = new THREE.MeshBasicMaterial({ color: 0x7ff8ff }), eye = velorianEye();
+    const M = (geo, mat, x, y, z, par) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); par.add(m); m.castShadow = true; return m; };
+    const legs = [], knees = [], arms = [];
+    for (const s of [-1, 1]) {
+        const hip = new THREE.Group(); hip.position.set(s * 0.24, 1.3, 0); g.add(hip);
+        M(new THREE.CylinderGeometry(0.17, 0.15, 0.68, 10), dark, 0, -0.34, 0, hip);
+        const knee = new THREE.Group(); knee.position.y = -0.68; hip.add(knee);
+        M(new THREE.SphereGeometry(0.15, 10, 8), plate, 0, 0, -0.06, knee);
+        M(new THREE.CylinderGeometry(0.15, 0.12, 0.58, 10), armor, 0, -0.3, 0, knee);
+        M(new THREE.BoxGeometry(0.3, 0.2, 0.5), armor, 0, -0.6, -0.08, knee);
+        legs.push(hip); knees.push(knee);
+    }
+    const body = new THREE.Group(); body.position.y = 1.3; g.add(body);
+    M(new THREE.CylinderGeometry(0.55, 0.42, 1.25, 16), armor, 0, 0.62, 0, body);
+    M(new THREE.BoxGeometry(0.82, 0.62, 0.2), plate, 0, 0.8, -0.44, body);
+    M(new THREE.CylinderGeometry(0.47, 0.47, 0.15, 16), dark, 0, 0.05, 0, body);
+    M(new THREE.OctahedronGeometry(0.13), glow, 0, 0.82, -0.56, body);
+    M(new THREE.BoxGeometry(0.72, 0.82, 0.36), dark, 0, 0.75, 0.5, body);   // power pack
+    M(new THREE.CylinderGeometry(0.09, 0.09, 0.6, 8), glow, 0.2, 0.8, 0.7, body); M(new THREE.CylinderGeometry(0.09, 0.09, 0.6, 8), glow, -0.2, 0.8, 0.7, body);
+    M(new THREE.CylinderGeometry(0.14, 0.16, 0.3, 10), skin, 0, 1.35, 0, body);
+    const head = M(new THREE.SphereGeometry(0.4, 18, 14), skin, 0, 1.75, 0, body); head.scale.set(1, 1.2, 1);
+    for (const s of [-1, 1]) { const e = M(new THREE.SphereGeometry(0.09, 8, 6), eye, s * 0.15, 1.78, -0.35, body); e.scale.set(1.3, 0.8, 0.6); }
+    M(new THREE.SphereGeometry(0.46, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), plate, 0, 1.86, 0, body);
+    M(new THREE.BoxGeometry(0.66, 0.12, 0.12), glow, 0, 1.88, -0.4, body);   // visor strip
+    M(new THREE.BoxGeometry(0.08, 0.3, 0.75), glow, 0, 2.3, 0, body);   // crest
+    for (const s of [-1, 1]) {
+        const sh = new THREE.Group(); sh.position.set(s * 0.68, 1.0, 0); body.add(sh);
+        M(new THREE.SphereGeometry(0.26, 12, 8), plate, 0, 0.05, 0, sh);
+        M(new THREE.CylinderGeometry(0.13, 0.11, 1.0, 10), skin, 0, -0.5, 0, sh);
+        M(new THREE.CylinderGeometry(0.145, 0.145, 0.36, 10), armor, 0, -0.74, 0, sh);
+        M(new THREE.SphereGeometry(0.14, 10, 8), dark, 0, -1.02, 0, sh);
+        arms.push(sh);
+    }
+    const hand = new THREE.Group(); hand.position.y = -1.02; hand.rotation.x = Math.PI; arms[1].add(hand);   // held things point along the arm
+    let gun = null, weapon = null;
+    if (kind === 'spear' || kind === 'sword') { weapon = meleeWeapon(kind); if (kind === 'spear') weapon.position.y = -1.1; hand.add(weapon); }
+    else { gun = buildGun(kind); gun.scale.setScalar(1.25); gun.position.set(0.24, 0.95, -0.62); body.add(gun); }
+    g.userData = { legs, knees, arms, body, gun, weapon, kind };
+    g.scale.setScalar(0.92);
     return g;
 }
-// close-range weapons: glowing energy spears and swords for the soldiers, a void blade for the aliens.
-// The weapon is held in a group that swings when they strike.
+// the soldiers' guns. Before each shot they power up in steps: a big part at the back starts to
+// turn, then a part in front of it, then the muzzle opens up, and then it fires.
+// gun.userData.stages: [{ spin, speed }, { spin / slide }, { petals }], plus the muzzle where shots come out.
+function gunPetals(n, r, len, mat, z) {   // flaps around the muzzle that fold open
+    const g = new THREE.Group(); g.position.z = z;
+    const hinges = [];
+    for (let k = 0; k < n; k++) {
+        const piv = new THREE.Group(); piv.rotation.z = k / n * Math.PI * 2; g.add(piv);
+        const hinge = new THREE.Group(); hinge.position.y = r; piv.add(hinge);
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.035, len), mat); p.position.z = -len / 2; hinge.add(p);
+        hinges.push(hinge);
+    }
+    g.userData.hinges = hinges;
+    return g;
+}
+function buildGun(kind) {
+    const g = new THREE.Group(), dark = stdMat(0x262b3a, { metalness: 0.7, roughness: 0.3 }), metal = stdMat(0x9aa4c0, { metalness: 0.8, roughness: 0.25 });
+    const glow = c => new THREE.MeshBasicMaterial({ color: c });
+    const M = (geo, mat, x, y, z, par = g, rx = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.x = rx; par.add(m); return m; };
+    const tube = (r, len, mat, z, par = g) => M(new THREE.CylinderGeometry(r, r, len, 14), mat, 0, 0, z, par, Math.PI / 2);
+    const grp = z => { const q = new THREE.Group(); q.position.z = z; g.add(q); return q; };
+    const st = [];
+    let mz = -1.3, color = 0x7ff8ff;
+    if (kind === 'rifle') {   // laser rifle: a revolving power drum, a sliding coil, then three muzzle prongs open
+        M(new THREE.BoxGeometry(0.22, 0.3, 1.1), dark, 0, 0, 0.1); tube(0.07, 0.9, metal, -0.85);
+        const drum = grp(0.05); tube(0.2, 0.32, metal, 0, drum);
+        for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; M(new THREE.CylinderGeometry(0.045, 0.045, 0.34, 6), glow(0x7ff8ff), Math.cos(a) * 0.14, Math.sin(a) * 0.14, 0, drum, Math.PI / 2); }
+        const coil = grp(-0.55); M(new THREE.TorusGeometry(0.12, 0.035, 6, 16), glow(0xbffcff), 0, 0, 0, coil); M(new THREE.TorusGeometry(0.12, 0.035, 6, 16), glow(0xbffcff), 0, 0, -0.12, coil);
+        const pet = gunPetals(3, 0.08, 0.22, metal, -1.28); g.add(pet);
+        st.push({ spin: drum, speed: 9 }, { slide: coil, from: -0.55, to: -0.95, spin2: coil, speed: 14 }, { petals: pet, angle: 0.7 });
+        mz = -1.45;
+    } else if (kind === 'minigun') {   // machine gun: the ammo drum spins, the six barrels spin up, the shroud opens, then a stream of shots
+        M(new THREE.BoxGeometry(0.42, 0.42, 0.8), dark, 0, 0, 0.15);
+        const drum = grp(0.25); drum.position.y = -0.38; M(new THREE.CylinderGeometry(0.32, 0.32, 0.36, 16), metal, 0, 0, 0, drum).rotation.z = Math.PI / 2;
+        for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; M(new THREE.BoxGeometry(0.38, 0.06, 0.06), glow(0xffd060), 0, Math.cos(a) * 0.3, Math.sin(a) * 0.3, drum); }
+        const spin = grp(-0.7);
+        for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; M(new THREE.CylinderGeometry(0.045, 0.045, 1.1, 6), metal, Math.cos(a) * 0.13, Math.sin(a) * 0.13, 0, spin, Math.PI / 2); }
+        M(new THREE.TorusGeometry(0.18, 0.03, 6, 16), dark, 0, 0, -0.35, spin); M(new THREE.TorusGeometry(0.18, 0.03, 6, 16), dark, 0, 0, 0.3, spin);
+        const pet = gunPetals(6, 0.2, 0.2, dark, -1.25); g.add(pet);
+        st.push({ spinX: drum, speed: 8 }, { spin: spin, speed: 40 }, { petals: pet, angle: 0.55 });
+        mz = -1.35; color = 0xffd060;
+    } else if (kind === 'beam') {   // beam laser: a big gyroscope ring turns, three rings spin apart, the lens prongs open and the lens lights up
+        M(new THREE.BoxGeometry(0.24, 0.28, 1.0), dark, 0, 0, 0.15); tube(0.06, 1.3, metal, -0.95);
+        const gyro = grp(0.05); M(new THREE.TorusGeometry(0.3, 0.04, 8, 24), metal, 0, 0, 0, gyro).rotation.y = Math.PI / 2; M(new THREE.TorusGeometry(0.3, 0.04, 8, 24), glow(0xff5a8a), 0, 0, 0, gyro);
+        const rings = [-0.5, -0.8, -1.1].map((z, k) => { const r = grp(z); M(new THREE.TorusGeometry(0.12 - k * 0.015, 0.03, 6, 16), glow(0xff5a8a), 0, 0, 0, r); M(new THREE.BoxGeometry(0.3, 0.03, 0.03), metal, 0, 0, 0, r); return r; });
+        const lens = M(new THREE.SphereGeometry(0.09, 10, 8), glow(0xffe0ea), 0, 0, -1.6);
+        const pet = gunPetals(4, 0.07, 0.25, metal, -1.55); g.add(pet);
+        st.push({ spinY: gyro, speed: 7 }, { rings, speed: 12 }, { petals: pet, angle: 0.8, light: lens });
+        mz = -1.65; color = 0xff5a8a;
+    } else if (kind === 'wave') {   // wavelength emitter: the rotor turns, the dish turns, the rainbow rings light up, then out come the waves
+        M(new THREE.BoxGeometry(0.26, 0.3, 0.8), dark, 0, 0, 0.2); tube(0.08, 0.5, metal, -0.4);
+        const rotor = grp(0.1); for (let k = 0; k < 3; k++) M(new THREE.BoxGeometry(0.62, 0.08, 0.06), metal, 0, 0, 0, rotor).rotation.z = k * Math.PI / 3;
+        const dish = grp(-0.85); M(new THREE.CylinderGeometry(0.34, 0.08, 0.45, 18, 1, true), stdMat(0xc0c8e0, { metalness: 0.8, roughness: 0.2, side: THREE.DoubleSide }), 0, 0, 0, dish, -Math.PI / 2);
+        for (let k = 0; k < 4; k++) M(new THREE.BoxGeometry(0.04, 0.3, 0.04), glow(0x5aff8a), Math.cos(k * 1.57) * 0.22, Math.sin(k * 1.57) * 0.22, -0.1, dish).rotation.z = k * 1.57;
+        const rainbow = [0xff5a5a, 0xffd04a, 0x5aff8a, 0x5ab0ff, 0xc05aff].map((c, k) => { const r = new THREE.Mesh(new THREE.TorusGeometry(0.1 + k * 0.045, 0.014, 4, 20), glow(c)); r.position.z = -0.78 - k * 0.05; g.add(r); return r; });
+        st.push({ spin: rotor, speed: 10 }, { spin: dish, speed: -6 }, { pulse: rainbow });
+        mz = -1.15; color = 0x9affc0;
+    } else {   // plasma cannon: the cage around the plasma chamber turns, the front collar turns, four petals open, then a ball of plasma
+        M(new THREE.BoxGeometry(0.36, 0.36, 1.0), dark, 0, 0, 0.15); tube(0.14, 0.55, metal, -0.8);
+        const core = M(new THREE.SphereGeometry(0.2, 14, 10), glow(0xffa040), 0, 0, -0.25);
+        M(new THREE.SphereGeometry(0.24, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.25, roughness: 0.05 }), 0, 0, -0.25);
+        const cage = grp(-0.25); for (let k = 0; k < 4; k++) { const a = k / 4 * Math.PI * 2; M(new THREE.BoxGeometry(0.04, 0.04, 0.55), metal, Math.cos(a) * 0.3, Math.sin(a) * 0.3, 0, cage); } M(new THREE.TorusGeometry(0.3, 0.03, 6, 20), metal, 0, 0, 0, cage);
+        const collar = grp(-0.9); for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; M(new THREE.BoxGeometry(0.07, 0.07, 0.16), glow(0xffc060), Math.cos(a) * 0.19, Math.sin(a) * 0.19, 0, collar); }
+        const pet = gunPetals(4, 0.14, 0.3, metal, -1.08); g.add(pet);
+        st.push({ spin: cage, speed: 6 }, { spin: collar, speed: -12 }, { petals: pet, angle: 0.9, light: core });
+        mz = -1.2; color = 0xffa040;
+    }
+    M(new THREE.BoxGeometry(0.15, 0.36, 0.2), dark, 0, -0.28, 0.4);   // grip
+    const muzzle = new THREE.Object3D(); muzzle.position.z = mz; g.add(muzzle);
+    g.userData = { muzzle, kind, stages: st, color, spinV: st.map(() => 0) };
+    return g;
+}
+// power the gun up (charge: how far along it is, 0 to 1; -1 = resting). Each of the 3 steps starts a third of the way in.
+function animateGun(gun, charge, dt) {
+    const U = gun.userData;
+    U.stages.forEach((s, i) => {
+        const on = charge >= i / 3;
+        const k = Math.min(1, dt * (on ? 6 : 2));
+        U.spinV[i] += ((on ? s.speed || 0 : 0) - U.spinV[i]) * k;
+        const v = U.spinV[i] * dt;
+        if (s.spin) s.spin.rotation.z += v;
+        if (s.spinX) s.spinX.rotation.x += v;
+        if (s.spinY) s.spinY.rotation.y += v;
+        if (s.spin2) s.spin2.rotation.z += v;
+        if (s.rings) s.rings.forEach((r, j) => { r.rotation.z += v * (j % 2 ? -1 : 1); r.position.z += (((on ? -0.5 - j * 0.42 : -0.5 - j * 0.3)) - r.position.z) * k; });
+        if (s.slide) s.slide.position.z += ((on ? s.to : s.from) - s.slide.position.z) * k;
+        if (s.petals) s.petals.userData.hinges.forEach(h => h.rotation.x += ((on ? s.angle : 0) - h.rotation.x) * Math.min(1, dt * 10));
+        if (s.light) s.light.scale.setScalar(on ? 1.3 + Math.random() * 0.4 : 1);
+        if (s.pulse) s.pulse.forEach((r, j) => r.scale.setScalar(on ? 1 + 0.35 * Math.sin(performance.now() / 60 - j) : 1));
+    });
+}
+// close-range weapons: a glowing energy spear and an energy sword for the soldiers, a void blade for
+// the aliens. They point along +y from where they're held.
 function meleeWeapon(kind) {
     const g = new THREE.Group(), dark = stdMat(0x2a3040, { metalness: 0.6, roughness: 0.35 });
     const glowMat = c => new THREE.MeshBasicMaterial({ color: c });
     const haloMat = c => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
-    if (kind === 'spear') {   // a long metal shaft with a glowing energy blade
-        const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.6, 8), dark); sh.position.y = 0.9; g.add(sh);
-        for (const y of [0.2, 1.6]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.025, 6, 12), glowMat(0x7ff8ff)); r.rotation.x = Math.PI / 2; r.position.y = y; g.add(r); }
-        const bl = new THREE.Mesh(new THREE.OctahedronGeometry(0.22), glowMat(0xaffcff)); bl.scale.set(0.8, 3, 0.35); bl.position.y = 3.25; g.add(bl);
-        const halo = new THREE.Mesh(new THREE.OctahedronGeometry(0.34), haloMat(0x5ff8ff)); halo.scale.set(0.9, 2.8, 0.6); halo.position.y = 3.25; g.add(halo);
-        g.userData.tip = new THREE.Vector3(0, 3.6, 0);
-    } else if (kind === 'sword') {   // an energy sword
+    if (kind === 'spear') {
+        const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 3.6, 8), dark); sh.position.y = 1.8; g.add(sh);
+        for (const y of [1.0, 2.6]) { const r = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.025, 6, 12), glowMat(0x7ff8ff)); r.rotation.x = Math.PI / 2; r.position.y = y; g.add(r); }
+        const bl = new THREE.Mesh(new THREE.OctahedronGeometry(0.22), glowMat(0xaffcff)); bl.scale.set(0.8, 3, 0.35); bl.position.y = 4.1; g.add(bl);
+        const halo = new THREE.Mesh(new THREE.OctahedronGeometry(0.34), haloMat(0x5ff8ff)); halo.scale.set(0.9, 2.8, 0.6); halo.position.y = 4.1; g.add(halo);
+    } else if (kind === 'sword') {
         const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.45, 8), dark); g.add(hilt);
         const guard = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.14), stdMat(0xffcf4a, { metalness: 0.7, roughness: 0.3 })); guard.position.y = 0.25; g.add(guard);
         const bl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.8, 0.04), glowMat(0xc8fcff)); bl.position.y = 1.2; g.add(bl);
         const halo = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.95, 0.16), haloMat(0x5ff8ff)); halo.position.y = 1.2; g.add(halo);
-        g.userData.tip = new THREE.Vector3(0, 2, 0);
-    } else {   // the Void's blade: a curved, glowing purple-black edge
-        const bl = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.7, 4), glowMat(0xd070ff)); bl.scale.z = 0.3; bl.position.y = -0.85; bl.rotation.z = 0.15; g.add(bl);
-        const halo = new THREE.Mesh(new THREE.ConeGeometry(0.3, 1.9, 6), haloMat(0x9a20ff)); halo.scale.z = 0.5; halo.position.y = -0.85; g.add(halo);
-        g.userData.tip = new THREE.Vector3(0, -1.7, 0);
+    } else {
+        const bl = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.7, 4), glowMat(0xd070ff)); bl.scale.z = 0.3; bl.position.y = 0.85; bl.rotation.z = 0.15; g.add(bl);
+        const halo = new THREE.Mesh(new THREE.ConeGeometry(0.3, 1.9, 6), haloMat(0x9a20ff)); halo.scale.z = 0.5; halo.position.y = 0.85; g.add(halo);
     }
     return g;
 }
-function armSoldier(g, kind) {   // swap the space gun for a close-range weapon
-    g.remove(g.children[g.children.length - 1]);
-    const w = meleeWeapon(kind);
-    w.position.set(0.78, 1.55, -0.25);
-    w.rotation.x = kind === 'spear' ? -0.35 : -0.6;   // held ready, tipped forward
-    w.userData.rest = w.rotation.x;
-    g.add(w); g.userData.weapon = w;
-    return g;
+// what a Void alien fights with: a void blade, a dark energy orb, a void-beam crystal, or nothing (it spits plasma)
+function armVoidAlien(a, kind) {
+    const arm = a.userData.arms[1];
+    arm.children.forEach(c => { if (c.geometry && c.geometry.type === 'SphereGeometry') c.visible = kind === 'orb'; });
+    if (kind === 'blade' || kind === 'brute') { const w = meleeWeapon('void'); w.position.set(0, -1.05, -0.35); w.rotation.x = Math.PI; arm.add(w); if (kind === 'brute') w.scale.setScalar(1.2); }
+    if (kind === 'voidbeam') {
+        const c = new THREE.Mesh(new THREE.OctahedronGeometry(0.22), new THREE.MeshBasicMaterial({ color: 0xff40a0 })); c.scale.y = 1.8; c.position.set(0, -1.15, -0.45); arm.add(c);
+    }
+    const muzzle = new THREE.Object3D();
+    if (kind === 'spit') { muzzle.position.set(0, 2.75, -0.95); a.add(muzzle); }   // from its mouth
+    else { muzzle.position.set(0, -1.15, -0.5); arm.add(muzzle); }
+    a.userData.muzzle = muzzle; a.userData.kind = kind;
 }
 // the Void ship: long, black and spiky, with purple glowing seams, red engines and a ramp at the front (faces -z)
 function buildVoidShip() {
@@ -4690,23 +4805,41 @@ async function startVeloriaBattle() {
     const pc = L2W(B.platX, 0, B.platZ);
     K.group.add(B.platform);
     P.standOn = (x, z) => Math.hypot(x - pc.x, z - pc.z) < PLAT_R ? PLAT_H : 0;   // you can step up onto it
-    B.boltGeo = { s: new THREE.CylinderGeometry(0.08, 0.08, 1.8, 6), v: new THREE.SphereGeometry(0.28, 10, 8), flash: new THREE.SphereGeometry(1, 12, 10) };
-    B.boltMat = { s: new THREE.MeshBasicMaterial({ color: 0x7ff8ff }), v: new THREE.MeshBasicMaterial({ color: 0xc050ff }) };
-    // Void aliens: they'll come down the ramp and line up facing the kingdom
-    for (let i = 0; i < 12; i++) {
-        const a = buildVoidAlien(); a.visible = false; a.rotation.y = 0; K.group.add(a);
-        const melee = [0, 2, 3, 5].includes(i);   // the front ones fight up close with void blades
-        if (melee) { const w = meleeWeapon('void'); w.position.set(0, -1.05, -0.4); w.rotation.x = -0.4; w.userData.rest = -0.4; a.userData.arms[1].add(w); a.userData.weapon = w; a.userData.arms[1].children.forEach(c => { if (c.geometry && c.geometry.type === 'SphereGeometry') c.visible = false; }); }
-        const fx = -6 + (i % 6) * 5 + (i >= 6 ? 2.5 : 0), fz = H + 33 + (i >= 6 ? 4 : 0);
-        B.units.push({ obj: a, side: 'v', hp: 3, melee, state: 'hidden', path: [[B.shipX, B.shipZ - 15.5], [fx, fz]], speed: 4.2, ph: rand(0, 6), cd: rand(0.5, 2) });
-    }
-    // Velorian soldiers: they'll march out of the gate and line up between the kingdom and the Void
-    const FRONT = ['spear', 'sword', 'spear', null, 'spear', 'sword', 'spear'];   // the front row fights up close
+    fxInit(B, K);
+    Object.assign(B, { shots: [], beams: [], wallHits: [], shipCd: 2, towerCd: 1 });
+    // two cannons on top of the Void ship, and the castle's guns on its towers
+    B.turrets = [-1, 1].map(sx => {
+        const t = new THREE.Group(); t.position.set(sx * 5.2, 8.6, -3); B.ship.add(t);
+        const dm = stdMat(0x18101f, { metalness: 0.7, roughness: 0.35 });
+        t.add(new THREE.Mesh(new THREE.SphereGeometry(1.1, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), dm));
+        const br = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.32, 3, 10), dm); br.rotation.x = Math.PI / 2 - 0.25; br.position.set(0, 0.6, -1.5); t.add(br);
+        const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.2, 10), new THREE.MeshBasicMaterial({ color: 0xc050ff })); tip.rotation.x = Math.PI / 2 - 0.25; tip.position.set(0, 0.95, -3); t.add(tip);
+        const m = new THREE.Object3D(); m.position.set(0, 1, -3.2); t.add(m);
+        return m;
+    });
+    B.towers = [[-6, 14.6, H + 1.8], [6, 14.6, H + 1.8], [-H, 13.4, H + 2.4], [H, 13.4, H + 2.4]].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+    const mk = (side, kind, i, fx, fz, extra) => {
+        const big = kind === 'brute', o = side === 's' ? buildSoldier(kind) : buildVoidAlien();
+        o.visible = false; o.rotation.order = 'YXZ'; o.rotation.y = side === 's' ? Math.PI : 0;
+        if (side === 'v') { armVoidAlien(o, kind); if (big) o.scale.setScalar(1.55); }
+        K.group.add(o);
+        const melee = ['spear', 'sword', 'blade', 'brute'].includes(kind);
+        B.units.push(Object.assign({
+            obj: o, side, kind, melee, big, size: big ? 1.55 : 1, gun: melee ? null : kind, hp: side === 's' ? 2 : big ? 9 : 3,
+            chargeTime: { rifle: 0.55, minigun: 0.9, beam: 1.0, wave: 0.8, plasma: 1.1, orb: 0.7, voidbeam: 0.9, spit: 0.6 }[kind] || 1,
+            charge: -1, burst: 0, cd: rand(0.4, 2.4), state: 'hidden', home: [fx, fz], speed: side === 's' ? 6.5 : big ? 3.4 : 4.2, ph: rand(0, 6),
+            path: side === 's' ? [[0, H + 4], [fx, fz]] : [[B.shipX, B.shipZ - 15.5], [fx, fz]]
+        }, extra));
+    };
+    // Void aliens: blades up front, orbs, void beams and plasma spitters behind, and one huge brute
+    const VF = ['blade', 'orb', 'blade', 'blade', 'orb', 'blade'], VB = ['orb', 'voidbeam', 'spit', 'orb', 'voidbeam', 'spit'];
+    for (let i = 0; i < 12; i++) mk('v', i < 6 ? VF[i] : VB[i - 6], i, -6 + (i % 6) * 5 + (i >= 6 ? 2.5 : 0), H + 33 + (i >= 6 ? 4 : 0));
+    mk('v', 'brute', 12, 8, H + 30.5);
+    // Velorian soldiers: spears and swords up front, and every kind of gun behind
+    const SF = ['spear', 'sword', 'spear', 'rifle', 'spear', 'sword', 'spear'], SB = ['rifle', 'minigun', 'plasma', 'beam', 'wave', 'minigun', 'rifle'];
     for (let i = 0; i < 14; i++) {
-        const s = buildSoldier(), kind = i < 7 ? FRONT[i] : null; s.visible = false; s.rotation.y = Math.PI; K.group.add(s);
-        if (kind) armSoldier(s, kind);
-        const fx = -5 + (i % 7) * 3.8 + (i >= 7 ? 1.9 : 0), fz = H + 18 - (i >= 7 ? 3.5 : 0);
-        B.units.push({ obj: s, side: 's', hp: 2, melee: !!kind, state: 'hidden', path: [[0, H + 4], [fx, fz]], speed: 6.5, ph: rand(0, 6), cd: rand(0.3, 1.5) });
+        const kind = i < 7 ? SF[i] : SB[i - 7];
+        mk('s', kind, i, -5 + (i % 7) * 3.8 + (i >= 7 ? 1.9 : 0), H + 18 - (i >= 7 ? 3.5 : 0), { kneel: kind === 'rifle' && i >= 7 });
     }
     // the screen
     tutOpen.style.visibility = 'hidden';
@@ -4764,7 +4897,7 @@ async function battleScript(P, K, B) {
     cine(L2W(-20, 8, H + 22), L2W(B.shipX, 3, B.shipZ - 12), 1.4);
     B.rampOpen = true;
     await wait(1500);
-    B.units.filter(u => u.side === 'v').forEach((u, i) => { u.state = 'march'; u.delay = i * 0.45; });
+    B.units.filter(u => u.side === 'v').forEach((u, i) => { u.state = 'march'; u.delay = i * 0.42 + (u.big ? 1.2 : 0); });
     await wait(6200);
     // the Velorian army charges out of the gate
     cine(L2W(-14, 6, H + 30), L2W(2, 2.5, H + 6), 1.4);
@@ -4773,9 +4906,15 @@ async function battleScript(P, K, B) {
     await wait(5600);
     hideDialog();
     // the battle: 20 seconds
-    B.fighting = true; B.fightT = 0;
-    P.cine = { orbit: true, speed: 1.2 };
+    B.fighting = true; B.fightT = 0; B.camShot = -1;
+    P.cine = { fn: () => battleCam(B), speed: 3 };
+    sceneSay('Captain', 'Fire!', 200).then(() => { if (B.fighting) hideDialog(); });
+    await until(() => B.fightT >= 9 || !alive());
+    sceneSay('Captain', 'Hold the line! For Veloria!', 300).then(() => { if (B.fighting) hideDialog(); });
     await until(() => B.fightT >= BATTLE_SECS || !alive());
+    hideDialog();
+    sceneSay('Captain', 'They\'re running! Keep firing!', 300).then(() => hideDialog());
+    B.fx.emitters.forEach(e => { if (e.ship) e.until = B.t + 4; });
     // the Velorians win: the Void aliens that are left run back to their ship and fly away
     B.fighting = false; B.over = true;
     B.units.filter(u => u.side === 'v' && u.state !== 'dead' && u.state !== 'dying').forEach(u => { u.state = 'retreat'; u.path = [[B.shipX, B.shipZ - 15.5], [B.shipX, B.shipZ - 7]]; u.speed = 7; });
@@ -4805,7 +4944,260 @@ async function battleScript(P, K, B) {
     document.getElementById('stageTag').style.visibility = '';
     fade.textContent = 'To be continued...';
 }
-// every frame of the battle scene
+// ----- battle effects: glowing shots, sparks, debris, smoke, scorch marks and flashes of light -----
+let _smokeTex = null;
+function smokeTexture() {
+    if (_smokeTex) return _smokeTex;
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const x = c.getContext('2d'), gr = x.createRadialGradient(32, 32, 2, 32, 32, 31);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+    return (_smokeTex = new THREE.CanvasTexture(c));
+}
+function fxInit(B, K) {
+    const add = (c, op = 1) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending });
+    B.fx = { parts: [], smokes: [], scorches: [], emitters: [], lights: [], li: 0 };
+    B.G = {
+        spark: new THREE.BoxGeometry(0.06, 0.06, 0.32), chunk: new THREE.TetrahedronGeometry(0.2), ball: new THREE.SphereGeometry(1, 14, 10), disc: new THREE.CircleGeometry(1, 24),
+        bolt: new THREE.CylinderGeometry(0.06, 0.06, 2.4, 6), boltGlow: new THREE.CylinderGeometry(0.22, 0.22, 2.7, 8, 1, true),
+        tracer: new THREE.CylinderGeometry(0.035, 0.035, 1.3, 5), orb: new THREE.SphereGeometry(0.26, 10, 8), glowBall: new THREE.SphereGeometry(0.6, 12, 10),
+        beam: new THREE.CylinderGeometry(1, 1, 1, 8, 1, true), ring: new THREE.TorusGeometry(0.5, 0.06, 6, 28)
+    };
+    B.MT = {
+        sparkS: add(0xbffcff), sparkV: add(0xe080ff), sparkF: add(0xffc060), sparkG: add(0x9affc0), sparkR: add(0xff7aa0),
+        chunk: stdMat(0x4a4050, { flatShading: true }), bolt: new THREE.MeshBasicMaterial({ color: 0xeaffff }), boltGlow: add(0x3af0ff, 0.5),
+        tracer: new THREE.MeshBasicMaterial({ color: 0xfff0b0 }), orb: new THREE.MeshBasicMaterial({ color: 0xf0c0ff }), orbGlow: add(0x9a20ff, 0.6),
+        plasma: new THREE.MeshBasicMaterial({ color: 0xfff0d0 }), plasmaGlow: add(0xff8020, 0.65), spit: new THREE.MeshBasicMaterial({ color: 0xc0ff60 }), spitGlow: add(0x60c020, 0.5),
+        cannonGlow: add(0x3af0ff, 0.7), shipGlow: add(0xb030ff, 0.7)
+    };
+    for (let i = 0; i < 4; i++) { const l = new THREE.PointLight(0xffffff, 0, 26, 2); K.group.add(l); B.fx.lights.push(l); }
+}
+function fxLight(B, at, color, power) {
+    const l = B.fx.lights[B.fx.li++ % B.fx.lights.length];
+    l.position.copy(at); l.color.setHex(color); l.intensity = power;
+}
+function fxSparks(B, at, mat, n, speed = 7, life = 0.45) {
+    const K = sim.planet.kingdom;
+    for (let i = 0; i < n && B.fx.parts.length < 420; i++) {
+        const m = new THREE.Mesh(B.G.spark, mat), v = new THREE.Vector3(rand(-1, 1), rand(-0.2, 1.2), rand(-1, 1)).normalize().multiplyScalar(speed * rand(0.4, 1));
+        m.position.copy(at); K.group.add(m);
+        B.fx.parts.push({ m, v, life: life * rand(0.6, 1.2), max: life, g: 14, spark: true });
+    }
+}
+function fxChunks(B, at, n, speed = 7) {
+    const K = sim.planet.kingdom;
+    for (let i = 0; i < n && B.fx.parts.length < 420; i++) {
+        const m = new THREE.Mesh(B.G.chunk, B.MT.chunk); m.scale.setScalar(rand(0.5, 1.6));
+        m.position.copy(at); m.castShadow = true; K.group.add(m);
+        B.fx.parts.push({ m, v: new THREE.Vector3(rand(-1, 1), rand(0.6, 1.6), rand(-1, 1)).multiplyScalar(speed * rand(0.4, 1)), life: rand(1.2, 2.2), max: 2, g: 18, spin: rand(4, 10), chunk: true });
+    }
+}
+function fxSmoke(B, at, color = 0x6a6070, size = 1.6, life = 2.6, rise = 1.4, op = 0.5) {
+    if (B.fx.smokes.length > 90) return;
+    const K = sim.planet.kingdom;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTexture(), color, transparent: true, opacity: op, depthWrite: false }));
+    s.position.copy(at); s.scale.setScalar(size * 0.5); K.group.add(s);
+    B.fx.smokes.push({ s, t: 0, life, size, rise, op, drift: new THREE.Vector3(rand(-0.4, 0.4), 0, rand(-0.4, 0.4)) });
+}
+function fxScorch(B, x, z, r) {
+    const K = sim.planet.kingdom;
+    const m = new THREE.Mesh(B.G.disc, new THREE.MeshBasicMaterial({ color: 0x120c16, transparent: true, opacity: 0.6, depthWrite: false }));
+    m.rotation.x = -Math.PI / 2; m.position.set(x, B.gy(x, z) + 0.05 + B.fx.scorches.length * 0.001, z); m.scale.setScalar(r); K.group.add(m);
+    B.fx.scorches.push({ m, t: 0 });
+    if (B.fx.scorches.length > 40) { const o = B.fx.scorches.shift(); K.group.remove(o.m); }
+}
+// a blast: kind 'small' (a shot hitting), 'ground' (a shot hitting the ground), 'big' (plasma, ship cannons)
+function fxBlast(B, at, color, kind) {
+    const big = kind === 'big', gnd = kind !== 'small';
+    flash(B, at, color, big ? 3.2 : gnd ? 1.8 : 1, big ? 0.5 : 0.3);
+    flash(B, at, 0xffffff, big ? 1.6 : 0.6, 0.15);
+    fxLight(B, at, color, big ? 9 : gnd ? 5 : 2.5);
+    fxSparks(B, at, color === 0xb040ff || color === 0xc050ff ? B.MT.sparkV : color === 0xffa040 ? B.MT.sparkF : B.MT.sparkS, big ? 22 : gnd ? 12 : 7, big ? 11 : 7);
+    if (gnd) {
+        fxChunks(B, at, big ? 10 : 4, big ? 9 : 6);
+        for (let k = 0; k < (big ? 5 : 2); k++) fxSmoke(B, at.clone().add(new THREE.Vector3(rand(-1, 1), rand(0, 1), rand(-1, 1))), big ? 0x3a3040 : 0x7a7080, big ? 3.5 : 2, big ? 3.5 : 2.2, 1.6, big ? 0.65 : 0.45);
+        if (at.y - B.gy(at.x, at.z) < 1.5) fxScorch(B, at.x, at.z, big ? 2.6 : 1.3);
+    }
+    // the camera shakes when something big goes off near it
+    const P = sim.planet, cam = sim.camera.position, w = sim.planet.kingdom.group.localToWorld(at.clone());
+    const d = cam.distanceTo(w);
+    if (d < (big ? 40 : 18)) P.shake = Math.max(P.shake || 0, (big ? 0.55 : 0.2) * (1 - d / (big ? 40 : 18)));
+}
+function stepFx(B, dt) {
+    const K = sim.planet.kingdom, F = B.fx;
+    F.lights.forEach(l => { l.intensity *= Math.exp(-dt * 9); });
+    F.parts = F.parts.filter(p => {
+        p.life -= dt;
+        p.v.y -= p.g * dt;
+        p.m.position.addScaledVector(p.v, dt);
+        const gy = B.gy(p.m.position.x, p.m.position.z);
+        if (p.m.position.y < gy + 0.05) { p.m.position.y = gy + 0.05; p.v.y *= -0.3; p.v.x *= 0.6; p.v.z *= 0.6; }
+        if (p.spark) { p.m.lookAt(K.group.localToWorld(p.m.position.clone().add(p.v))); p.m.scale.setScalar(Math.max(0.01, p.life / p.max)); }
+        if (p.spin) { p.m.rotation.x += p.spin * dt; p.m.rotation.y += p.spin * 0.7 * dt; }
+        if (p.life <= 0) { K.group.remove(p.m); return false; }
+        return true;
+    });
+    F.smokes = F.smokes.filter(s => {
+        s.t += dt;
+        const k = s.t / s.life;
+        s.s.position.y += s.rise * dt; s.s.position.addScaledVector(s.drift, dt);
+        s.s.scale.setScalar(s.size * (0.5 + k * 1.3));
+        s.s.material.opacity = s.op * (k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85);
+        if (k >= 1) { K.group.remove(s.s); s.s.material.dispose(); return false; }
+        return true;
+    });
+    F.emitters = F.emitters.filter(e => {
+        if (B.t > e.until) return false;
+        e.acc = (e.acc || 0) + dt;
+        while (e.acc > e.every) { e.acc -= e.every; fxSmoke(B, e.at.clone().add(new THREE.Vector3(rand(-0.4, 0.4), 0, rand(-0.4, 0.4))), e.color, e.size, 3.2, 2.2, 0.5); if (e.fire && Math.random() < 0.5) flash(B, e.at.clone().add(new THREE.Vector3(rand(-0.3, 0.3), rand(0, 0.5), rand(-0.3, 0.3))), 0xff8a30, 0.5, 0.25, 0.8); }
+        return true;
+    });
+    for (const s of F.scorches) { s.t += dt; if (s.t > 25) s.m.material.opacity = Math.max(0, 0.6 - (s.t - 25) * 0.05); }
+}
+function flash(B, at, color, size, dur, op = 0.9) {
+    const K = sim.planet.kingdom;
+    const m = new THREE.Mesh(B.G.ball, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending }));
+    m.position.copy(at); K.group.add(m);
+    B.flashes.push({ mesh: m, t: 0, dur, size, op });
+}
+
+// ----- shots -----
+// where a unit's shots come out (in the kingdom's directions)
+function muzzleOf(u) {
+    const ud = u.obj.userData, K = sim.planet.kingdom;
+    const m = ud.gun ? ud.gun.userData.muzzle : ud.muzzle;
+    u.obj.updateMatrixWorld(true);
+    return K.group.worldToLocal(m.getWorldPosition(new THREE.Vector3()));
+}
+const SHOTS = {   // speed, how hard it hits, how likely to hit
+    rifle:   { speed: 90, dmg: 1, acc: 0.3 },
+    minigun: { speed: 120, dmg: 1, acc: 0.07, burst: 12, gap: 0.06 },
+    beam:    { dmg: 1, acc: 0.55, beam: 1.1, color: 0xff5a8a },
+    wave:    { speed: 26, dmg: 1, acc: 0.5, rings: 6, gap: 0.07 },
+    plasma:  { speed: 30, dmg: 2, acc: 0.45, arc: 1.5 },
+    orb:     { speed: 34, dmg: 1, acc: 0.22, arc: 1.2 },
+    voidbeam:{ dmg: 1, acc: 0.3, beam: 0.9, color: 0xff40a0 },
+    spit:    { speed: 24, dmg: 1, acc: 0.25, arc: 4, burst: 3, gap: 0.14 },
+    cannon:  { speed: 60, dmg: 0, acc: 0 },
+    shipgun: { speed: 50, dmg: 0, acc: 0 }
+};
+function makeShotMesh(B, type) {
+    const g = new THREE.Group(), add = (geo, mat, sc) => { const m = new THREE.Mesh(geo, mat); if (sc) m.scale.setScalar(sc); g.add(m); return m; };
+    if (type === 'rifle') { add(B.G.bolt, B.MT.bolt); add(B.G.boltGlow, B.MT.boltGlow); g.userData.long = true; }
+    else if (type === 'minigun') { add(B.G.tracer, B.MT.tracer); g.userData.long = true; }
+    else if (type === 'plasma') { add(B.G.orb, B.MT.plasma, 1.6); add(B.G.glowBall, B.MT.plasmaGlow, 1.4); }
+    else if (type === 'orb') { add(B.G.orb, B.MT.orb); add(B.G.glowBall, B.MT.orbGlow); }
+    else if (type === 'spit') { add(B.G.orb, B.MT.spit, 0.8); add(B.G.glowBall, B.MT.spitGlow, 0.7); }
+    else if (type === 'cannon') { add(B.G.orb, B.MT.bolt, 1.6); add(B.G.glowBall, B.MT.cannonGlow, 1.8); }
+    else if (type === 'shipgun') { add(B.G.orb, B.MT.orb, 2.4); add(B.G.glowBall, B.MT.shipGlow, 2.6); }
+    else if (type === 'wave') {   // a rippling ring that changes color as it goes: a weird wavelength
+        const m = add(B.G.ring, new THREE.MeshBasicMaterial({ color: 0x9affc0, transparent: true, opacity: 0.9, depthWrite: false, blending: THREE.AdditiveBlending }));
+        g.userData.ring = m;
+    }
+    return g;
+}
+function fire(B, u, foe, hit, type) {
+    const K = sim.planet.kingdom, S = SHOTS[type], from = u ? muzzleOf(u) : null;
+    if (u && foe) {
+        const at = foe.obj.position.clone().add(new THREE.Vector3(0, 1.6, 0));
+        if (!hit) at.add(new THREE.Vector3(rand(-3, 3), rand(-1.4, 2), rand(-3, 3)));
+        u.recoil = 1;
+        if (S.beam) { startBeam(B, u, foe, from, at, hit, type); return; }
+        launch(B, type, from, at, hit ? foe : null, u.side);
+        flash(B, from, type === 'minigun' ? 0xffd060 : type === 'plasma' ? 0xffa040 : u.side === 's' ? 0x9ffcff : 0xc050ff, type === 'minigun' ? 0.4 : 0.55, 0.08);
+        if (type !== 'minigun' || Math.random() < 0.3) fxLight(B, from, u.side === 's' ? 0x7ff8ff : 0xb040ff, 1.6);
+    }
+}
+function launch(B, type, from, to, target, side) {
+    const K = sim.planet.kingdom, S = SHOTS[type], mesh = makeShotMesh(B, type);
+    mesh.position.copy(from);
+    if (mesh.userData.long) mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+    if (type === 'wave') mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), to.clone().sub(from).normalize());
+    K.group.add(mesh);
+    B.shots.push({ mesh, type, from: from.clone(), to: to.clone(), t: 0, dur: from.distanceTo(to) / S.speed, target, side, arc: S.arc || 0, hue: Math.random() });
+}
+// a beam: a ray that stays on for a moment, sizzling where it lands
+function startBeam(B, u, foe, from, at, hit, type) {
+    const K = sim.planet.kingdom, S = SHOTS[type];
+    const core = new THREE.Mesh(B.G.beam, new THREE.MeshBasicMaterial({ color: 0xffffff })), glow = new THREE.Mesh(B.G.beam, new THREE.MeshBasicMaterial({ color: S.color, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+    K.group.add(core, glow);
+    B.beams.push({ u, foe: hit ? foe : null, at, core, glow, t: 0, dur: S.beam, hit, color: S.color, wob: rand(0, 6) });
+}
+function stepShots(B, dt) {
+    const K = sim.planet.kingdom;
+    B.shots = B.shots.filter(s => {
+        s.t += dt;
+        const k = Math.min(1, s.t / s.dur);
+        s.mesh.position.lerpVectors(s.from, s.to, k);
+        s.mesh.position.y += s.arc * 4 * k * (1 - k);
+        if (s.type === 'wave') {   // grows, ripples and shifts color
+            s.mesh.scale.setScalar(0.5 + k * 1.6 + Math.sin(s.t * 40) * 0.12);
+            s.mesh.userData.ring.material.color.setHSL((s.hue + s.t * 2) % 1, 1, 0.65);
+        }
+        if (s.type === 'plasma' || s.type === 'orb' || s.type === 'cannon' || s.type === 'shipgun' || s.type === 'spit') {
+            if (Math.random() < 0.6) fxSparks(B, s.mesh.position, s.type === 'plasma' ? B.MT.sparkF : s.type === 'spit' ? B.MT.sparkG : s.type === 'cannon' ? B.MT.sparkS : B.MT.sparkV, 1, 1.5, 0.35);
+            s.mesh.children[1].scale.setScalar((s.type === 'shipgun' ? 2.6 : s.type === 'plasma' ? 1.4 : 1) * (0.85 + Math.random() * 0.3));
+        }
+        if (k < 1) return true;
+        K.group.remove(s.mesh);
+        if (s.type === 'wave') s.mesh.children[0].material.dispose();
+        landShot(B, s.type, s.to, s.target, s.side, s.to.clone().sub(s.from).normalize());
+        return false;
+    });
+    B.beams = B.beams.filter(b => {
+        b.t += dt;
+        const from = muzzleOf(b.u);
+        if (b.foe && b.foe.state !== 'dead') b.at.copy(b.foe.obj.position).add(new THREE.Vector3(0, 1.6, 0));
+        const at = b.at.clone().add(new THREE.Vector3(Math.sin(b.t * 9 + b.wob) * 0.5, Math.cos(b.t * 7) * 0.3, 0));
+        const dir = at.clone().sub(from), len = dir.length(), mid = from.clone().addScaledVector(dir, 0.5);
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+        const on = Math.min(1, b.t / 0.08) * Math.min(1, (b.dur - b.t) / 0.12);
+        [b.core, b.glow].forEach((m, i) => { m.position.copy(mid); m.quaternion.copy(q); const w = (i ? 0.28 : 0.07) * on * (0.8 + Math.random() * 0.4); m.scale.set(w, len, w); });
+        if (Math.random() < 0.7) fxSparks(B, at, b.color === 0xff40a0 ? B.MT.sparkR : B.MT.sparkR, 2, 6, 0.3);
+        if (Math.random() < 0.3) flash(B, at, b.color, 0.7, 0.12);
+        if (b.t >= b.dur) {
+            K.group.remove(b.core, b.glow);
+            landShot(B, b.u.side === 's' ? 'beam' : 'voidbeam', at, b.foe, b.u.side, dir);
+            return false;
+        }
+        return true;
+    });
+}
+// a shot lands: it hits its target (if it was going to), or blows up on the ground
+function landShot(B, type, at, target, side, dir) {
+    const color = { rifle: 0x9ffcff, minigun: 0xffd060, beam: 0xff5a8a, wave: 0x9affc0, plasma: 0xffa040, orb: 0xb040ff, voidbeam: 0xff40a0, spit: 0x9aff40, cannon: 0x7ff8ff, shipgun: 0xb040ff }[type];
+    const big = type === 'plasma' || type === 'cannon' || type === 'shipgun';
+    if (target && target.state !== 'dead' && target.state !== 'dying') {
+        fxBlast(B, at, color, big ? 'big' : 'small');
+        hurt(B, target, SHOTS[type].dmg, dir, type);
+    } else {
+        const gy = B.gy(at.x, at.z);
+        const p = type === 'minigun' || type === 'rifle' || type === 'wave' ? at : new THREE.Vector3(at.x, Math.max(gy + 0.3, at.y), at.z);
+        if (type === 'minigun') { fxSparks(B, p, B.MT.sparkF, 3, 5, 0.25); if (p.y - gy < 1) fxSmoke(B, new THREE.Vector3(p.x, gy + 0.2, p.z), 0x9a8a80, 0.8, 1.2, 0.6, 0.35); }
+        else fxBlast(B, p, color, big || type === 'orb' || type === 'spit' ? (big ? 'big' : 'ground') : 'small');
+        shotScar(B, type, p);
+    }
+}
+// getting hit: knocked back, flinching, and maybe down
+function hurt(B, u, dmg, dir, type) {
+    u.flinch = 0.3;
+    u.push = dir.clone().setY(0).normalize().multiplyScalar(type === 'plasma' ? 1.6 : 0.6);
+    if (type === 'wave') u.glitch = 0.5;   // the wave makes them shimmer
+    u.hp -= dmg;
+    if (u.big && B.fightT < 13) u.hp = Math.max(u.hp, 1);   // the big one doesn't go down until late in the battle
+    if (u.hp <= 0 && u.state !== 'dying' && u.state !== 'dead') { u.state = 'dying'; u.dt = 0; u.fallDir = dir.clone(); B.kills[u.side]++; }
+}
+// can this shot take someone down? The Void loses steadily (but some always get away); only a few soldiers fall.
+function canDown(B, u) {
+    if (!B.fighting) return false;
+    if (u.side === 's') {
+        const left = B.units.filter(x => x.side === 'v' && x.state !== 'dead' && x.state !== 'dying').length;
+        return left > 3 && B.kills.v < Math.floor(B.fightT / 1.8) + 1;
+    }
+    return B.kills.s < 3 && B.fightT > 5;
+}
+
+// ----- every frame of the battle scene -----
 function stepBattle(K, dt) {
     const B = K.battle, P = sim.planet, ease = x => x * x * (3 - 2 * x);
     B.t += dt;
@@ -4817,12 +5209,17 @@ function stepBattle(K, dt) {
         const k = ease(B.shipT);
         S.position.set(B.shipX, B.shipY + 110 * (1 - k), B.shipZ + 60 * (1 - k));
         S.rotation.x = 0.2 * (1 - k);
-        if (B.shipT >= 1) { B.shipState = 'landed'; P.shake = 1.1; for (let k2 = 0; k2 < 14; k2++) flash(B, new THREE.Vector3(B.shipX + rand(-8, 8), 0.5, B.shipZ + rand(-10, 10)), 0xb8a890, rand(1.5, 3), 1.2, 0.55); }
+        if (B.shipT > 0.75 && Math.random() < 0.5) fxSmoke(B, new THREE.Vector3(B.shipX + rand(-10, 10), B.shipY + 0.5, B.shipZ + rand(-12, 12)), 0xb8a890, 3, 2.5, 0.8, 0.45);
+        if (B.shipT >= 1) {
+            B.shipState = 'landed'; P.shake = 1.1;
+            for (let k2 = 0; k2 < 18; k2++) fxSmoke(B, new THREE.Vector3(B.shipX + rand(-14, 14), B.shipY + 0.6, B.shipZ + rand(-14, 14)), 0xc0b098, rand(3, 5), rand(2.5, 4), 0.7, 0.55);
+        }
     } else if (B.shipState === 'up') {
         B.shipT += dt;
         const k = B.shipT;
         S.position.set(B.shipX, B.shipY + k * k * 7, B.shipZ + Math.max(0, k - 1.5) ** 3 * 6);
         S.rotation.x = Math.min(0.45, Math.max(0, k - 1) * 0.25);
+        if (k < 1.5 && Math.random() < 0.6) fxSmoke(B, new THREE.Vector3(B.shipX + rand(-10, 10), B.shipY + 0.5, B.shipZ + rand(-12, 12)), 0xb8a890, 3, 2, 0.8, 0.45);
         if (k > 7) { S.visible = false; B.shipState = 'gone'; }
     }
     U.engines.forEach(e => e.scale.setScalar(0.85 + Math.random() * 0.3));
@@ -4833,11 +5230,10 @@ function stepBattle(K, dt) {
     Pl.ring.rotation.z += dt * (B.shieldOn ? 3 : 0.8); Pl.ring2.rotation.z -= dt * 2;
     Pl.marker.visible = !!B.platformOn && !B.onPlatform;
     Pl.marker.position.y = 6 + Math.sin(B.t * 5) * 0.5; Pl.marker.rotation.y += dt * 2;
-    const calling = B.platformOn && !B.onPlatform;   // a pulsing pillar of light while it's waiting for you
+    const calling = B.platformOn && !B.onPlatform;
     Pl.beam.material.opacity += ((calling ? 0.22 + Math.sin(B.t * 5) * 0.1 : B.shieldOn ? 0.05 : 0) - Pl.beam.material.opacity) * Math.min(1, dt * 4);
     Pl.top.material.opacity = 0.45 + Math.sin(B.t * (calling ? 6 : 2)) * 0.2;
     Pl.shield.material.opacity += ((B.shieldOn ? 0.07 + Math.sin(B.t * 4) * 0.02 : 0) - Pl.shield.material.opacity) * Math.min(1, dt * 3);
-    // where you are, in the kingdom's directions
     const me = K.group.worldToLocal(P.player.position.clone());
     if (B.platformOn && !B.onPlatform && Math.hypot(me.x - B.platX, me.z - B.platZ) < PLAT_R - 0.4) {
         B.onPlatform = true;
@@ -4845,7 +5241,7 @@ function stepBattle(K, dt) {
         P.player.position.set(c.x, terrainH(c.x, c.z) + PLAT_H, c.z);
         P.heading = K.ry + Math.PI;   // facing the field
     }
-    // the king runs to you
+    // the king runs to you, then watches
     const king = K.king;
     if (B.kingRun && !B.kingArrived) {
         const dx = me.x + 2.2 - king.position.x, dz = me.z - 2.2 - king.position.z, d = Math.hypot(dx, dz);
@@ -4854,27 +5250,35 @@ function stepBattle(K, dt) {
         king.position.y = Math.abs(Math.sin(B.t * 11)) * 0.15;
     } else if (B.kingArrived) {
         king.position.y = 0;
-        const tx = B.fighting || B.onPlatform ? 6 : me.x, tz = B.fighting || B.onPlatform ? 60 : me.z;   // watches you, then the battle
-        let want = Math.atan2(-(tx - king.position.x), -(tz - king.position.z)), dl = want - king.rotation.y; dl = Math.atan2(Math.sin(dl), Math.cos(dl));
-        king.rotation.y += dl * Math.min(1, dt * 4);
+        const tx = B.onPlatform ? 6 : me.x, tz = B.onPlatform ? 60 : me.z;
+        turnTo(king, Math.atan2(-(tx - king.position.x), -(tz - king.position.z)), dt * 4);
     }
     // the soldiers and the Void aliens
-    const live = side => B.units.filter(u => u.side === side && (u.state === 'fight' || u.state === 'wait' || u.state === 'retreat' || u.state === 'march'));
-    for (const u of B.units) stepUnit(B, u, dt, live);
-    // shots and flashes
-    B.bolts = B.bolts.filter(b => {
-        b.t += dt;
-        const k = Math.min(1, b.t / b.dur);
-        b.mesh.position.lerpVectors(b.from, b.to, k);
-        if (k < 1) return true;
-        K.group.remove(b.mesh);
-        if (b.hit && b.target.state !== 'dead' && b.target.state !== 'dying') {
-            flash(B, b.to, b.side === 's' ? 0x9ff8ff : 0xc050ff, 1.1, 0.35);
-            if (--b.target.hp <= 0) { b.target.state = 'dying'; b.target.dt = 0; B.kills[b.target.side]++; }
-        } else if (b.side === 'v') flash(B, new THREE.Vector3(b.to.x, B.gy(b.to.x, b.to.z) + 0.3, b.to.z), 0xb040ff, 1.8, 0.5);   // a dark blast on the ground
-        else flash(B, b.to, 0x9ff8ff, 0.5, 0.2);
-        return false;
-    });
+    for (const u of B.units) stepUnit(B, u, dt);
+    separate(B, dt);
+    // the ship's cannons fire at the walls, and the castle's towers fire back at the ship
+    if (B.fighting) {
+        B.shipCd -= dt;
+        if (B.shipCd <= 0) {
+            B.shipCd = rand(2.6, 3.6);
+            const tur = B.turrets[Math.floor(Math.random() * B.turrets.length)];
+            S.updateMatrixWorld(true);
+            const from = K.group.worldToLocal(tur.getWorldPosition(new THREE.Vector3()));
+            const tx = (Math.random() < 0.5 ? -1 : 1) * rand(7, 19), to = new THREE.Vector3(tx, rand(3, 6.5), B.H + 0.9);
+            launch(B, 'shipgun', from, to, null, 'v');
+            flash(B, from, 0xc050ff, 1.4, 0.15); fxLight(B, from, 0xb040ff, 6);
+            B.wallHits.push(to);
+        }
+        B.towerCd -= dt;
+        if (B.towerCd <= 0) {
+            B.towerCd = rand(1.6, 2.6);
+            const tw = B.towers[Math.floor(Math.random() * B.towers.length)];
+            const to = new THREE.Vector3(B.shipX + rand(-4, 4), B.shipY + rand(5, 8), B.shipZ + rand(-8, 6));
+            launch(B, 'cannon', tw.clone(), to, null, 's');
+            flash(B, tw, 0x9ffcff, 1.2, 0.15); fxLight(B, tw, 0x7ff8ff, 5);
+        }
+    }
+    stepShots(B, dt);
     B.flashes = B.flashes.filter(f => {
         f.t += dt;
         const k = f.t / f.dur;
@@ -4884,26 +5288,67 @@ function stepBattle(K, dt) {
         K.group.remove(f.mesh); f.mesh.material.dispose();
         return false;
     });
+    stepFx(B, dt);
 }
-function flash(B, at, color, size, dur, op = 0.9) {
-    const K = sim.planet.kingdom;
-    const m = new THREE.Mesh(B.boltGeo.flash, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false }));
-    m.position.copy(at); K.group.add(m);
-    B.flashes.push({ mesh: m, t: 0, dur, size, op });
+// ship cannon / tower shots leave burning smoke where they hit
+function shotScar(B, type, at) {
+    if (type === 'shipgun') B.fx.emitters.push({ at: at.clone(), until: B.t + 14, every: 0.22, color: 0x2a2430, size: 2.2, fire: true });
+    if (type === 'cannon') B.fx.emitters.push({ at: at.clone(), until: B.shipState === 'landed' ? B.t + 30 : B.t, every: 0.3, color: 0x3a3040, size: 1.8, fire: true, ship: true });
 }
-function stepUnit(B, u, dt, live) {
-    const o = u.obj, K = sim.planet.kingdom;
-    if (u.state === 'hidden' || u.state === 'in' || u.state === 'dead') return;
-    if (u.state === 'dying') {   // soldiers fall over; Void aliens fall and fade away into dark smoke
+// units of the same side don't walk through each other
+function separate(B, dt) {
+    const L = B.units.filter(u => u.obj.visible && u.state !== 'dead' && u.state !== 'dying' && u.state !== 'hidden' && u.state !== 'in');
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) {
+        const a = L[i].obj.position, b = L[j].obj.position, dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz), r = (L[i].big || L[j].big) ? 2.4 : 1.5;
+        if (d < r && d > 0.001) { const p = (r - d) / 2 * Math.min(1, dt * 8) / d; a.x -= dx * p; a.z -= dz * p; b.x += dx * p; b.z += dz * p; }
+    }
+}
+const liveUnits = (B, side) => B.units.filter(u => u.side === side && u.obj.visible && (u.state === 'fight' || u.state === 'wait' || u.state === 'retreat' || u.state === 'march'));
+function nearestFoe(B, u) {
+    let foe = null, bd = 1e9;
+    for (const f of liveUnits(B, u.side === 's' ? 'v' : 's')) { const d = Math.hypot(f.obj.position.x - u.obj.position.x, f.obj.position.z - u.obj.position.z); if (d < bd) { bd = d; foe = f; } }
+    return [foe, bd];
+}
+function moveToward(B, u, tx, tz, speed, dt) {
+    const o = u.obj, dx = tx - o.position.x, dz = tz - o.position.z, d = Math.hypot(dx, dz);
+    if (d < 0.05) return 0;
+    const sp = Math.min(d, speed * dt);
+    o.position.x += dx / d * sp; o.position.z += dz / d * sp;
+    return sp / dt;
+}
+function stepUnit(B, u, dt) {
+    const o = u.obj, ud = o.userData;
+    if (u.state === 'hidden' || u.state === 'in') return;
+    if (u.state === 'dead') return;
+    const gy = B.gy(o.position.x, o.position.z);
+    if (u.state === 'dying') {
         u.dt += dt;
-        const k = Math.min(1, u.dt / 0.7);
-        o.rotation.x = -k * Math.PI / 2 * (u.side === 's' ? 1 : -1);
-        o.position.y = B.gy(o.position.x, o.position.z) + (u.side === 's' ? k * 0.4 : 0);
-        if (u.side === 'v' && u.dt > 0.9) { o.scale.setScalar(Math.max(0.01, 1 - (u.dt - 0.9) * 1.5)); if (Math.random() < 0.3) flash(B, o.position.clone().add(new THREE.Vector3(rand(-1, 1), rand(0, 1), rand(-1, 1))), 0x2a1038, 0.8, 0.6, 0.7); }
-        if (u.side === 'v' && u.dt > 1.6) { o.visible = false; u.state = 'dead'; }
-        if (u.side === 's' && u.dt > 0.8) u.state = 'dead';
+        const k = Math.min(1, u.dt / 0.6), e = k * k * (3 - 2 * k);
+        if (u.push) { o.position.addScaledVector(u.push, dt * 3 * (1 - k)); }
+        if (u.side === 's') {   // knocked flat on their back
+            o.rotation.x = e * 1.45;
+            o.position.y = gy + e * 0.35;
+            pose(u, 'limp', dt);
+            if (u.dt > 0.7) u.state = 'dead';
+        } else {   // slumps forward, then breaks apart into dark smoke and purple sparks
+            o.rotation.x = -e * 0.9;
+            o.position.y = gy;
+            if (u.dt > 0.6) {
+                const f = Math.max(0.01, 1 - (u.dt - 0.6) * 1.1);
+                o.scale.set(u.size * f, u.size * f * f, u.size * f);
+                if (Math.random() < 0.6) fxSmoke(B, o.position.clone().add(new THREE.Vector3(rand(-0.8, 0.8), rand(0.5, 2) * u.size, rand(-0.8, 0.8))), 0x1a0a24, 1.4 * u.size, 1.6, 1.4, 0.6);
+                if (Math.random() < 0.5) fxSparks(B, o.position.clone().add(new THREE.Vector3(0, 1.5 * u.size, 0)), B.MT.sparkV, 2, 3, 0.6);
+            }
+            if (u.dt > 1.5) { o.visible = false; u.state = 'dead'; if (u.big) fxBlast(B, o.position.clone().add(new THREE.Vector3(0, 1.5, 0)), 0xb040ff, 'big'); }
+        }
         return;
     }
+    // knocked back and flinching
+    if (u.push) { o.position.addScaledVector(u.push, dt * 4); u.push.multiplyScalar(Math.exp(-dt * 8)); }
+    if (u.flinch > 0) u.flinch -= dt;
+    if (u.glitch > 0) { u.glitch -= dt; o.position.x += rand(-0.06, 0.06); }
+    if (u.recoil > 0) u.recoil = Math.max(0, u.recoil - dt * 8);
+    let moving = 0;
     if (u.state === 'march' || u.state === 'retreat') {
         if (u.delay > 0) { u.delay -= dt; return; }
         if (!o.visible) {   // comes out of the ship, or out through the gate
@@ -4919,95 +5364,143 @@ function stepUnit(B, u, dt, live) {
                 u.state = B.fighting ? 'fight' : 'wait';
             }
         } else {
-            const sp = Math.min(d, u.speed * dt);
-            o.position.x += dx / d * sp; o.position.z += dz / d * sp;
+            moving = moveToward(B, u, to[0], to[1], u.speed, dt);
             turnTo(o, Math.atan2(-dx, -dz), dt * 8);
-            u.ph += dt * u.speed * 1.6;
         }
-        // on the ramp, you're higher up
-        const rx = B.shipX, inRamp = Math.abs(o.position.x - rx) < 2.4 && o.position.z > B.shipZ - 15.5 && o.position.z < B.shipZ - 7;
-        const gy = B.gy(o.position.x, o.position.z);
-        o.position.y = (inRamp ? Math.max(gy, 3.4 * (o.position.z - (B.shipZ - 15.5)) / 8.5 + B.shipY) : gy) + Math.abs(Math.sin(u.ph)) * 0.12;
-        walkPose(u, Math.sin(u.ph));
     }
     if (u.state === 'wait' && B.fighting) u.state = 'fight';
-    if (u.state === 'wait' || u.state === 'fight' || (u.state === 'retreat' && false)) {
-        o.position.y = B.gy(o.position.x, o.position.z);
-        walkPose(u, 0);
-        const foes = live(u.side === 's' ? 'v' : 's');
-        let foe = null, bd = 1e9;
-        for (const f of foes) { const d = Math.hypot(f.obj.position.x - o.position.x, f.obj.position.z - o.position.z); if (d < bd) { bd = d; foe = f; } }
-        if (foe) turnTo(o, Math.atan2(-(foe.obj.position.x - o.position.x), -(foe.obj.position.z - o.position.z)), dt * 6);
-        else turnTo(o, u.side === 's' ? Math.PI : 0, dt * 3);
-        if (u.side === 's' && B.cheer) { o.position.y += Math.abs(Math.sin(B.t * 7 + u.ph)) * 0.7; return; }
+    const [foe, fd] = nearestFoe(B, u);
+    if (u.state === 'wait' || (u.state === 'fight' && !B.fighting)) {
+        if (foe) turnTo(o, Math.atan2(-(foe.obj.position.x - o.position.x), -(foe.obj.position.z - o.position.z)), dt * 5);
+        if (B.cheer && u.side === 's') { o.position.y = gy + Math.abs(Math.sin(B.t * 7 + u.ph)) * 0.7; pose(u, 'cheer', dt); return; }
+        // soldiers keep firing at the Void as it runs (without hitting anything)
+        if (u.side === 's' && B.over && !u.melee && foe) gunner(B, u, foe, dt, false);
     }
-    // close-range fighters run at the nearest enemy and strike with their glowing weapons
-    if (u.melee) {
-        const w = o.userData.weapon;
-        if (u.swing > 0) {   // the strike: wind up, then swing through
-            u.swing -= dt;
-            const k = 1 - Math.max(0, u.swing) / 0.45;
-            w.rotation.x = w.userData.rest + (k < 0.4 ? 1.1 * (k / 0.4) : 1.1 - 2.6 * ((k - 0.4) / 0.6)) * (u.side === 's' ? -1 : 1);
-        } else w.rotation.x += (w.userData.rest - w.rotation.x) * Math.min(1, dt * 8);
-        if (!(u.state === 'fight' && B.fighting)) return;
-        const foes = live(u.side === 's' ? 'v' : 's');
-        let foe = null, bd = 1e9;
-        for (const f of foes) { const d = Math.hypot(f.obj.position.x - o.position.x, f.obj.position.z - o.position.z); if (d < bd) { bd = d; foe = f; } }
-        if (!foe) return;
-        const dx = foe.obj.position.x - o.position.x, dz = foe.obj.position.z - o.position.z;
-        turnTo(o, Math.atan2(-dx, -dz), dt * 8);
-        if (bd > 2.3) {   // charge
-            const sp = Math.min(bd - 2.2, (u.side === 's' ? 6 : 5) * dt);
-            o.position.x += dx / bd * sp; o.position.z += dz / bd * sp;
-            u.ph += dt * 11; walkPose(u, Math.sin(u.ph));
-            o.position.y = B.gy(o.position.x, o.position.z) + Math.abs(Math.sin(u.ph)) * 0.12;
-            return;
+    if (u.state === 'fight' && B.fighting) {
+        if (u.melee) moving = melee(B, u, foe, fd, dt);
+        else {
+            // gunners hold their spot, sidestepping and slowly pushing forward
+            const adv = u.side === 's' ? Math.min(B.fightT * 0.14, 2.5) : -Math.min(B.fightT * 0.08, 2);
+            const sway = u.kneel ? 0 : Math.sin(B.t * 0.55 + u.ph) * (u.side === 's' ? 1.3 : 2);
+            moving = moveToward(B, u, u.home[0] + sway, u.home[1] + adv, 2.2, dt);
+            if (foe) { turnTo(o, Math.atan2(-(foe.obj.position.x - o.position.x), -(foe.obj.position.z - o.position.z)), dt * 6); gunner(B, u, foe, dt, true); }
         }
-        u.cd -= dt;
-        if (u.cd > 0) return;
-        u.cd = rand(0.8, 1.4); u.swing = 0.45;
-        const left = B.units.filter(x => x.side === 'v' && x.state !== 'dead' && x.state !== 'dying').length;
-        const canDown = u.side === 's' ? left > 3 && B.kills.v < Math.floor(B.fightT / 2) + 1 : B.kills.s < 3 && B.fightT > 4;
-        setTimeout(() => {   // the hit lands partway through the swing
-            if (!sim.planet || !sim.planet.kingdom || sim.planet.kingdom.battle !== B) return;
-            const at = foe.obj.position.clone().add(new THREE.Vector3(0, 1.8, 0)).lerp(o.position.clone().add(new THREE.Vector3(0, 1.8, 0)), 0.4);
-            flash(B, at, u.side === 's' ? 0xbffcff : 0xd070ff, 0.9, 0.25);
-            if (canDown && Math.random() < (u.side === 's' ? 0.45 : 0.3) && foe.state !== 'dead' && foe.state !== 'dying') {
-                if (--foe.hp <= 0) { foe.state = 'dying'; foe.dt = 0; B.kills[foe.side]++; }
-            }
-        }, 200);
+    }
+    // on the ship's ramp, you're higher up
+    const inRamp = Math.abs(o.position.x - B.shipX) < 2.4 && o.position.z > B.shipZ - 15.5 && o.position.z < B.shipZ - 7;
+    u.ph += dt * Math.max(moving, 0) * 1.5;
+    const bob = moving > 0.3 ? Math.abs(Math.sin(u.ph)) * 0.1 : 0;
+    o.position.y = (inRamp ? Math.max(gy, 3.4 * (o.position.z - (B.shipZ - 15.5)) / 8.5 + B.shipY) : gy) + bob - (u.kneel && moving < 0.3 && u.state === 'fight' ? 0.55 : 0);
+    pose(u, moving > 0.3 ? 'run' : u.swing > 0 ? 'swing' : u.state === 'fight' && !u.melee ? 'aim' : 'stand', dt);
+}
+// a gunner: powers up the gun in steps, then fires (a burst for machine guns and spitters)
+function gunner(B, u, foe, dt, real) {
+    const ud = u.obj.userData, type = u.gun, S = SHOTS[type];
+    if (u.burst > 0) {   // in the middle of a burst
+        u.burstT -= dt;
+        if (u.burstT <= 0) { u.burst--; u.burstT = S.gap; fire(B, u, foe, real && canDown(B, u) && Math.random() < S.acc, type); }
+        if (ud.gun) animateGun(ud.gun, 1, dt);
         return;
     }
-    // shooting (soldiers keep firing at the Void aliens as they run away)
-    const shooting = (u.state === 'fight' && B.fighting) || (u.side === 's' && B.over && !B.cheer && u.state !== 'march');
-    if (!shooting) return;
+    if (u.charge >= 0) {
+        u.charge += dt / u.chargeTime;
+        if (ud.gun) animateGun(ud.gun, u.charge, dt);
+        if (u.side === 'v' && u.charge > 0.5 && Math.random() < 0.3) fxSparks(B, muzzleOf(u), type === 'spit' ? B.MT.sparkG : B.MT.sparkV, 1, 1, 0.3);
+        if (u.charge >= 1) {
+            u.charge = -1; u.cd = rand(1.2, 2.4);
+            if (S.burst || S.rings) { u.burst = (S.burst || S.rings) - 1; u.burstT = S.gap; }
+            fire(B, u, foe, real && canDown(B, u) && Math.random() < S.acc, type);
+        }
+        return;
+    }
+    if (ud.gun) animateGun(ud.gun, -1, dt);
     u.cd -= dt;
-    if (u.cd > 0) return;
-    u.cd = rand(1.1, 2.1);
-    const foes = live(u.side === 's' ? 'v' : 's');
-    if (!foes.length) return;
-    const foe = foes[Math.floor(Math.random() * foes.length)];
-    // who can go down: the Void loses steadily (but some always get away), and only a few soldiers fall
-    const left = B.units.filter(x => x.side === 'v' && x.state !== 'dead' && x.state !== 'dying').length;
-    const canDown = u.side === 's'
-        ? B.fighting && left > 3 && B.kills.v < Math.floor(B.fightT / 2) + 1
-        : B.kills.s < 3 && B.fightT > 5;
-    const hit = canDown && Math.random() < (u.side === 's' ? 0.3 : 0.2);
-    const from = o.position.clone().add(new THREE.Vector3(-Math.sin(o.rotation.y) * 1.2, u.side === 's' ? 1.8 : 1.4, -Math.cos(o.rotation.y) * 1.2));
-    const to = foe.obj.position.clone().add(new THREE.Vector3(0, 1.6, 0));
-    if (!hit) to.add(new THREE.Vector3(rand(-2.5, 2.5), rand(-1.5, 1.5), rand(-2.5, 2.5)));
-    const mesh = new THREE.Mesh(B.boltGeo[u.side], B.boltMat[u.side]);
-    if (u.side === 's') mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
-    mesh.position.copy(from);
-    K.group.add(mesh);
-    flash(B, from, u.side === 's' ? 0x9ff8ff : 0xc050ff, 0.35, 0.12);
-    B.bolts.push({ mesh, from, to, t: 0, dur: from.distanceTo(to) / (u.side === 's' ? 75 : 32), hit, target: foe, side: u.side });
+    if (u.cd <= 0) u.charge = 0;   // start powering up
+}
+// close-range fighters run at the nearest enemy, circle and strike
+function melee(B, u, foe, fd, dt) {
+    if (!foe) return 0;
+    const o = u.obj, dx = foe.obj.position.x - o.position.x, dz = foe.obj.position.z - o.position.z, reach = u.big || foe.big ? 3 : 2.3;
+    turnTo(o, Math.atan2(-dx, -dz), dt * 9);
+    if (u.swing > 0) {
+        u.swing -= dt;
+        if (!u.struck && u.swing < 0.22) {   // the hit lands partway through the swing
+            u.struck = true;
+            const at = foe.obj.position.clone().lerp(o.position, 0.45).add(new THREE.Vector3(0, 1.8 * Math.max(u.size, 1), 0));
+            fxSparks(B, at, u.side === 's' ? B.MT.sparkS : B.MT.sparkV, 10, 7, 0.35);
+            flash(B, at, u.side === 's' ? 0xbffcff : 0xd070ff, 0.9, 0.2); fxLight(B, at, u.side === 's' ? 0x7ff8ff : 0xb040ff, 3);
+            foe.flinch = 0.3;
+            if (canDown(B, u) && Math.random() < (u.side === 's' ? 0.5 : 0.3)) hurt(B, foe, u.big ? 2 : 1, new THREE.Vector3(dx, 0, dz).normalize(), 'melee');
+        }
+        return 0;
+    }
+    if (fd > reach + 0.2) return moveToward(B, u, foe.obj.position.x - dx / fd * reach, foe.obj.position.z - dz / fd * reach, u.big ? 4.5 : 6, dt);   // charge
+    // circle around them a little between strikes
+    const side = Math.sin(B.t * 0.9 + u.ph) > 0 ? 1 : -1;
+    const sp = moveToward(B, u, o.position.x - dz / fd * side * 0.6, o.position.z + dx / fd * side * 0.6, 1.2, dt);
+    u.cd -= dt;
+    if (u.cd <= 0) { u.cd = rand(0.7, 1.3) * (u.big ? 1.4 : 1); u.swing = 0.5; u.struck = false; }
+    return sp;
 }
 function turnTo(o, want, k) { let dl = want - o.rotation.y; dl = Math.atan2(Math.sin(dl), Math.cos(dl)); o.rotation.y += dl * Math.min(1, k); }
-function walkPose(u, s) {
-    const ud = u.obj.userData;
-    if (ud.legs) ud.legs.forEach((l, i) => l.rotation.x = (i ? s : -s) * 0.5);
-    if (ud.arms) ud.arms.forEach((a, i) => a.rotation.x = (i ? -s : s) * 0.4 - (u.side === 'v' ? 0.3 : 0));
+// body poses: run, stand, aim (gun up), swing (a big strike), cheer, limp
+function pose(u, mode, dt) {
+    const ud = u.obj.userData, k = Math.min(1, dt * 12), L = (o, ax, v) => { o.rotation[ax] += (v - o.rotation[ax]) * k; };
+    const s = Math.sin(u.ph), flinch = u.flinch > 0 ? u.flinch / 0.3 : 0;
+    if (u.side === 's') {
+        const [hl, hr] = ud.legs, [kl, kr] = ud.knees, [al, ar] = ud.arms, body = ud.body, gun = !!ud.gun;
+        const kneel = u.kneel && mode === 'aim';
+        if (mode === 'run') { L(hl, 'x', -s * 0.8); L(hr, 'x', s * 0.8); L(kl, 'x', Math.max(0, s) * 1.1); L(kr, 'x', Math.max(0, -s) * 1.1); L(body, 'x', -0.15); }
+        else if (kneel) { L(hl, 'x', -1.45); L(kl, 'x', 1.5); L(hr, 'x', 0.15); L(kr, 'x', 1.6); L(body, 'x', -0.05); }
+        else if (mode === 'limp') { L(hl, 'x', -0.3); L(hr, 'x', -0.1); L(kl, 'x', 0.4); L(kr, 'x', 0.2); }
+        else { L(hl, 'x', -0.08); L(hr, 'x', 0.08); L(kl, 'x', 0.12); L(kr, 'x', 0.12); L(body, 'x', mode === 'swing' ? -0.2 : 0); }
+        body.rotation.x += flinch * 0.4;
+        if (gun) {   // both hands on the gun, raised to the shoulder when aiming
+            const up = mode === 'aim' || mode === 'stand' || mode === 'run' ? 1 : 0;
+            L(ar, 'x', 1.15 * up); L(ar, 'z', -0.32 * up); L(al, 'x', 1.3 * up); L(al, 'z', 0.55 * up);
+            ud.gun.position.z = -0.62 + (u.recoil || 0) * 0.18;
+            if (mode === 'cheer') { L(ar, 'x', 2.9); L(al, 'x', 2.9); }
+        } else {
+            if (mode === 'swing') {   // wind up high, then bring it down hard
+                const t = 1 - Math.max(0, u.swing) / 0.5;
+                ar.rotation.x = ud.kind === 'spear' ? (t < 0.45 ? 0.6 + t * 1.5 : 1.6) : (t < 0.45 ? 0.4 + t / 0.45 * 2.6 : 3.0 - (t - 0.45) / 0.55 * 2.4);
+                if (ud.kind === 'spear') u.obj.position.add(new THREE.Vector3(-Math.sin(u.obj.rotation.y), 0, -Math.cos(u.obj.rotation.y)).multiplyScalar(t > 0.45 && t < 0.7 ? dt * 6 : 0));   // lunge
+                L(al, 'x', 0.8);
+            } else if (mode === 'cheer') { L(ar, 'x', 3); L(al, 'x', 2.8); }
+            else if (mode === 'run') { L(ar, 'x', ud.kind === 'spear' ? 1.3 : 0.9); L(al, 'x', -s * 0.6); }
+            else { L(ar, 'x', ud.kind === 'spear' ? 1.25 : 0.7); L(al, 'x', 0.5); }
+        }
+    } else {   // Void aliens
+        const [hl, hr] = ud.legs, [al, ar] = ud.arms;
+        if (mode === 'run') { L(hl, 'x', -s * 0.7); L(hr, 'x', s * 0.7); L(al, 'x', s * 0.6); }
+        else { L(hl, 'x', -0.1); L(hr, 'x', 0.1); }
+        if (mode === 'swing') {
+            const t = 1 - Math.max(0, u.swing) / 0.5;
+            ar.rotation.x = t < 0.45 ? 0.3 + t / 0.45 * 2.5 : 2.8 - (t - 0.45) / 0.55 * 2.5;
+            al.rotation.x = 1.2;
+        } else if (u.charge >= 0 && ud.kind !== 'spit') { L(ar, 'x', 0.4 + u.charge * 1.0); L(al, 'x', 0.3); }   // raising it to throw or fire
+        else if (mode === 'aim') { L(ar, 'x', 0.5); L(al, 'x', 0.3); }
+        else if (mode !== 'run') { L(ar, 'x', 0.2); L(al, 'x', 0.2); }
+        else L(ar, 'x', -s * 0.6);
+        if (ud.kind === 'spit' && u.charge >= 0) u.obj.rotation.x = -u.charge * 0.25; else if (u.state !== 'dying') u.obj.rotation.x = flinch * 0.35;
+    }
+}
+
+// the movie camera during the 20-second battle: a new shot every 4 seconds
+function battleCam(B) {
+    const i = Math.min(4, Math.floor(B.fightT / 4)), t = B.fightT - i * 4, H = B.H, V = (x, y, z) => B.L2W(x, y, z);
+    const cut = i !== B.camShot; B.camShot = i;
+    let pos, look;
+    if (i === 0) { pos = V(-4 + t * 0.4, 5, H + 8); look = V(6, 2.5, H + 34); }   // over the soldiers' shoulders
+    else if (i === 1) { pos = V(-21, 1.8, H + 21 + t * 0.5); look = V(8, 2.2, H + 27); }   // low, from the side
+    else if (i === 2) {   // in close, following the fighting up front
+        const m = B.units.filter(u => u.melee && u.obj.visible && u.state === 'fight');
+        const c = m.length ? m.reduce((a, u) => a.add(u.obj.position), new THREE.Vector3()).divideScalar(m.length) : new THREE.Vector3(4, 0, H + 26);
+        pos = V(c.x - 10 + t * 0.6, 4.5, c.z - 5); look = V(c.x, 1.8, c.z);
+    }
+    else if (i === 3) { pos = V(20 - t * 0.5, 6, H + 47); look = V(-2, 2, H + 18); }   // from behind the Void, looking at the kingdom
+    else { pos = V(-30, 19 - t * 0.6, H + 28); look = V(4, 1, H + 28); }   // high and wide
+    return { pos, look, cut };
 }
 
 // ============================================================
