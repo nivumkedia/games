@@ -134,6 +134,9 @@ button { font-family:inherit; cursor:pointer; }
 // if (THING /=CAUSE), then  + next line                    /= means "is" / "becomes"
 // if else                   + next line                    when the if isn't true
 // re.a(loop), 5a  /  of a:  /  <tab>a=WHAT TO REPEAT       a loop; I = forever
+// NAME(.j'_join_'); (PART)                                joins: dino_ + 1 = the variable dino_1,
+//                                                          or "Hello "(.j'_join_'); (name) = Hello Niv
+// NAME=(VALUE)                                            changes a variable: number=(.math(number+1))
 // A variable can also go inside writing in parentheses: "Score: (score)".
 
 class CodeError extends Error { constructor(msg, line) { super(msg); this.line = line; } }
@@ -191,9 +194,11 @@ function parseOne(lines, i) {
     if ((m = t.match(/^set var\.name\(\s*"([^"]*)"\s*\)\s*to\s+var\.\((.*)\)$/))) {
         const name = m[1].trim();
         if (!/^[A-Za-z_][\w]*$/.test(name)) throw new CodeError('A variable name has to be one word of letters and numbers (no spaces), starting with a letter.', n);
-        if (!/^\s*(".*"|\.math\(.*\))\s*$/.test(m[2])) throw new CodeError('Put the inside of the variable in quotes, like var.("10"), or use var.(.math(...)).', n);
+        if (!/^\s*(".*"|\.math\(.*\))\s*$/.test(m[2]) && !m[2].includes("(.j'_join_');")) throw new CodeError('Put the inside of the variable in quotes, like var.("10"), or use var.(.math(...)).', n);
         return [{ type: 'set', name, value: m[2], n }, i + 1];
     }
+    if ((m = t.match(/^([A-Za-z_]\w*)\s*=\s*\((.*)\)$/))) return [{ type: 'set', name: m[1], value: m[2], n }, i + 1];
+    if (/^[A-Za-z_]\w*\s*=/.test(t)) throw new CodeError(`Put the new value in brackets, like  ${t.split('=')[0].trim()}=(.math(${t.split('=')[0].trim()}+1))`, n);
     if (/^set\b/.test(t)) throw new CodeError('A variable looks like this:  set var.name("score") to var.("0")', n);
     if (/^\.math\(.*\)$/.test(t)) throw new CodeError('Do something with the math answer: save it in a variable, or write it on screen.', n);
     throw new CodeError(`CodeLab doesn't know "${t.length > 40 ? t.slice(0, 40) + '…' : t}".`, n);
@@ -260,10 +265,32 @@ function doMath(expr, n) {
     if (p < toks.length) bad();
     return v;
 }
-// a value: "text", a number, a variable, or .math(...)
+// joining: FIRST(.j'_join_'); (NEXT)(.j'_join_'); (NEXT)...
+// A plain word first (like dino_) builds a variable's name: dino_ + 1 gives what's inside dino_1.
+// Words in quotes first just join words: "Hello "(.j'_join_'); (name) gives Hello Niv.
+const JOIN = "(.j'_join_');";
+function evalJoin(s, n) {
+    const parts = s.split(JOIN), first = parts[0].trim();
+    let text, building = false;
+    if (/^"(.*)"$/.test(first)) text = fillIn(first.slice(1, -1), n);
+    else if (/^[A-Za-z_]\w*$/.test(first)) { text = first; building = true; }
+    else if (!first) throw new CodeError(`Put something before (.j'_join_');`, n);
+    else text = show(evalValue(first, n));
+    for (const part of parts.slice(1)) {
+        const p = part.trim();
+        if (!p.startsWith('(') || !p.endsWith(')')) throw new CodeError(`After (.j'_join_'); put the next part in brackets, like (.j'_join_'); (number)`, n);
+        text += show(evalValue(p.slice(1, -1), n));
+    }
+    if (!building) return text;
+    if (text in vars) return vars[text];
+    if (first in vars) return show(vars[first]) + text.slice(first.length);   // a variable joined with more words
+    throw new CodeError(`There's no variable called "${text}".`, n);
+}
+// a value: "text", a number, a variable, joined parts, or .math(...)
 function evalValue(src, n) {
     const s = src.trim();
     let m;
+    if (s.includes(JOIN)) return evalJoin(s, n);
     if ((m = s.match(/^"(.*)"$/))) return fillIn(m[1], n);
     if ((m = s.match(/^\.math\((.*)\)$/))) return doMath(m[1], n);
     if (/^-?\d+(\.\d+)?$/.test(s)) return +s;
@@ -437,6 +464,7 @@ function colorCode(s) {
         return esc(bit)
             .replace(/\b(write on|screen|set|var\.name|to|var\.|if else|if|then)\b|(var\.)/g, '<span class="k">$&</span>')
             .replace(/\.math/g, '<span class="m">.math</span>')
+            .replace(/\.j&#39;_join_&#39;|\.j'_join_'/g, '<span class="m">$&</span>')
             .replace(/(\/=)/g, '<span class="m">$1</span>')
             .replace(/^(\s*)(re\.[A-Za-z]|of [A-Za-z]:|[A-Za-z]=)/, '$1<span class="l">$2</span>')
             .replace(/\b(\d+)\b/g, '<span class="n">$1</span>');
@@ -471,7 +499,8 @@ const SNIPPETS = [
     { text: 'if else', tip: 'when the if isn\'t true' },
     { text: 're.a(loop), 5a\nof a:\n\ta=|', tip: 'repeat 5 times' },
     { text: 're.a(loop), Ia\nof a:\n\ta=|', tip: 'repeat forever' },
-    { text: '//|//', tip: 'a note' }
+    { text: '//|//', tip: 'a note' },
+    { text: "(.j'_join_'); (|)", tip: 'join' }
 ];
 let suggList = [], suggOn = 0, suggHidden = false;
 function lineAt() {
@@ -483,6 +512,8 @@ function lineAt() {
 function typed() {
     const L = lineAt();
     if (L.after.trim() || code.selectionStart !== code.selectionEnd) return null;
+    const j = L.text.match(/\(?\.j[\w']*$|\(\.$/);                 // starting a join
+    if (j) return { word: j[0], join: true };
     const m = L.text.match(/^(\s*(?:[A-Za-z]=)?)(.*)$/);
     let word = m[2];
     // inside a set's var.( ... ) or write on screen( ... ): offer .math and variable names
@@ -494,6 +525,8 @@ function findSugg() {
     const t = typed();
     if (!t || !t.word) return [];
     const w = t.word.toLowerCase();
+    if (/^[A-Za-z_]\w*=\(?$/.test(t.word)) return [{ text: t.word.replace(/\($/, '') + '(.math(|))', tip: 'change with math', cut: t.word.length }];
+    if (t.join) return [{ text: "(.j'_join_'); (|)", tip: 'join', cut: t.word.length }];
     if (t.inside) {
         const names = Object.keys(knownVars()).filter(v => v.toLowerCase().startsWith(w) && v.toLowerCase() !== w);
         const out = names.map(v => ({ text: v + '|', tip: 'variable', cut: t.word.length }));
@@ -582,8 +615,10 @@ const GUIDE = [
     ['Comment', '//this is a note//', 'A note for you. It doesn\'t run.'],
     ['Make a variable', 'set var.name("score") to var.("0")', 'Saves a number or words under a name.'],
     ['Math', 'set var.name("score") to var.(.math(score + 1))', '.math( ) does + - * / with numbers and variables. Nothing goes in front of it.'],
+    ['Change a variable', 'number=(.math(number+1))', 'A quicker way to give a variable a new value. The new value goes in brackets.'],
     ['If', 'if (score /=10), then\nwrite on screen("You win!")', '/= means "is". What to do goes on the next line.'],
     ['If else', 'if (score /=10), then\nwrite on screen("You win!")\nif else\nwrite on screen("Keep trying!")', 'What to do when the if isn\'t true.'],
+    ['Join', 'write on screen(dino_(.j\'_join_\'); (.math(number+1)))', 'Joins parts together. A plain word first builds a variable\'s name: dino_ + 1 = dino_1. Words in quotes first join words: "Hello "(.j\'_join_\'); (name)'],
     ['Loop', 're.a(loop), 5a\nof a:\n\ta=write on screen("Hi!")', 'Repeats 5 times. Use I instead of 5 to repeat forever. Each line to repeat starts with a tab and a=.']
 ];
 guide.innerHTML = '<h3><span>📖 THE CODELAB LANGUAGE</span></h3>' + GUIDE.map(([t, ex, p], i) =>
