@@ -521,6 +521,34 @@ body {
 .wb-x { position: absolute; top: 2px; right: 4px; background: none; border: none; color: #ffb0c0; cursor: pointer; font-size: 12px; }
 .wb-plus { font-weight: 900; font-size: 20px; color: #ffcf4a; }
 .wb-tool.two:not(.full) span { font-size: 9px; }
+#lgDiagram { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; background: rgba(8, 10, 24, 0.7); }
+#lgDiagram.show { display: flex; animation: tutPop 0.3s ease-out; }
+.lg-paper { width: min(1000px, 95vw); max-height: 94vh; overflow: auto; padding: 16px 22px 12px; border-radius: 10px; color: #e8f0ff; background: #1e4a8a; border: 3px solid #a8c8ff; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); font-family: 'Courier New', monospace; }
+.lg-title { text-align: center; font-size: 24px; font-weight: bold; letter-spacing: 0.12em; margin-bottom: 6px; }
+.lg-title span { font-size: 13px; letter-spacing: 0.04em; color: #ffcf4a; }
+.lg-svg { width: 100%; height: auto; display: block; border: 1px solid #5a8ad0; }
+.lg-n { font: bold 15px 'Courier New', monospace; fill: #fff; text-anchor: middle; }
+.lg-s { font: bold 10px 'Courier New', monospace; fill: #cfe0ff; text-anchor: middle; letter-spacing: 1px; }
+.lg-steps { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px 14px; margin-top: 10px; }
+.lg-step b { color: #ffcf4a; font-size: 14px; }
+.lg-step p { margin: 2px 0 0; font-size: 12.5px; line-height: 1.35; font-family: sans-serif; }
+.lg-close { text-align: center; margin-top: 8px; font-size: 12px; color: #a8c8ff; }
+#gunPanel { position: fixed; right: 18px; bottom: 18px; z-index: 30; display: none; padding: 8px 10px; border-radius: 12px; background: rgba(14, 18, 34, 0.9); border: 2px solid #ff6a5a; color: #fff; font-family: sans-serif; width: 430px; user-select: none; }
+#gunPanel.show { display: block; }
+.gp-title { font-size: 11px; font-weight: 900; letter-spacing: 0.12em; color: #ffb0a8; margin-bottom: 4px; }
+.gp-row { display: flex; gap: 6px; }
+.gp-c { flex: 1; text-align: center; cursor: pointer; border-radius: 8px; padding: 3px 0; border: 2px solid transparent; }
+.gp-c:hover { background: rgba(255, 255, 255, 0.07); }
+.gp-c.sel { border-color: #ffcf4a; background: rgba(255, 207, 74, 0.15); }
+.gp-c svg { width: 46px; height: 46px; }
+.gp-n { font-size: 10px; font-weight: 700; }
+.gp-v { font-size: 10px; color: #aab; }
+.gp-heat { position: relative; height: 12px; margin-top: 6px; border-radius: 6px; background: #2a2e44; overflow: hidden; }
+.gp-heatbar { height: 100%; background: linear-gradient(90deg, #ffcf4a, #ff5030); }
+.gp-heatbar.over { background: #ff2020; }
+.gp-heat span { position: absolute; inset: 0; font-size: 9px; font-weight: 900; letter-spacing: 0.1em; text-align: center; line-height: 12px; }
+.gp-tip { margin-top: 5px; font-size: 11px; color: #d8dcf0; line-height: 1.35; }
+.gp-tip b { color: #ffcf4a; }
 #kingMap { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; background: rgba(8, 10, 24, 0.7); }
 #kingMap.show { display: flex; animation: tutPop 0.3s ease-out; }
 .km-paper { width: min(980px, 94vw); max-height: 92vh; overflow: auto; padding: 18px 24px 14px; border-radius: 10px; color: #3a2814; font-family: Georgia, serif;
@@ -2099,6 +2127,7 @@ addEventListener('keydown', e => {
     if (chal.dying || sim.cut) { e.preventDefault(); return; }   // no flying while the ship blows up (or in a cutscene)
     // (Return and Space would otherwise also "press" whatever button was clicked last, like TRY IT!)
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Enter'].includes(e.key)) e.preventDefault();
+    if (gunKey(e)) { e.preventDefault(); return; }   // the laser gun: turning a circle
     if (e.key === 'Escape') { if (inv.open) { closeInv(); return; } if (!sim.challenge || tabletTry) closeSim(); return; }
     if (e.key === 'Shift' && !simKeys.Shift) { shiftDownAt = performance.now(); shiftUsed = false; }
     if (e.key.startsWith('Arrow') && simKeys.Shift) shiftUsed = true;
@@ -2221,6 +2250,7 @@ const MAX_SPEED = 600;   // top speed with A
 function stepSim(dt, t) {
     voidCheck(dt);
     storyPlanetCheck(dt);
+    stepLaser(dt);
     if (sim.challenge && chal.dying && chal.boom) { stepDeath(dt, t); return; }
     if (sim.world === 'planet' && (sim.planet.onFoot || sim.planet.state !== 'fly')) { stepPlanet(dt, t); return; }
     const { ship, model, vel, spin, camera } = sim;
@@ -2696,6 +2726,7 @@ function updatePlanetPrompt() {
         else if (npc) setPrompt(`Press <b>T</b> to talk to ${npc.name}`);
         else if (item || nearestTarget()) setPrompt([item && `Press <b>C</b> to collect: ${ITEMS[item.id].name}`, nearestTarget() && targetPrompt(nearestTarget())].filter(Boolean).join('<br>'));
         else if (nearShip()) setPrompt('Press <b>E</b> to get in · <b>R</b> to get in and take off');
+        else if (inv.equip === 'lasergun') setPrompt('Laser gun: <b>S</b> to shoot · click a circle on the gun panel, then the arrow keys turn it');
         else setPrompt('');
         return;
     }
@@ -2939,7 +2970,7 @@ function stepPlanet(dt, t) {
 // on foot: ↑↓ walk, ←→ turn, Shift to run, Space to jump
 function stepWalk(dt, t, L, R, U, Dn) {
     const P = sim.planet, pl = P.player, { camera } = sim;
-    const talking = !!P.talk || inv.open || P.locked || swordOut();   // stand still while talking, looking in your inventory, when your keys are off, or with your sword out
+    const talking = !!P.talk || inv.open || P.locked || swordOut() || gunAiming();   // stand still while talking, looking in your inventory, when your keys are off, or with your sword out
     if (!talking) P.heading += (L - R) * 2.4 * dt;
     const run = simKeys.Shift ? 2 : 1;
     const input = talking ? 0 : (U - Dn);
@@ -3381,11 +3412,145 @@ const WORK_ACTIONS = [
     { id: 'fold',     name: 'Fold',     tool: 'no',   tip: 'Fold it' }
 ];
 const nm = id => ITEMS[id].name;
+// ----- the Rotating Laser Gun: its parts (made on Planet-M, from the diagram Tigo gives you) -----
+const CIRC = { circ1: ['Distance', '#5fd4ff'], circ2: ['Power', '#ff6a5a'], circ3: ['Beam Width', '#6ae07a'], circ4: ['Burst', '#ffb040'], circ5: ['Speed', '#c88aff'] };
+const LZ = {   // little drawing helpers for the icons
+    metal: (x, y, w, h, r = 2) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="#a8b4c8" stroke="#3c4458" stroke-width="2"/>`,
+    tri: (t) => `<g transform="${t}"><path d="M20 6 L34 32 L6 32 Z" fill="#a8b4c8" stroke="#3c4458" stroke-width="2" stroke-linejoin="round"/><path d="M20 12 L22 26" stroke="#7fe8ff" stroke-width="1.5"/></g>`,
+    ring: (dots, col, extra = '') => `<circle cx="20" cy="20" r="12" fill="none" stroke="#3c4458" stroke-width="8"/><circle cx="20" cy="20" r="12" fill="none" stroke="${col || '#a8b4c8'}" stroke-width="5"/>`
+        + dots.map((c, i) => { const a = -Math.PI / 2 + i * Math.PI * 2 / Math.max(5, dots.length); return `<circle cx="${20 + Math.cos(a) * 12}" cy="${20 + Math.sin(a) * 12}" r="2.6" fill="${c}" stroke="#3c4458" stroke-width="1"/>`; }).join('') + extra,
+    lens: (cx, cy, r) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#bfeaff" fill-opacity="0.85" stroke="#4a8ab0" stroke-width="1.6"/><path d="M${cx - r * 0.5} ${cy - r * 0.3} Q${cx - r * 0.2} ${cy - r * 0.7} ${cx + r * 0.3} ${cy - r * 0.55}" stroke="#fff" stroke-width="1.4" fill="none"/>`,
+    gun: (n) => {   // the laser gun, with n of its 10 last parts on (n = 10: finished)
+        let s = '<rect x="4" y="15" width="12" height="11" rx="2" fill="#5a6478" stroke="#1e2230" stroke-width="2"/><path d="M8 19 L12 15 L12 23 Z" fill="#7fe8ff"/>'   // core and chamber
+            + '<rect x="15" y="17" width="21" height="7" rx="2" fill="#a8b4c8" stroke="#1e2230" stroke-width="2"/>';   // barrel
+        if (n >= 1) s += '<circle cx="10" cy="30" r="2.6" fill="#e8433a" stroke="#1e2230" stroke-width="1.2"/>';
+        if (n >= 2) s += '<path d="M10 26 L9 36" stroke="#2e2e3c" stroke-width="3" stroke-linecap="round"/>';
+        for (let k = 0; k < 3; k++) if (n >= 3 + k) s += `<rect x="${5 + k * 4}" y="9" width="2.4" height="6" fill="#ecd6d4" stroke="#8a6a70" stroke-width="1"/>`;
+        for (let k = 0; k < 5; k++) if (n >= 6 + k) s += `<rect x="${17 + k * 3.8}" y="15.5" width="2.6" height="10" rx="1" fill="${Object.values(CIRC)[k][1]}" stroke="#1e2230" stroke-width="1"/>`;
+        if (n >= 10) s += '<circle cx="37" cy="20.5" r="1.8" fill="#ff5050"/>';
+        return s;
+    }
+};
+Object.assign(ITEMS, {
+    bigcrystal:   { name: 'Merged Crystals', svg: icG('translate(-5 2) scale(0.85)', IC.crystal) + icG('translate(11 4) scale(0.8)', IC.crystal) },
+    lcore:        { name: 'Energy Core', svg: '<circle cx="20" cy="20" r="15" fill="#0c2a3a" stroke="#7ff8ff" stroke-width="2"/><circle cx="20" cy="20" r="11" fill="#7fe8ff" opacity="0.25"/>' + icG('translate(8 7) scale(0.6)', IC.crystal) + '<circle cx="20" cy="20" r="15" fill="none" stroke="#ffffff" stroke-width="0.8" stroke-dasharray="2 3"/>' },
+    cmetal:       { name: 'Crystal Metal', svg: LZ.metal(5, 12, 30, 16) + '<path d="M12 16 L15 22 L18 16 Z M24 18 L27 24 L30 18 Z" fill="#7fe8ff" stroke="#1a6f8a" stroke-width="1"/>' },
+    trislab:      { name: 'Triangular Slab', svg: LZ.tri('') },
+    slabs2:       { name: '2 Triangular Slabs', svg: LZ.tri('translate(-6 0) scale(0.85)') + LZ.tri('translate(12 4) scale(0.8)') },
+    slabs3:       { name: '3 Triangular Slabs', svg: LZ.tri('translate(-6 6) scale(0.7)') + LZ.tri('translate(14 6) scale(0.7)') + LZ.tri('translate(5 -2) scale(0.7)') },
+    pyramid:      { name: 'Metal Pyramid', svg: '<path d="M20 5 L35 33 L20 37 L5 33 Z" fill="#a8b4c8" stroke="#3c4458" stroke-width="2" stroke-linejoin="round"/><path d="M20 5 L20 37" stroke="#3c4458" stroke-width="2"/><path d="M20 5 L35 33 L20 37 Z" fill="#7a8498"/>' },
+    chamberheart: { name: 'Chamber Heart', svg: LZ.metal(9, 26, 22, 8) + icG('translate(8 -3) scale(0.6)', IC.crystal) },
+    chamber:      { name: 'Charging Chamber', svg: '<path d="M20 5 L35 33 L20 37 L5 33 Z" fill="#a8b4c8" stroke="#3c4458" stroke-width="2" stroke-linejoin="round"/><path d="M20 5 L35 33 L20 37 Z" fill="#7a8498"/><circle cx="20" cy="26" r="5" fill="#7fe8ff" stroke="#fff" stroke-width="1"/><path d="M20 5 L20 37" stroke="#3c4458" stroke-width="2"/>' },
+    mpiece:       { name: 'Metal Piece', svg: [[10, 24], [22, 28], [17, 13], [29, 17]].map(([x, y]) => `<path d="M${x - 5} ${y} L${x - 1} ${y - 5} L${x + 5} ${y - 3} L${x + 3} ${y + 4} Z" fill="#a8b4c8" stroke="#3c4458" stroke-width="1.6"/>`).join('') },
+    button:       { name: 'Metal Button', svg: '<ellipse cx="20" cy="26" rx="14" ry="6" fill="#5a6478" stroke="#1e2230" stroke-width="2"/><rect x="9" y="17" width="22" height="9" fill="#a8b4c8"/><ellipse cx="20" cy="17" rx="11" ry="5" fill="#d8e0ec" stroke="#3c4458" stroke-width="2"/><path d="M9 17 V26 M31 17 V26" stroke="#3c4458" stroke-width="2"/>' },
+    flintrod:     { name: 'Flint Rod', svg: '<path d="M8 33 L32 7" stroke="#15151f" stroke-width="7" stroke-linecap="round"/><path d="M8 33 L32 7" stroke="#4a4a5c" stroke-width="4" stroke-linecap="round"/><path d="M14 25 L19 20" stroke="#8a8aa8" stroke-width="1.4"/>' },
+    cylinder:     { name: 'Metal Cylinder', svg: '<rect x="6" y="13" width="28" height="14" fill="#a8b4c8" stroke="#3c4458" stroke-width="2"/><ellipse cx="34" cy="20" rx="3.5" ry="7" fill="#c8d0dc" stroke="#3c4458" stroke-width="2"/><ellipse cx="6" cy="20" rx="3.5" ry="7" fill="#a8b4c8" stroke="#3c4458" stroke-width="2"/>' },
+    tube:         { name: 'Metal Tube', svg: '<rect x="6" y="13" width="28" height="14" fill="#a8b4c8" stroke="#3c4458" stroke-width="2"/><ellipse cx="34" cy="20" rx="3.5" ry="7" fill="#c8d0dc" stroke="#3c4458" stroke-width="2"/><ellipse cx="34" cy="20" rx="1.8" ry="3.6" fill="#1e2230"/><ellipse cx="6" cy="20" rx="3.5" ry="7" fill="#a8b4c8" stroke="#3c4458" stroke-width="2"/>' },
+    ring:         { name: 'Metal Ring', svg: LZ.ring([]) },
+    qchunk:       { name: 'Quartzite Chunk', svg: '<path d="M6 26 L10 12 L22 7 L33 13 L34 27 L22 33 Z" fill="#ecd6d4" stroke="#8a6a70" stroke-width="2" stroke-linejoin="round"/><path d="M10 12 L20 18 L33 13 M20 18 L22 33" stroke="#c8a8a8" stroke-width="1.4" fill="none"/><circle cx="15" cy="22" r="1" fill="#fff"/><circle cx="27" cy="20" r="1" fill="#fff"/>' },
+    fin:          { name: 'Cooling Fin', svg: '<path d="M6 30 L30 8 L34 12 L10 34 Z" fill="#ecd6d4" stroke="#8a6a70" stroke-width="2" stroke-linejoin="round"/><path d="M12 28 L28 13 M16 30 L31 16" stroke="#c8a8a8" stroke-width="1.2"/>' },
+    lens:         { name: 'Lens', svg: LZ.lens(20, 20, 13) },
+    cpiece:       { name: 'Crystal Piece', svg: [[11, 26], [22, 29], [16, 14], [28, 17]].map(([x, y]) => `<path d="M${x} ${y - 6} L${x + 3.5} ${y} L${x} ${y + 5} L${x - 3.5} ${y} Z" fill="#7fe8ff" stroke="#1a6f8a" stroke-width="1.4"/>`).join('') },
+    cring:        { name: 'Crystal Ring', svg: LZ.ring(['#7fe8ff', '#7fe8ff', '#7fe8ff', '#7fe8ff', '#7fe8ff']) },
+    ringq1:       { name: 'Ring + 1 Quartzite', svg: LZ.ring(['#ecd6d4']) },
+    ringq3:       { name: 'Ring + 3 Quartzite', svg: LZ.ring(['#ecd6d4', '#ecd6d4', '#ecd6d4']) },
+    circ1:        { name: 'Distance Circle', svg: LZ.ring(['#7fe8ff', '#7fe8ff', '#7fe8ff', '#7fe8ff', '#7fe8ff'], CIRC.circ1[1], LZ.lens(20, 20, 7)) },
+    circ2:        { name: 'Power Circle', svg: LZ.ring(['#ecd6d4', '#ecd6d4', '#ecd6d4', '#ecd6d4'], CIRC.circ2[1]) },
+    circ3:        { name: 'Beam Width Circle', svg: LZ.ring(['#ecd6d4', '#ecd6d4', '#ecd6d4'], CIRC.circ3[1], LZ.lens(20, 20, 7)) },
+    circ4:        { name: 'Burst Circle', svg: LZ.ring(['#ecd6d4', '#ecd6d4'], CIRC.circ4[1]) },
+    circ5:        { name: 'Speed Circle', svg: LZ.ring(['#ecd6d4'], CIRC.circ5[1], LZ.lens(20, 20, 7)) },
+    gunbody:      { name: 'Gun Body', svg: '<rect x="6" y="13" width="20" height="15" rx="3" fill="#5a6478" stroke="#1e2230" stroke-width="2"/><path d="M12 18 L19 13 L19 28 Z" fill="#7fe8ff"/><circle cx="12" cy="20.5" r="3" fill="#7fe8ff" stroke="#fff" stroke-width="0.8"/>' },
+    lasergun:     { name: 'Rotating Laser Gun', svg: LZ.gun(10) },
+    lgdiagram:    { name: 'Laser Gun Diagram', svg: '<rect x="5" y="6" width="30" height="28" rx="2" fill="#1e4a8a" stroke="#0c2a5a" stroke-width="2"/><path d="M5 13 H35 M5 20 H35 M5 27 H35 M12 6 V34 M20 6 V34 M28 6 V34" stroke="#3a6aaa" stroke-width="0.6"/>'
+        + '<rect x="9" y="16" width="8" height="7" fill="none" stroke="#fff" stroke-width="1.4"/><rect x="17" y="18" width="14" height="3.5" fill="none" stroke="#fff" stroke-width="1.4"/><path d="M20 16 V24 M24 16 V24 M28 16 V24" stroke="#ffcf4a" stroke-width="1.2"/>' }
+});
+for (let n = 0; n < 10; n++) ITEMS['gf' + n] = { name: `Laser Gun Frame (${n + 2} of 12 parts)`, svg: LZ.gun(n) };
+// the order the last parts go on the frame (it's on the diagram)
+const GUN_ORDER = ['button', 'flintrod', 'fin', 'fin', 'fin', 'circ1', 'circ2', 'circ3', 'circ4', 'circ5'];
+Object.assign(BUILDS, sortKeys({
+    'trislab+trislab': 'slabs2', 'slabs2+trislab': 'slabs3', 'slabs3+trislab': 'pyramid', 'trislab+trislab+trislab+trislab': 'pyramid',
+    'crystal+metal': 'chamberheart', 'chamberheart+pyramid': 'chamber',
+    'qpiece+ring': 'ringq1', 'qpiece+ringq1': 'circ4', 'qpiece+circ4': 'ringq3', 'qpiece+ringq3': 'circ2',
+    'qpiece+qpiece+ring': 'circ4', 'qpiece+qpiece+qpiece+ring': 'ringq3', 'qpiece+qpiece+qpiece+qpiece+ring': 'circ2',
+    'lens+ringq1': 'circ5', 'lens+ringq3': 'circ3', 'lens+qpiece+ring': 'circ5', 'lens+qpiece+qpiece+qpiece+ring': 'circ3', 'cring+lens': 'circ1',
+    'chamber+lcore': 'gunbody', 'gunbody+tube': 'gf0'
+}));
+GUN_ORDER.forEach((p, n) => { BUILDS[recipeKey(['gf' + n, p])] = n === 9 ? 'lasergun' : 'gf' + (n + 1); });
+Object.assign(MERGES, sortKeys({
+    'crystal+crystal': 'bigcrystal', 'crystal+metal': 'cmetal', 'mpiece+mpiece+mpiece': 'button',
+    'cpiece+cpiece+cpiece+cpiece+cpiece+ring': 'cring'
+}));
+HARD.push('cylinder', 'tube', 'qchunk', 'lasergun');
+Object.assign(ITEM_INFO, {
+    bigcrystal: 'Crystals merged into one, buzzing with power. They need to be switched on (Activate).',
+    lcore: 'An Energy Core! It holds all the energy for a laser gun, like a battery.',
+    cmetal: 'Metal with crystal melted into it. Hammer it into shape with a Quartzite Hammer.',
+    trislab: 'A triangle of crystal metal. Four of them fit together into a pyramid.',
+    slabs2: 'Two triangular slabs stuck together. Two more to go!',
+    slabs3: 'Three triangular slabs stuck together. One more!',
+    pyramid: 'A hollow metal pyramid. Something needs to go inside it.',
+    chamberheart: 'A crystal on a metal base. It goes inside the pyramid.',
+    chamber: 'The Charging Chamber: energy builds up in here before each shot.',
+    mpiece: 'A little scrap of metal, scraped off with a Flint Axe. Three of them merge into a button.',
+    button: 'A metal button. Part of the trigger switch.',
+    flintrod: 'A thin rod of flint, rolled with the tongs. Part of the trigger switch.',
+    cylinder: 'A solid metal cylinder. It needs a hole through the middle (only a crystal can drill metal).',
+    tube: 'A hollow metal tube. Use it as the Barrel, or cut it with a crystal into 5 rings.',
+    ring: 'A metal ring for one of the 5 circles. Add quartzite pieces (and maybe a lens) to finish it.',
+    qchunk: 'A chunk of quartzite, broken off a block. Shape it thin with a hammer.',
+    fin: 'A thin quartzite cooling fin. It lets heat out of the gun. The gun needs 3.',
+    lens: 'A clear, polished lens. Light goes right through it.',
+    cpiece: 'A little crystal piece. Five of them merge onto a ring.',
+    cring: 'A ring with 5 crystal pieces on it. Attach a lens to finish it.',
+    ringq1: 'A ring with 1 quartzite piece. Add a lens (Speed Circle), or more pieces.',
+    ringq3: 'A ring with 3 quartzite pieces. Add a lens (Beam Width Circle), or one more piece (Power Circle).',
+    circ1: 'Circle 1, Distance: how far the laser goes. Far reaches more, but gets weaker. Near hits hard up close.',
+    circ2: 'Circle 2, Power: stronger hits, but a longer cool-down. Low power shoots fast but weak.',
+    circ3: 'Circle 3, Beam Width: wide is easy to hit with but weaker. Thin is extra strong, but aim well!',
+    circ4: 'Circle 4, Burst: up to 3 lasers a shot, but each is weaker and it heats up fast. Low: one strong laser.',
+    circ5: 'Circle 5, Speed: fast lasers are hard to dodge, but kick you back and wobble your aim. Slow lasers are steady.',
+    gunbody: 'The Energy Core inside the Charging Chamber. Attach the Barrel next.',
+    lasergun: 'The Rotating Laser Gun! Equip it (E), press S to shoot. Click a circle on the gun panel and use the arrow keys to turn it.',
+    lgdiagram: 'Tigo\'s diagram of the Rotating Laser Gun. Press R (or Activate it) to read it.'
+});
+for (let n = 0; n < 10; n++) ITEM_INFO['gf' + n] = `The laser gun, coming together! Next, attach: ${nm(GUN_ORDER[n])}.`;
+ACTIVATES.lasergun = 'The circles click and the core hums. Equip it and press S to shoot!';
+ACTIVATES.lcore = 'The Energy Core hums and glows.';
+// the Work actions for laser gun parts (checked before the usual ones)
+function laserWork(sel, act, tool, tool2) {
+    const has = id => tool === id || tool2 === id, T = tool && nm(tool);
+    if (act === 'activate' && sel === 'bigcrystal') return { out: ['lcore'], msg: 'Vrrrmmm... The crystals light up and start to hum: Energy Core!' };
+    if (act === 'scrape' && tool && SHARP.includes(tool)) {
+        if (sel === 'metal') return has('flintaxe') ? { out: ['mpiece', 'mpiece', 'mpiece'], msg: 'Scrrrape! The metal flakes into 3 Metal Pieces!' } : { msg: `The ${T} just skids over the metal. Try a Flint Axe.`, fail: true };
+        if (sel === 'crystal') return has('flintaxe') ? { out: ['cpiece', 'cpiece', 'cpiece', 'cpiece', 'cpiece'], msg: 'Scrape, scrape! The crystal flakes into five little Crystal Pieces!' } : { msg: `The ${T} can't scrape the crystal. Try a Flint Axe.`, fail: true };
+    }
+    if (act === 'shape') {
+        if (sel === 'metal' && has('hammer') && !has('smithhammer') && !has('tongs')) return { out: ['cylinder'], msg: 'Bonk, bonk, bonk! You round the metal into a Metal Cylinder!' };
+        if (sel === 'cmetal') return has('smithhammer') ? { out: ['trislab'], msg: 'Clang! Clang! You hammer it flat into a Triangular Slab!' } : { msg: tool ? `The ${T} can't shape crystal metal. It needs a Quartzite Hammer.` : 'It\'s far too hard for your hands. You need a Quartzite Hammer.', fail: true };
+        if (sel === 'flint' && has('tongs')) return { out: ['flintrod'], msg: 'You roll the flint between the tongs into a thin Flint Rod!' };
+        if (sel === 'qchunk') return has('hammer') || has('smithhammer') ? { out: ['fin'], msg: 'Tap, tap, tap... You hammer the chunk thin: Cooling Fin!' } : { msg: 'It\'s too hard for your hands. Shape it with a hammer.', fail: true };
+    }
+    if (act === 'hit' && sel === 'qblock' && tool) return has('smithhammer') ? { out: ['qchunk'], msg: 'CRACK! The block breaks into a Quartzite Chunk!' } : null;
+    if (act === 'drill' && ['metal', 'cylinder', 'cmetal'].includes(sel) && tool) {
+        if (!has('crystal')) return { msg: `The ${T} can't drill metal. Only a crystal is hard enough.`, fail: true };
+        return sel === 'cylinder' ? { out: ['tube'], msg: 'Zzzzrrr! The crystal drills right through: Metal Tube!' } : { msg: 'Drill a hole through a Metal Cylinder (shape metal with the Stone Hammer first).', fail: true };
+    }
+    if (act === 'cut' && sel === 'tube' && tool) return has('crystal') ? { out: ['ring', 'ring', 'ring', 'ring', 'ring'], msg: 'Zzt, zzt, zzt! The crystal slices the tube into 5 Metal Rings!' } : { msg: `The ${T} can't cut metal. Try a crystal.`, fail: true };
+    if (act === 'polish' && sel === 'qpiece') return has('crystal') ? { out: ['lens'], msg: 'You rub and rub with the crystal... it turns clear: a Lens!' } : { msg: 'You polish it, but it stays cloudy. Drag a crystal into the box to polish it with.', fail: true };
+    if (act === 'attach' && tool && /^gf\d$|^gunbody$/.test(sel + '') && !BUILDS[recipeKey([sel, tool])]) {
+        const next = sel === 'gunbody' ? 'tube' : GUN_ORDER[+sel.slice(2)];
+        return { msg: `That's not next. The diagram says to attach the ${nm(next)} next.`, fail: true };
+    }
+    return null;
+}
+
 // what happens: { out: [items made], useTool, msg } or { msg, fail }
 function workResult(sel, act, tool, tool2) {
     if (!tool && tool2) { tool = tool2; tool2 = null; }
     const T = tool && nm(tool), S = nm(sel), has = id => tool === id || tool2 === id;
     const need = what => ({ msg: `Drag ${what} into the box first, then ${act}`, fail: true });
+    const lw = laserWork(sel, act, tool, tool2);
+    if (lw) return lw;
     switch (act) {
         case 'hit':
             if (!tool) return need('something to hit it with');
@@ -3499,7 +3664,8 @@ function heldMesh(id) {
     const flag = (y) => { const f = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.28, 6, 1), PAPER); f.geometry.translate(0.2, 0, 0); f.position.set(0.03, y, 0); g.add(f); };
     const tool = true;   // most things are held by a handle
     let kind = tool;
-    switch (id) {
+    if (laserHeld(id, put, M, QZ, GLOW)) { if (id !== 'lasergun' && !/^gf\d$|^gunbody$/.test(id)) kind = false; }
+    else switch (id) {
         case 'stick': handle(0.9); put(new THREE.CylinderGeometry(0.02, 0.025, 0.22, 5), WOOD, 0.06, 0.45, 0, 0, 0, -0.7); break;
         case 'longstick': handle(1.5); break;
         case 'sharpstick': handle(0.85); put(new THREE.ConeGeometry(0.045, 0.18, 8), WOOD, 0, 0.82, 0); break;
@@ -3677,6 +3843,7 @@ function drawSide() {
             + `<div class="side-count">You have ${s.count}</div>` + (s.id === inv.equip ? '<div class="side-eq">✋ Equipped</div>' : '')
             + `<div class="side-hint">Press <b>E</b> to ${s.id === inv.equip ? 'put it away' : 'equip it'} · <b>W</b> to work with it</div>`
             + (s.id === 'kingmap' ? '<button class="wb-done" data-act="readmap">📜 <b>R</b> Read the map</button>' : '')
+            + (s.id === 'lgdiagram' ? '<button class="wb-done" data-act="readdiagram">📐 <b>R</b> Read the diagram</button>' : '')
         : '<div class="side-empty">Click an item to see what it is</div>';
 }
 // picking: one more of the item each time (back to none after all of them), one less with a right-click
@@ -3729,6 +3896,7 @@ invSide.addEventListener('click', e => {
     if (b.dataset.work) doWork(b.dataset.work);
     else if (b.dataset.act === 'untool') { inv.work.tool = inv.work.tool2 || null; inv.work.tool2 = null; drawSide(); }
     else if (b.dataset.act === 'readmap') showKingMap();
+    else if (b.dataset.act === 'readdiagram') showLaserDiagram();
     else if (b.dataset.act === 'untool2') { inv.work.tool2 = null; drawSide(); }
     else if (b.dataset.act === 'done') { inv.work = null; invMsg(''); drawInv(); }
 });
@@ -3744,6 +3912,7 @@ function invKey(k) {
     else if (k === 'e' && !inv.work) toggleEquip();
     else if (k === 'c') collectItem();
     else if (k === 'r' && !inv.work && inv.slots[inv.cur] && inv.slots[inv.cur].id === 'kingmap') showKingMap();
+    else if (k === 'r' && !inv.work && inv.slots[inv.cur] && inv.slots[inv.cur].id === 'lgdiagram') showLaserDiagram();
 }
 function invAction(a) {
     const pl = pickedList();
@@ -3769,6 +3938,7 @@ function invAction(a) {
 function doWork(act) {
     const w = inv.work;
     if (act === 'activate' && w.id === 'kingmap') { showKingMap(); return; }
+    if (act === 'activate' && w.id === 'lgdiagram') { showLaserDiagram(); return; }
     if (act === 'activate' && w.id === 'tablet') { closeInv(); openTablet(); return; }
     const r = workResult(w.id, act, w.tool, w.tool2);
     if (r.fail) { invMsg(r.msg, true); return; }
@@ -3811,9 +3981,10 @@ const TARGETS = {
     hardwood: { name: 'Hardwood Tree', acts: ['hit', 'cut'] },
     flintrock:{ name: 'Flint Rock', acts: ['hit'] },
     quartzite:{ name: 'Quartzite Rock', acts: ['hit', 'scrape'] },
-    redrock:  { name: 'Red Rock', acts: ['hit'] }
+    redrock:  { name: 'Red Rock', acts: ['hit'] },
+    junk:     { name: 'Junk Heap', acts: ['hit'] }
 };
-const DEBRIS = { tree: 0x7a5a3a, hardwood: 0x4a2a16, crystals: 0x9ff8ff, flintrock: 0x3a3a4a, quartzite: 0xecd6d4, redrock: 0x8e2c1c };
+const DEBRIS = { junk: 0x9aa4b0, tree: 0x7a5a3a, hardwood: 0x4a2a16, crystals: 0x9ff8ff, flintrock: 0x3a3a4a, quartzite: 0xecd6d4, redrock: 0x8e2c1c };
 const actKey = id => (WORK_ACTIONS.findIndex(a => a.id === id) + 1) % 10;
 const actName = id => WORK_ACTIONS.find(a => a.id === id).name;
 const POWER = { pickaxe: 3, pickaxeaxe: 3, club: 2, spikeclub: 2 };   // how hard your tool hits
@@ -3888,6 +4059,9 @@ function worldAction(k) {
         } else if (tool !== 'flintaxe') msg = `The ${nm(tool)} just slides over the rock. It needs a harder, sharper edge.`;
         else if ((o.scraped = (o.scraped || 0) + 1) <= 3) { drops = ['qpiece']; msg = 'Scrrrape! Some sparkly pieces flake off.'; }
         else msg = 'You\'ve scraped off all you can from this rock.';
+    } else if (o.kind === 'junk') {
+        if ((o.left = (o.left ?? (o.big ? 5 : 3)) - 1) >= 0) { drops = ['metal']; msg = o.left ? 'Clang! A piece of scrap metal falls off: Metal!' : 'Clang! You got the last good piece of metal from this heap.'; wobble(o); }
+        else msg = 'There\'s nothing useful left in this heap. Try another one!';
     } else if (o.kind === 'hardwood') {
         const br = o.branches;
         if (br.length) {   // the branches come off first
@@ -4026,6 +4200,7 @@ function itemMesh(id) {
         const s = m(new THREE.SphereGeometry(0.2, 14, 10), 0xe8433a, { roughness: 0.35 }); s.position.y = 0.2; inner.add(s);
         const l = m(new THREE.ConeGeometry(0.1, 0.1, 5), 0x3aa04a); l.position.y = 0.43; inner.add(l);
     }
+    if (!inner.children.length) laserGround(id, inner);
     g.add(inner);
     // a soft glowing ring around it: a loose item you can pick up
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.65, 0.8, 32), new THREE.MeshBasicMaterial({ color: 0xffcf4a, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }));
@@ -4173,7 +4348,7 @@ function enterKPlanet(i) {
         kp.P.meadow = !!kp.voidHome;
         kp.P.kingdomPlanet = kp.flat;
     }
-    if (['explore', 'voidplanet', 'tripm'].includes(chal.kind) && !kp.P.items) { kp.P.items = []; kp.P.itemGroup = new THREE.Group(); kp.P.scene.add(kp.P.itemGroup); }
+    if (['explore', 'voidplanet', 'tripm', 'lasergun'].includes(chal.kind) && !kp.P.items) { kp.P.items = []; kp.P.itemGroup = new THREE.Group(); kp.P.scene.add(kp.P.itemGroup); }
     const P = kp.P;
     if (kp.planetM && !P.junk) { const prev = TER; TER = P.ter; buildJunkPlanet(P); TER = prev; }
     kp.enterDir = sim.ship.position.clone().sub(kp.pos).normalize();   // you'll come back out this side
@@ -4711,9 +4886,9 @@ function kingTalk() {
     ];
 }
 
-function stageCode() { return chal.kind === 'voidplanet' ? '.1.4.1' : chal.kind === 'robothand' ? '.1.3.1' : chal.kind === 'kingdom' ? '.1.2.1' : '.1.1.' + chal.stage; }
-function stageName() { return chal.kind === 'voidplanet' ? 'Save the Planet: Stage 1' : chal.kind === 'robothand' ? 'The Robot Hand: Stage 1' : chal.kind === 'kingdom' ? 'The Kingdom: Stage 1' : 'Asteroid Field: Stage ' + chal.stage; }
-function stageKey() { return chal.kind === 'voidplanet' ? 'challenge-1.4.1' : chal.kind === 'robothand' ? 'challenge-1.3.1' : chal.kind === 'kingdom' ? 'challenge-1.2.1' : 'challenge-1.1.' + chal.stage; }
+function stageCode() { return chal.kind === 'lasergun' ? '.1.5.1' : chal.kind === 'voidplanet' ? '.1.4.1' : chal.kind === 'robothand' ? '.1.3.1' : chal.kind === 'kingdom' ? '.1.2.1' : '.1.1.' + chal.stage; }
+function stageName() { return chal.kind === 'lasergun' ? 'The Laser Gun: Stage 1' : chal.kind === 'voidplanet' ? 'Save the Planet: Stage 1' : chal.kind === 'robothand' ? 'The Robot Hand: Stage 1' : chal.kind === 'kingdom' ? 'The Kingdom: Stage 1' : 'Asteroid Field: Stage ' + chal.stage; }
+function stageKey() { return chal.kind === 'lasergun' ? 'challenge-1.5.1' : chal.kind === 'voidplanet' ? 'challenge-1.4.1' : chal.kind === 'robothand' ? 'challenge-1.3.1' : chal.kind === 'kingdom' ? 'challenge-1.2.1' : 'challenge-1.1.' + chal.stage; }
 
 // take everything planet-related off the screen
 function clearPlanetHud() {
@@ -5922,6 +6097,7 @@ async function winVoidPlanet() {
 // the junk heaps of Planet-M: gears, pipes, metal plates, springs and old machines everywhere
 function buildJunkPlanet(P) {
     const g = new THREE.Group(); P.junk = g; P.scene.add(g);
+    P.wobblers = P.wobblers || [];
     const metals = [0x9aa4b0, 0x7a8290, 0xb8a070, 0xa86a3a, 0x6a7a8a, 0xc8ccd4].map(c => stdMat(c, { metalness: 0.75, roughness: 0.4 }));
     const pick = () => metals[Math.floor(Math.random() * metals.length)];
     const gear = (r) => {
@@ -5937,7 +6113,7 @@ function buildJunkPlanet(P) {
     const box = () => new THREE.Mesh(new THREE.BoxGeometry(rand(1.5, 3), rand(1.5, 3), rand(1.5, 3)), pick());
     const makers = [() => gear(rand(0.8, 1.8)), pipe, plate, spring, box];
     for (let n = 0; n < 70; n++) {
-        const a = rand(0, 6.28), r = rand(25, 420), x = Math.cos(a) * r, z = Math.sin(a) * r;
+        const a = rand(0, 6.28), r = n < 14 ? rand(32, 90) : rand(25, 420), x = Math.cos(a) * r, z = Math.sin(a) * r;
         const heap = new THREE.Group(), cnt = 4 + Math.floor(Math.random() * 7);
         for (let k = 0; k < cnt; k++) {
             const o = makers[Math.floor(Math.random() * makers.length)]();
@@ -5945,9 +6121,11 @@ function buildJunkPlanet(P) {
             o.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
             heap.add(o);
         }
+        if (WORKSHOP_CLEAR(x, z)) continue;
         heap.position.set(x, terrainH(x, z), z);
+        heap.userData = {};
         g.add(heap);
-        P.obstacles.push({ x, z, r: 3.2, kind: 'junk' });
+        const o = { x, z, r: 3.2, kind: 'junk', obj: heap }; P.obstacles.push(o); P.wobblers.push(o);
     }
     // a few big broken machines
     for (let n = 0; n < 8; n++) {
@@ -5957,22 +6135,26 @@ function buildJunkPlanet(P) {
         const big = gear(2.4); big.position.set(4.5, 5, 0); big.rotation.y = Math.PI / 2; m.add(big);
         const chim = pipe(); chim.position.set(-2, 8, 1); chim.rotation.z = 0.4; m.add(chim);
         const eye = new THREE.Mesh(new THREE.SphereGeometry(0.7, 12, 10), new THREE.MeshStandardMaterial({ color: 0xffa040, emissive: 0xff6010, emissiveIntensity: 0.9 })); eye.position.set(0, 4, -3.1); m.add(eye);
-        m.position.set(x, terrainH(x, z), z); m.rotation.y = rand(0, 6.28);
+        m.position.set(x, terrainH(x, z), z); m.rotation.y = rand(0, 6.28); m.userData = {};
         g.add(m);
-        P.obstacles.push({ x, z, r: 6.5, kind: 'junk' });
+        const o = { x, z, r: 6.5, kind: 'junk', obj: m, big: true }; P.obstacles.push(o); P.wobblers.push(o);
     }
+    placeMaterials(P);
 }
 // on the story planets after Save the Planet: the village is still there, and Planet-M is full of parts
 function storyPlanetCheck(dt) {
-    if (!sim || sim.world !== 'planet' || !sim.system || chal.kind !== 'tripm') return;
+    if (!sim || sim.world !== 'planet' || !sim.system || !['tripm', 'lasergun'].includes(chal.kind)) return;
     const P = sim.planet, kp = sim.system.planets[P.index];
     if (!kp || kp.P !== P) return;
     if (kp.voidHome) { if (!P.village) buildVillage(P, kp); if (!P.locked) stepVillage(P, dt); }
-    if (kp.planetM && !sim.tripM.told) { sim.tripM.told = true; toast(null, 'You made it to Planet-M! Look at all those parts!'); }
+    if (kp.planetM && !P.workshop) buildWorkshop(P, kp);
+    if (kp.planetM && P.workshop) stepWorkshop(P, dt);
+    if (kp.planetM && !sim.tripM.told) { sim.tripM.told = true; toast(null, 'You made it to Planet-M! Look at all those parts! Someone lives here... look for the big glowing lantern in the middle.'); }
     if (kp.planetM && P.onFoot && !sim.tripM.landed) { sim.tripM.landed = true; saveGame('planet-m'); }
 }
 // right after Save the Planet: you're free, and Planet-M is pinned on your tablet
 function beginTripM() {
+    giveRobotHandTools();
     chal.kind = 'tripm'; chal.active = true; chal.dying = false; chal.paused = null;
     chal.health = chal.maxHearts * 4; chal.invuln = 0; drawHearts();
     sim.tripM = { told: false, landed: false };
@@ -6008,6 +6190,422 @@ async function startTripM() {
     beginTripM();
     runSim();
     el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700 });
+}
+// ============================================================
+//  Challenge .1.5.1: The Laser Gun
+//  On Planet-M you meet Tigo, an old tiger-like alien who is super good at crafting and has tons of
+//  stuff. He tells you that you can make weapons here, and that he'll teach you something special
+//  if you make a 5-part Rotating Laser Gun. He gives you a diagram of it. You make every part from
+//  what's on the planet (scrap metal from the junk heaps, crystals, flint and quartzite), attach it
+//  all together in Work, and bring it to him.
+//  The gun: S shoots. Click one of its 5 circles on the gun panel and turn it with the arrow keys.
+//  Every circle has a good side and a bad side, up and down.
+// ============================================================
+SPEAKERS.Tigo = '#ffa040';
+// ----- 3D models of the parts (held in your hand, and lying on the ground) -----
+function laserHeld(id, put, M, QZ, GLOW) {
+    if (!(id in ITEMS) || !(id === 'lasergun' || id === 'lgdiagram' || /^(gf\d|gunbody|circ\d|ringq\d|cring|ring|lens|fin|qchunk|tube|cylinder|flintrod|button|mpiece|cpiece|chamber|chamberheart|pyramid|slabs\d|trislab|cmetal|lcore|bigcrystal)$/.test(id))) return false;
+    const MET = M(0xa8b4c8, { metalness: 0.85, roughness: 0.3 }), DARKM = M(0x3c4458, { metalness: 0.7, roughness: 0.4 });
+    const CORE = M(0x7fe8ff, { emissive: 0x2ac8e8, emissiveIntensity: 1.2 });
+    if (id === 'lasergun' || /^gf\d$/.test(id) || id === 'gunbody') {
+        const n = id === 'lasergun' ? 10 : id === 'gunbody' ? -1 : +id.slice(2);
+        put(new THREE.BoxGeometry(0.06, 0.2, 0.08), DARKM, 0, 0, 0.02);   // the grip
+        put(new THREE.BoxGeometry(0.13, 0.16, 0.18), DARKM, 0, 0.17, 0);   // the chamber
+        put(new THREE.SphereGeometry(0.045, 10, 8), CORE, 0, 0.17, -0.09);
+        if (n >= 0) put(new THREE.CylinderGeometry(0.035, 0.035, 0.55, 10), MET, 0, 0.52, 0);   // the barrel
+        if (n >= 1) put(new THREE.SphereGeometry(0.025, 8, 6), M(0xe8433a), 0, 0.06, -0.06);
+        for (let k = 0; k < 3; k++) if (n >= 3 + k) put(new THREE.BoxGeometry(0.01, 0.05, 0.12), QZ, -0.04 + k * 0.04, 0.27, 0);
+        for (let k = 0; k < 5; k++) if (n >= 6 + k) put(new THREE.TorusGeometry(0.05, 0.014, 6, 14), M(new THREE.Color(Object.values(CIRC)[k][1]).getHex(), { metalness: 0.5 }), 0, 0.38 + k * 0.08, 0, Math.PI / 2);
+        if (n >= 10) put(new THREE.SphereGeometry(0.02, 8, 6), M(0xff5050, { emissive: 0xff2020, emissiveIntensity: 1.5 }), 0, 0.8, 0);
+        return true;
+    }
+    laserBit(id, put, M, QZ, GLOW, 1);
+    return true;
+}
+function laserBit(id, put, M, QZ, GLOW, s) {   // a small part (s: how big)
+    const MET = M(0xa8b4c8, { metalness: 0.85, roughness: 0.3 }), CORE = M(0x7fe8ff, { emissive: 0x2ac8e8, emissiveIntensity: 1.2 });
+    const y0 = 0.08 * s;
+    if (CIRC[id] || /^ring/.test(id) || id === 'cring') { put(new THREE.TorusGeometry(0.11 * s, 0.03 * s, 8, 18), CIRC[id] ? M(new THREE.Color(CIRC[id][1]).getHex(), { metalness: 0.5 }) : MET, 0, y0 + 0.03 * s, 0, Math.PI / 2); if (/^circ[135]$/.test(id)) put(new THREE.CylinderGeometry(0.08 * s, 0.08 * s, 0.01 * s, 14), M(0xbfeaff, { transparent: true, opacity: 0.7 }), 0, y0 + 0.03 * s, 0); }
+    else if (id === 'lens') put(new THREE.CylinderGeometry(0.1 * s, 0.1 * s, 0.03 * s, 16), M(0xbfeaff, { transparent: true, opacity: 0.75, roughness: 0.05 }), 0, y0, 0);
+    else if (id === 'lcore' || id === 'bigcrystal' || id === 'cpiece') { const c = put(new THREE.OctahedronGeometry((id === 'cpiece' ? 0.05 : 0.1) * s), id === 'lcore' ? CORE : GLOW, 0, y0 + 0.06 * s, 0); c.scale.y = 1.5; }
+    else if (id === 'fin' || id === 'qchunk') put(id === 'fin' ? new THREE.BoxGeometry(0.22 * s, 0.02 * s, 0.14 * s) : new THREE.DodecahedronGeometry(0.1 * s), QZ, 0, y0, 0);
+    else if (id === 'tube' || id === 'cylinder') put(new THREE.CylinderGeometry(0.07 * s, 0.07 * s, 0.32 * s, 14), MET, 0, y0, 0, 0, 0, Math.PI / 2);
+    else if (id === 'flintrod') put(new THREE.CylinderGeometry(0.02 * s, 0.02 * s, 0.34 * s, 8), M(0x3a3a4a), 0, y0, 0, 0, 0, Math.PI / 2);
+    else if (id === 'button') put(new THREE.CylinderGeometry(0.07 * s, 0.08 * s, 0.05 * s, 16), M(0xd8e0ec, { metalness: 0.7 }), 0, y0, 0);
+    else if (id === 'pyramid' || id === 'chamber') { put(new THREE.ConeGeometry(0.14 * s, 0.2 * s, 3), MET, 0, y0 + 0.04 * s, 0); if (id === 'chamber') put(new THREE.SphereGeometry(0.04 * s, 8, 6), CORE, 0, y0 + 0.02 * s, 0.07 * s); }
+    else if (id === 'lgdiagram') put(new THREE.BoxGeometry(0.3 * s, 0.01 * s, 0.22 * s), M(0x1e4a8a), 0, y0, 0);
+    else put(new THREE.BoxGeometry(0.18 * s, 0.05 * s, 0.14 * s), id === 'cmetal' ? M(0x9ac8d8, { metalness: 0.8, roughness: 0.3 }) : MET, 0, y0, 0);
+}
+function laserGround(id, inner) {
+    const M = (color, extra) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.6 }, extra));
+    const put = (geo, mat, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); inner.add(m); return m; };
+    const QZ = M(0xecd6d4, { roughness: 0.4, flatShading: true }), GLOW = M(0x9ff8ff, { emissive: 0x2ab8d8, emissiveIntensity: 0.9 });
+    if (!laserHeld(id, put, M, QZ, GLOW)) { put(new THREE.BoxGeometry(0.4, 0.2, 0.3), M(0xa8b4c8, { metalness: 0.8 }), 0, 0.12, 0); return; }
+    inner.scale.setScalar(2.6);
+}
+
+// ----- Planet-M: Tigo's workshop in the middle, with things to make the gun from all around -----
+function crystalClusterMesh() {
+    const g = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: 0x9ff8ff, emissive: 0x2ab8d8, emissiveIntensity: 0.7, roughness: 0.2, flatShading: true });
+    for (let k = 0; k < 5; k++) { const c = new THREE.Mesh(new THREE.OctahedronGeometry(rand(0.35, 0.6)), mat); c.scale.y = rand(1.8, 2.6); c.position.set(rand(-0.5, 0.5), 0.6, rand(-0.5, 0.5)); c.rotation.set(rand(-0.4, 0.4), rand(0, 3), rand(-0.4, 0.4)); g.add(c); }
+    g.userData = {};
+    return g;
+}
+const WORKSHOP_CLEAR = (x, z) => Math.hypot(x, z) < 30 || (Math.abs(x) < 9 && z > 0 && z < 60);   // the workshop and the target range
+function placeMaterials(P) {
+    P.wobblers = P.wobblers || [];
+    const spot = () => { for (;;) { const a = rand(0, 6.28), r = rand(32, 130), x = Math.cos(a) * r, z = Math.sin(a) * r; if (!WORKSHOP_CLEAR(x, z) && !P.obstacles.some(o => Math.hypot(o.x - x, o.z - z) < o.r + 4)) return [x, z]; } };
+    const add = (kind, n, make) => { for (let i = 0; i < n; i++) {
+        const [x, z] = spot(), m = make();
+        m.obj.position.set(x, terrainH(x, z) + (m.lift || 0), z); m.obj.rotation.y = rand(0, 6);
+        P.scene.add(m.obj);
+        const o = Object.assign({ x, z, kind }, m);
+        P.obstacles.push(o); P.wobblers.push(o);
+    } };
+    add('crystals', 8, () => ({ r: 1.3, obj: crystalClusterMesh() }));
+    add('flintrock', 4, () => { const r = rand(1.4, 1.7); return { r, lift: r * 0.35, obj: flintRockMesh(r) }; });
+    add('quartzite', 7, () => { const r = rand(1.5, 1.8); return { r, lift: r * 0.35, obj: quartziteMesh(r) }; });
+}
+// old Tigo: a tiger-like alien, a little hunched, with a white beard, goggles, a leather apron and a cane (faces -z)
+function buildTigo() {
+    const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+    const fur = stdMat(0xe0680c), white = stdMat(0xf4ece0), dark = stdMat(0x2a1a10), apron = stdMat(0x6a4428), brass = stdMat(0xc8a040, { metalness: 0.7, roughness: 0.3 });
+    const stripe = (par, x, y, z, w, h, d, rz = 0) => { const s = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), dark); s.position.set(x, y, z); s.rotation.z = rz; par.add(s); };
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.9, 1.9, 16), fur); torso.position.y = 1.9; torso.rotation.x = 0.18; body.add(torso);
+    for (let k = 0; k < 4; k++) for (const s of [-1, 1]) stripe(body, s * 0.78, 1.4 + k * 0.32, 0.05, 0.08, 0.12, 0.5, s * 0.3);
+    const ap = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.6, 0.12), apron); ap.position.set(0, 1.75, -0.82); ap.rotation.x = 0.18; body.add(ap);
+    const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.35, 0.06), stdMat(0x553620)); pocket.position.set(0.2, 1.5, -0.9); body.add(pocket);
+    const wrench = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.4, 0.04), stdMat(0x9aa4b0, { metalness: 0.8 })); wrench.position.set(0.32, 1.72, -0.92); wrench.rotation.z = 0.3; body.add(wrench);
+    // head
+    const head = new THREE.Group(); head.position.set(0, 3.15, -0.25); body.add(head);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.7, 20, 16), fur); skull.scale.set(1.1, 0.95, 1); head.add(skull);
+    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.36, 16, 12), white); muzzle.position.set(0, -0.18, -0.55); muzzle.scale.set(1.2, 0.8, 0.8); head.add(muzzle);
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), stdMat(0xd86a7a)); nose.position.set(0, -0.06, -0.85); head.add(nose);
+    for (const s of [-1, 1]) {
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.35, 4), fur); ear.position.set(s * 0.5, 0.6, 0); ear.rotation.z = -s * 0.4; head.add(ear);
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), stdMat(0x7ad84a, { emissive: 0x2a6a10, emissiveIntensity: 0.6 })); eye.position.set(s * 0.26, 0.12, -0.6); head.add(eye);
+        const brow = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.08, 0.1), white); brow.position.set(s * 0.27, 0.27, -0.6); brow.rotation.z = -s * 0.25; head.add(brow);
+        const gog = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.05, 8, 16), brass); gog.position.set(s * 0.25, 0.5, -0.42); gog.rotation.x = -0.6; head.add(gog);
+        const glass = new THREE.Mesh(new THREE.CircleGeometry(0.13, 14), stdMat(0x7fd8ff, { emissive: 0x2a8ab0, emissiveIntensity: 0.4 })); glass.position.set(s * 0.25, 0.5, -0.43); glass.rotation.x = -0.6 + Math.PI; head.add(glass);
+        for (let k = 0; k < 3; k++) { const wh = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.7, 4), white); wh.position.set(s * 0.55, -0.15 + k * 0.08, -0.55); wh.rotation.z = Math.PI / 2 + s * (k - 1) * 0.15; head.add(wh); }
+        stripe(head, s * 0.62, 0.15, -0.1, 0.06, 0.08, 0.35, s * 0.4);
+    }
+    stripe(head, 0, 0.62, -0.2, 0.08, 0.06, 0.5); stripe(head, -0.18, 0.58, -0.3, 0.06, 0.05, 0.3, 0.4); stripe(head, 0.18, 0.58, -0.3, 0.06, 0.05, 0.3, -0.4);
+    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.8, 10), white); beard.position.set(0, -0.6, -0.5); beard.rotation.x = Math.PI + 0.2; head.add(beard);
+    // arms, legs, tail and cane
+    for (const s of [-1, 1]) {
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.18, 1.4, 10), fur); arm.position.set(s * 0.95, 2.0, -0.2); arm.rotation.set(-0.3, 0, s * 0.2); body.add(arm);
+        stripe(arm, 0, 0.2, 0, 0.42, 0.08, 0.42); stripe(arm, 0, -0.2, 0, 0.4, 0.08, 0.4);
+        const paw = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), white); paw.position.set(s * 1.05, 1.32, -0.45); body.add(paw);
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 1.0, 10), fur); leg.position.set(s * 0.4, 0.5, 0); body.add(leg);
+        const foot = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), white); foot.scale.set(1, 0.5, 1.4); foot.position.set(s * 0.4, 0.1, -0.15); body.add(foot);
+    }
+    const tail = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.12, 8, 16, Math.PI * 1.2), fur); tail.position.set(0, 1.2, 0.9); tail.rotation.set(0, Math.PI / 2, 0.4); body.add(tail);
+    const cane = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.5, 8), stdMat(0x5a341c)); cane.position.set(1.15, 0.65, -0.5); body.add(cane);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), brass); knob.position.set(1.15, 1.42, -0.5); body.add(knob);
+    g.userData = { head, body, tail };
+    return g;
+}
+function buildWorkshop(P, kp) {
+    const g = new THREE.Group(); P.workshop = { g, targets: [] }; P.scene.add(g);
+    const at = (o, x, z, y = 0, ry = 0) => { o.position.set(x, terrainH(x, z) + y, z); o.rotation.y = ry; g.add(o); return o; };
+    const box = (w, h, d, c, extra) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), stdMat(c, extra));
+    const solid = (x, z, r) => P.obstacles.push({ x, z, r, noTarget: true });
+    const posd = (m, x, y, z) => { m.position.set(x, y, z); return m; };
+    // the floor, a roof on posts, and a big glowing lantern you can see from far away
+    const floor = new THREE.Mesh(new THREE.CylinderGeometry(14, 14, 0.3, 32), stdMat(0x6a5a48)); at(floor, 0, -4, 0.1);
+    for (const [x, z] of [[-10, -12], [10, -12], [-10, 4], [10, 4]]) { at(box(0.6, 7, 0.6, 0x5a341c), x, z, 3.5); solid(x, z, 0.6); }
+    const roof = box(23, 0.5, 19, 0xa86a3a); at(roof, 0, -4, 7.2);
+    const pole = box(0.5, 18, 0.5, 0x3a2a20); at(pole, 12, -14, 9); solid(12, -14, 0.6);
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 12), new THREE.MeshStandardMaterial({ color: 0xffb040, emissive: 0xff8a10, emissiveIntensity: 1.6 })); at(lamp, 12, -14, 18.5);
+    const pl = new THREE.PointLight(0xffa040, 2, 120); at(pl, 0, -4, 6);
+    const far = new THREE.PointLight(0xffa040, 1.5, 300); at(far, 12, -14, 19);
+    // the forge, the anvil, a workbench and shelves full of stuff
+    const forge = box(4, 3, 3, 0x5a4a44); at(forge, -7, -10, 1.5); solid(-7, -10, 2.4);
+    const fire = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.6, 1.6), new THREE.MeshStandardMaterial({ color: 0xff6010, emissive: 0xff4000, emissiveIntensity: 1.5 })); at(fire, -7, -9.2, 2.6);
+    const chim = box(1.2, 6, 1.2, 0x4a3a34); at(chim, -7, -11, 5.5);
+    const anvil = new THREE.Group(); anvil.add(posd(box(1.6, 0.5, 0.7, 0x3a3a44, { metalness: 0.8 }), 0, 1.2, 0), posd(box(0.6, 1, 0.5, 0x3a3a44, { metalness: 0.8 }), 0, 0.5, 0));
+    at(anvil, -3, -6); solid(-3, -6, 1);
+    const bench = box(5, 0.3, 2, 0x8a5a30); at(bench, 5, -10, 1.6); solid(5, -10, 2.6);
+    for (const [x, z] of [[3, -9.2], [7, -10.8]]) at(box(0.2, 1.6, 0.2, 0x5a341c), x, z, 0.8);
+    const cols = [0xe8433a, 0x4fa0e8, 0xffcf4a, 0x5ac86a, 0xc88aff, 0xa8b4c8, 0xffa040];
+    for (let k = 0; k < 9; k++) { const t = k % 3 === 0 ? new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.08, 6, 12), stdMat(cols[k % 7], { metalness: 0.6 })) : box(rand(0.3, 0.7), rand(0.2, 0.6), rand(0.3, 0.6), cols[k % 7], { metalness: 0.5 }); at(t, 3 + k * 0.5, -10 + rand(-0.6, 0.6), 2); }
+    for (let row = 0; row < 3; row++) {   // shelves along the back
+        at(box(10, 0.2, 1.4, 0x7a4a24), 0, -15, 1 + row * 1.8);
+        for (let k = 0; k < 8; k++) { const c = cols[(k + row) % 7]; const thing = (k + row) % 3 === 0 ? new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.6, 10), stdMat(c, { metalness: 0.5 })) : (k + row) % 3 === 1 ? new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), stdMat(c, { emissive: c, emissiveIntensity: 0.3 })) : box(0.6, 0.6, 0.6, c); at(thing, -4.3 + k * 1.2, -15, 1.45 + row * 1.8); }
+    }
+    for (let k = 0; k < 6; k++) at(box(1.2, 1.2, 1.2, 0x9a6a38), -11 + (k % 3) * 1.3, 2 - Math.floor(k / 3) * 1.3, 0.6 + (k > 2 ? 0 : 0), k * 0.3);
+    solid(-9.7, 1.3, 2.4);
+    // the target range: three targets (the far one slides side to side), to try out your laser gun
+    for (const [z, moving] of [[16, false], [30, false], [46, true]]) {
+        const t = new THREE.Group();
+        t.add(posd(box(0.25, 2.4, 0.25, 0x5a341c), 0, 1.2, 0));
+        [[1.2, 0xf4f0e6], [0.85, 0xe8433a], [0.5, 0xf4f0e6], [0.2, 0xe8433a]].forEach(([r, c], i) => { const d = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.12, 24), stdMat(c, { emissive: 0x000000 })); d.rotation.x = Math.PI / 2; d.position.set(0, 2.6, -0.06 * i - 0.1); t.add(d); });
+        at(t, 0, z);
+        P.workshop.targets.push({ g: t, z, x0: 0, moving, flash: 0, ph: 0 });
+    }
+    const sign = box(3.6, 1.2, 0.2, 0xecd9a8); at(sign, 5, 10, 1.6);
+    // Tigo himself
+    const tigo = buildTigo(); at(tigo, 1, -6, 0, 0); tigo.rotation.y = Math.PI * 0.1;
+    P.tigo = tigo; solid(1, -6, 1.3);
+    P.npcs = (P.npcs || []).filter(n => n.obj !== tigo).concat([{ obj: tigo, name: 'Tigo', talk: tigoTalk }]);
+}
+function stepWorkshop(P, dt) {
+    const W = P.workshop, t = performance.now() / 1000;
+    for (const tg of W.targets) {
+        if (tg.moving) { tg.g.position.x = Math.sin(t * 0.9) * 6; }
+        if (tg.flash > 0) tg.flash -= dt;
+        tg.g.children.slice(1).forEach(d => d.material.emissive.setHex(tg.flash > 0 ? 0x806010 : 0x000000));
+    }
+    if (P.tigo && !P.talk) { const u = P.tigo.userData; u.head.rotation.y = Math.sin(t * 0.6) * 0.3; u.tail.rotation.z = 0.4 + Math.sin(t * 1.5) * 0.2; }
+    if (P.tigo && P.talk && P.talkWith === P.tigo) { const pl = P.player.position, tg = P.tigo.position; P.tigo.rotation.y = Math.atan2(-(pl.x - tg.x), -(pl.z - tg.z)); }
+}
+
+// ----- what Tigo says -----
+function tigoTalk() {
+    const L = sim.laser = sim.laser || {};
+    if (L.done) return [{ who: 'Tigo', text: ['Try different settings on the targets! A good crafter knows every circle.', 'Far and thin to hit the far target. Wide and fast for the one that moves!', 'Soon, I will teach you something very special. But first, practice!'][(tigoTalk.n = ((tigoTalk.n ?? -1) + 1)) % 3] }];
+    if (chal.kind === 'lasergun') {
+        if (invCount('lasergun')) return [
+            { who: 'Tigo', text: 'What is this? Let me see... *click, click, click*' },
+            { who: 'Tigo', text: 'All five circles turn, the core hums, the fins are on... A real Rotating Laser Gun!' },
+            { who: 'Tigo', text: 'In three hundred years, I have never seen a beginner make one on the first try.' },
+            { act: () => { endTalk(); winLaserGun(); } }
+        ];
+        if (/^gf\d$/.test(inv.slots.map(s => s.id).find(id => /^gf\d$/.test(id)) || '')) return [{ who: 'Tigo', text: 'It is coming together! Look at your diagram for which part goes on next.' }];
+        const hints = [
+            'Scrap metal? Hit the junk heaps. This whole planet is made of parts!',
+            'Crystals glow out there among the junk. Hit them to break some off.',
+            'Only a crystal is hard enough to drill or cut metal. Remember that.',
+            'Quartzite pieces, polished with a crystal, turn clear. That is how lenses are made.',
+            'Stuck? Read the diagram again. Every step is on it.'
+        ];
+        return [{ who: 'Tigo', text: hints[(tigoTalk.h = ((tigoTalk.h ?? -1) + 1)) % hints.length] }];
+    }
+    return [
+        { who: 'Tigo', text: 'Well, well, well! A visitor! Mind your step. Everything here is parts.' },
+        { who: 'Tigo', text: 'I am Tigo. I have been crafting things on Planet-M for three hundred years.' },
+        { who: 'Tigo', text: 'That is a fine sword. But here on Planet-M, you can make weapons of your own!' },
+        { who: 'Tigo', text: 'Let us make a deal. Make me a 5-part Rotating Laser Gun... and I will teach you something very special.' },
+        { who: 'Tigo', text: 'Here is a diagram of it. Read it closely. Everything you need is lying around this planet.' },
+        { act: () => { endTalk(); beginLaserGun(); } }
+    ];
+}
+function giveRobotHandTools() { for (const id of ['flintaxe', 'smithhammer', 'tongs']) if (!invCount(id)) invAdd(id); }
+function beginLaserGun() {
+    chal.kind = 'lasergun'; chal.active = true;
+    sim.laser = sim.laser || {};
+    giveRobotHandTools();
+    if (!invCount('lgdiagram')) invAdd('lgdiagram');
+    saveGame('challenge-1.5.1');
+    document.getElementById('stageTag').style.visibility = '';
+    showStageTag();
+    sfx('ding');
+    toast('lgdiagram', 'Tigo gave you the Laser Gun Diagram! Open your inventory (I), click it and press R to read it.');
+}
+// loading a save: on Planet-M, next to Tigo's workshop
+async function startLaserGun(done) {
+    await startTripM();
+    const mi = planetMIndex();
+    enterKPlanet(mi);
+    const P = sim.planet;
+    storyPlanetCheck(0);
+    parkShip(-18, 12, 0);
+    exitShip(true);
+    P.player.position.set(-6, terrainH(-6, 6), 6); P.heading = Math.PI * 0.85; P.camPos = null;
+    giveRobotHandTools();
+    sim.tripM.told = true; sim.tripM.landed = true;
+    if (done) { sim.laser = { done: true }; invAdd('lasergun'); chal.kind = 'tripm'; }
+    else { sim.laser = {}; beginLaserGun(); }
+    document.getElementById('sim').classList.add('onplanet', 'onfoot');
+    updatePlanetPrompt();
+}
+async function winLaserGun() {
+    if (!chal.active) return;
+    chal.active = false;
+    sim.laser.done = true;
+    saveGame('challenge-1.5-clear');
+    const P = sim.planet;
+    P.locked = true; clearSimKeys(); closeInv();
+    sfx('fanfare'); sfx('cheer');
+    for (const t of ['You have the hands of a true crafter, Star Guardian.', 'A deal is a deal. I will teach you something very special...', 'But first, try your new gun on my targets! Turn the circles and see what each one does.']) {
+        await sceneSay('Tigo', t, 1300);
+    }
+    hideDialog();
+    await bigMessage('CHALLENGE CLEAR', 'The Laser Gun complete', 'Next: Tigo\'s special lesson', true);
+    document.getElementById('gameOver').classList.remove('show');
+    P.locked = false;
+    chal.kind = 'tripm'; chal.active = true;
+    document.getElementById('stageTag').style.visibility = 'hidden';
+    if (invCount('lasergun')) setEquip('lasergun');
+    toast('lasergun', 'Your laser gun is in your hand! Press S to shoot. Click a circle on the gun panel, then use the arrow keys to turn it.');
+}
+
+// ----- the diagram -----
+function showLaserDiagram() {
+    let el = document.getElementById('lgDiagram');
+    if (!el) {
+        const ring = (x, c, n, lbl) => `<g><rect x="${x}" y="92" width="16" height="46" rx="4" fill="${c}" stroke="#fff" stroke-width="2"/><text x="${x + 8}" y="84" class="lg-n">${n}</text><text x="${x + 8}" y="156" class="lg-s">${lbl}</text></g>`;
+        const svg = `<svg viewBox="0 0 520 220" class="lg-svg">
+            <defs><pattern id="lgGrid" width="20" height="20" patternUnits="userSpaceOnUse"><path d="M20 0 H0 V20" fill="none" stroke="#3a6aaa" stroke-width="0.6"/></pattern></defs>
+            <rect width="520" height="220" fill="url(#lgGrid)"/>
+            <path d="M40 80 L140 80 L140 150 L40 150 Z" fill="none" stroke="#fff" stroke-width="2.5"/>
+            <path d="M90 88 L128 142 L52 142 Z" fill="none" stroke="#ffcf4a" stroke-width="2"/><circle cx="90" cy="126" r="7" fill="#7fe8ff"/>
+            <circle cx="60" cy="100" r="9" fill="none" stroke="#7fe8ff" stroke-width="2.5"/><text x="58" y="72" class="lg-s">ENERGY CORE</text><text x="128" y="168" class="lg-s">CHARGING CHAMBER</text>
+            <rect x="140" y="100" width="340" height="30" fill="none" stroke="#fff" stroke-width="2.5"/><text x="300" y="200" class="lg-s">BARREL (metal tube)</text>
+            ${ring(170, '#ff6a5a', '2', 'POWER')}${ring(225, '#c88aff', '5', 'SPEED')}${ring(280, '#ffb040', '4', 'BURST')}${ring(335, '#6ae07a', '3', 'WIDTH')}${ring(440, '#5fd4ff', '1', 'DISTANCE')}
+            <path d="M112 80 V52 M124 80 V52 M136 80 V52" stroke="#ecd6d4" stroke-width="5"/><text x="124" y="44" class="lg-s">3 COOLING FINS</text>
+            <circle cx="46" cy="166" r="7" fill="#e8433a" stroke="#fff" stroke-width="1.5"/><path d="M60 150 L64 196" stroke="#bbb" stroke-width="5" stroke-linecap="round"/><text x="110" y="214" class="lg-s">TRIGGER: button + flint rod (S)</text>
+            <path d="M480 115 H515" stroke="#ff5050" stroke-width="4" stroke-dasharray="6 4"/>
+        </svg>`;
+        const steps = [
+            ['Energy Core', 'Merge crystals together. Put them in Work and press <b>Activate</b>.'],
+            ['Charging Chamber', 'Merge metal with a crystal, then Shape it with the <b>Quartzite Hammer</b> into a triangular slab. Make 4, and attach them into a pyramid. Build a crystal and metal together (the chamber heart) and attach it inside the pyramid.'],
+            ['Trigger', 'Scrape metal with the <b>Flint Axe</b> into 3 metal pieces, and merge them into a button. Shape flint with the <b>Metal Tongs</b> into a flint rod.'],
+            ['Barrel', 'Shape metal with the <b>Stone Hammer</b> into a cylinder. Drill it with a <b>crystal</b> to make a tube.'],
+            ['Cooling Fins (3)', 'Merge quartzite pieces into a block. Hit it with the <b>Quartzite Hammer</b> for a chunk, then Shape the chunk with a hammer into a fin.'],
+            ['5 Rings', 'Make another tube and Cut it with a <b>crystal</b> into 5 rings. Lenses: Polish a quartzite piece with a <b>crystal</b>.'],
+            ['The Circles', '<b>1 Distance:</b> scrape a crystal with the Flint Axe into 5 crystal pieces, merge them with a ring, attach a lens. <b>2 Power:</b> ring + 4 quartzite pieces. <b>3 Width:</b> ring + 3 pieces + a lens. <b>4 Burst:</b> ring + 2 pieces. <b>5 Speed:</b> ring + 1 piece + a lens.'],
+            ['Put it together (Attach)', 'Core + Chamber, then the Barrel, the button, the flint rod, the 3 fins, and circles 1, 2, 3, 4, 5.'],
+            ['Using it', 'Equip it. <b>S</b> shoots. Click a circle on the gun panel and turn it with the <b>arrow keys</b> (5 notches). Each circle has a good and a bad side, up and down. Too much shooting overheats it!']
+        ];
+        el = document.createElement('div'); el.id = 'lgDiagram';
+        el.innerHTML = `<div class="lg-paper"><div class="lg-title">ROTATING LASER GUN <span>· drawn by Tigo of Planet-M</span></div>${svg}<div class="lg-steps">`
+            + steps.map(([a, b], i) => `<div class="lg-step"><b>${i + 1}. ${a}</b><p>${b}</p></div>`).join('')
+            + '</div><div class="lg-close">Press <b>Esc</b> or click to close</div></div>';
+        el.addEventListener('click', hideLaserDiagram);
+        document.body.appendChild(el);
+    }
+    el.classList.add('show');
+}
+function hideLaserDiagram() { const el = document.getElementById('lgDiagram'); if (el) el.classList.remove('show'); }
+addEventListener('keydown', e => {   // while the diagram is open, keys only close it
+    const el = document.getElementById('lgDiagram');
+    if (!el || !el.classList.contains('show')) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (['Escape', 'r', 'R', 'Enter', ' '].includes(e.key)) hideLaserDiagram();
+}, true);
+
+// ----- using the laser gun -----
+const GUN = { set: [3, 3, 3, 3, 3], sel: null, heat: 0, over: 0, cool: 0, queue: [], bolts: [], last: '' };
+const GUN_INFO = [   // [name, up good/bad, down good/bad]
+    ['Distance', 'reaches far, but weaker far away', 'strong up close, but short'],
+    ['Power', 'hits hard, but slow to reload', 'shoots fast, but weak'],
+    ['Beam Width', 'wide and easy to hit, but weaker', 'thin and extra strong, aim well'],
+    ['Burst', 'more lasers, each weaker, heats fast', 'one strong laser, stays cool'],
+    ['Speed', 'fast laser, but kickback and wobble', 'steady, but slow (easy to dodge)']
+];
+function gunHeld() { const P = sim && sim.planet; return !!(sim && sim.running && sim.world === 'planet' && P && P.onFoot && inv.equip === 'lasergun' && !(P.kingdom && P.kingdom.battle)); }
+function gunAiming() { return GUN.sel != null && gunHeld(); }
+function gunStats() {
+    const [d, p, w, b, s] = GUN.set, count = [1, 1, 2, 2, 3][b - 1];
+    return { range: 10 + d * 8, fall: (d - 1) * 0.1, dmg: (0.6 + p * 0.35) * (1.3 - w * 0.12) * (b <= 2 ? 1.1 - b * 0.05 : 1) / count, cool: 0.12 + p * 0.16,
+        thick: 0.03 + w * 0.045, hitR: 0.3 + w * 0.32, count, heat: 6 + p * 3 + (count - 1) * 12 + b * 2, speed: 12 + s * 14, kick: (s - 1) * 2.2, wobble: (s - 1) * 0.045 };
+}
+function gunKey(e) {
+    if (!gunHeld()) return false;
+    if (GUN.sel != null && e.key.startsWith('Arrow')) {
+        const dv = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : -1, v = Math.max(1, Math.min(5, GUN.set[GUN.sel] + dv));
+        if (v !== GUN.set[GUN.sel]) { GUN.set[GUN.sel] = v; sfx('click'); drawGunPanel(); }
+        return true;
+    }
+    if (e.key === 'Escape' && GUN.sel != null) { GUN.sel = null; drawGunPanel(); return true; }
+    return false;
+}
+function gunPanelEl() {
+    let el = document.getElementById('gunPanel');
+    if (!el) {
+        el = document.createElement('div'); el.id = 'gunPanel';
+        el.addEventListener('mousedown', e => {
+            const c = e.target.closest('[data-circ]'); if (!c) return;
+            e.preventDefault();
+            const i = +c.dataset.circ; GUN.sel = GUN.sel === i ? null : i;
+            drawGunPanel(); updatePlanetPrompt();
+        });
+        document.body.appendChild(el);
+    }
+    return el;
+}
+function drawGunPanel() {
+    const el = gunPanelEl(), cols = Object.values(CIRC).map(c => c[1]);
+    el.innerHTML = '<div class="gp-title">🔫 ROTATING LASER GUN</div><div class="gp-row">' + GUN.set.map((v, i) => {
+        const a = -120 + (v - 1) * 60;
+        return `<div class="gp-c${GUN.sel === i ? ' sel' : ''}" data-circ="${i}" title="${GUN_INFO[i][0]}"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" fill="#1e2230" stroke="${cols[i]}" stroke-width="5"/>`
+            + [0, 1, 2, 3, 4].map(k => { const b = (-120 + k * 60 - 90) * Math.PI / 180; return `<circle cx="${20 + Math.cos(b) * 15}" cy="${20 + Math.sin(b) * 15}" r="1.6" fill="${k < v ? '#fff' : '#555'}"/>`; }).join('')
+            + `<path d="M20 20 L${20 + Math.cos((a - 90) * Math.PI / 180) * 10} ${20 + Math.sin((a - 90) * Math.PI / 180) * 10}" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>`
+            + `<div class="gp-n">${i + 1}. ${GUN_INFO[i][0]}</div><div class="gp-v">${v} / 5</div></div>`;
+    }).join('') + '</div>'
+        + `<div class="gp-heat"><div class="gp-heatbar${GUN.over > 0 ? ' over' : ''}" style="width:${Math.min(100, GUN.heat)}%"></div><span>${GUN.over > 0 ? 'OVERHEATED! Cooling down...' : 'HEAT'}</span></div>`
+        + `<div class="gp-tip">${GUN.sel != null ? `<b>${GUN_INFO[GUN.sel][0]}</b> · ↑/→ up: ${GUN_INFO[GUN.sel][1]} · ↓/← down: ${GUN_INFO[GUN.sel][2]} · <b>Esc</b> or click it to let go`
+            : `<b>S</b> shoots · click a circle, then turn it with the arrow keys${GUN.last ? ' · ' + GUN.last : ''}`}</div>`;
+}
+function fireBolt() {
+    const P = sim.planet, pl = P.player.position, st = gunStats();
+    const h = P.heading + rand(-st.wobble, st.wobble), fx = -Math.sin(h), fz = -Math.cos(h);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(st.thick, st.thick, 1.6, 8), new THREE.MeshBasicMaterial({ color: 0xff4040, transparent: true, opacity: 0.95 }));
+    const glow = new THREE.Mesh(new THREE.CylinderGeometry(st.thick * 2.6, st.thick * 2.6, 1.8, 8), new THREE.MeshBasicMaterial({ color: 0xff9090, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const g = new THREE.Group(); g.add(beam, glow);
+    g.rotation.order = 'YXZ'; g.rotation.set(Math.PI / 2, h, 0);
+    const x = pl.x + fx * 1.2, z = pl.z + fz * 1.2;
+    g.position.set(x, pl.y + 1.5, z);
+    P.scene.add(g);
+    GUN.bolts.push({ g, x, z, fx, fz, dist: 0, st });
+    sfx('zap');
+    if (st.kick) { P.pushV = { x: -fx * st.kick * 2.2, z: -fz * st.kick * 2.2 }; P.shake = Math.max(P.shake || 0, st.kick * 0.03); }
+}
+function gunHit(b, what, dmg) {
+    GUN.last = `Hit ${what}! ${dmg.toFixed(1)} damage`;
+    sfx('pop');
+    debris({ x: b.x, z: b.z, r: 0.2, kind: 'laser' }, 0xff8040, 6);
+}
+function stepLaser(dt) {
+    const P = sim && sim.planet, held = gunHeld(), el = document.getElementById('gunPanel');
+    if (el || held) gunPanelEl().classList.toggle('show', held && !inv.open && !(P && P.talk));
+    if (!held) { if (GUN.sel != null) { GUN.sel = null; } if (P && P.gunDot) P.gunDot.visible = false; }
+    // cool down
+    GUN.cool -= dt;
+    if (GUN.over > 0) { GUN.over -= dt; if (GUN.over <= 0) GUN.heat = 40; }
+    else GUN.heat = Math.max(0, GUN.heat - dt * 22);
+    if (held) {
+        const st = gunStats(), pl = P.player.position;
+        // the aiming dot: where the laser stops
+        if (!P.gunDot) { P.gunDot = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.6, 24), new THREE.MeshBasicMaterial({ color: 0xff5050, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })); P.gunDot.rotation.x = -Math.PI / 2; P.scene.add(P.gunDot); }
+        const dx = pl.x - Math.sin(P.heading) * (st.range + 1.2), dz = pl.z - Math.cos(P.heading) * (st.range + 1.2);
+        P.gunDot.position.set(dx, terrainH(dx, dz) + 0.15, dz); P.gunDot.visible = true;
+        P.gunDot.scale.setScalar(0.6 + st.hitR * 0.8);
+        // S shoots (hold it down to keep shooting)
+        if (simKeys.s && !P.talk && !inv.open && !P.locked && GUN.cool <= 0 && GUN.over <= 0 && !GUN.queue.length) {
+            GUN.cool = st.cool;
+            for (let k = 0; k < st.count; k++) GUN.queue.push(k * 0.08);
+            GUN.heat += st.heat;
+            if (GUN.heat >= 100) { GUN.heat = 100; GUN.over = 2.5; sfx('bump'); toast(null, 'Your laser gun overheated! Wait for it to cool down.'); }
+        }
+        if (GUN.queue.length) { GUN.queue = GUN.queue.map(t => t - dt); while (GUN.queue.length && GUN.queue[0] <= 0) { GUN.queue.shift(); fireBolt(); } }
+        if (sim.frameN = (sim.frameN || 0) + 1, sim.frameN % 6 === 0) drawGunPanel();
+    }
+    // the lasers fly
+    if (P && GUN.bolts.length) GUN.bolts = GUN.bolts.filter(b => {
+        const step = b.st.speed * dt;
+        b.x += b.fx * step; b.z += b.fz * step; b.dist += step;
+        b.g.position.x = b.x; b.g.position.z = b.z;
+        const mult = 1 - b.dist / b.st.range * b.st.fall, dmg = b.st.dmg * mult;
+        let hit = false;
+        if (P.workshop) for (const t of P.workshop.targets) {
+            const tp = t.g.position;
+            if (Math.abs(b.z - tp.z) < Math.max(0.6, step) && Math.abs(b.x - tp.x) < 1.2 + b.st.hitR * 0.5) { t.flash = 0.35; gunHit(b, 'the target', dmg); hit = true; break; }
+        }
+        if (!hit && P.swordFight) for (const a of P.swordFight.aliens) {
+            if (!a.alive) continue;
+            const ap = a.g.position;
+            if (Math.hypot(ap.x - b.x, ap.z - b.z) < 0.8 + b.st.hitR) { a.hp -= dmg; if (a.hp <= 0) killPractice(a); else { a.hitT = 0.18; a.back = 0.45; } gunHit(b, 'a Void alien', dmg); hit = true; break; }
+        }
+        if (!hit) for (const o of P.obstacles) {
+            if (o.noTarget || Math.abs(o.x - b.x) > 4 || Math.abs(o.z - b.z) > 4) continue;
+            if (Math.hypot(o.x - b.x, o.z - b.z) < o.r) { if (o.obj) o.obj.userData.wob = 0.25; hit = true; GUN.last = 'Zap! It hit something solid'; break; }
+        }
+        if (hit || b.dist >= b.st.range) { P.scene.remove(b.g); return false; }
+        return true;
+    });
 }
 // ============================================================
 //  After the Inventory tutorial: the Battle of Veloria
@@ -6584,6 +7182,8 @@ function sfx(name, at, extra) {
         case 'swish': sfxNoise(c, 'bandpass', 900, 3200, 0.22, 0.35, t, 0.03, 2.5); sfxTone(c, 'sine', 300, 900, 0.18, 0.05); break;   // a sword swing
         case 'pop': sfxTone(c, 'square', 520, 1400, 0.09, 0.14); sfxNoise(c, 'highpass', 2000, 6000, 0.15, 0.2); sfxTone(c, 'triangle', 900, 300, 0.25, 0.12, t + 0.05); break;   // a practice alien vanishes
         case 'bump': sfxTone(c, 'sine', 160, 60, 0.22, 0.4); sfxNoise(c, 'lowpass', 600, 100, 0.15, 0.3); break;   // pushed back
+        case 'zap': sfxTone(c, 'sawtooth', 1800, 300, 0.18, 0.1); sfxTone(c, 'sine', 2400, 900, 0.12, 0.08); break;   // a laser shot
+        case 'click': sfxTone(c, 'square', 1600, 1500, 0.03, 0.08); break;   // a circle turns one notch
         case 'ding': sfxTone(c, 'sine', 880, 880, 0.5, 0.12); sfxTone(c, 'sine', 1320, 1320, 0.6, 0.08, t + 0.08); break;   // discovered a place
         case 'oof': sfxTone(c, 'triangle', 260, 130, 0.18, 0.15 * v); break;   // a soldier gets knocked down
         case 'thud': sfxTone(c, 'sine', 70, 22, 1.6, 1 * v); sfxNoise(c, 'lowpass', 900, 40, 2, 0.6 * v); break;   // the ship touching down
@@ -7682,7 +8282,7 @@ function pauseChallenge() {
 function restoreChallenge() {
     const p = chal.paused, el = document.getElementById('sim');
     resetShip();
-    setChallengeWorld(['kingdom', 'robothand', 'explore', 'voidplanet', 'tripm'].includes(chal.kind) ? 'kingdom' : 'field');
+    setChallengeWorld(['kingdom', 'robothand', 'explore', 'voidplanet', 'tripm', 'lasergun'].includes(chal.kind) ? 'kingdom' : 'field');
     sim.ship.position.copy(p.pos); sim.ship.quaternion.copy(p.quat); sim.lastPos = null;
     sim.cv.copy(p.cv); sim.vel.copy(p.vel);
     setMode(p.mode);
@@ -8017,7 +8617,7 @@ const SAVE_KEY = 'starfall-save';
 const CHECKPOINT_NAMES = { 'tutorial': 'Flight Controls', 'after-tutorial': 'Challenge 1.1.1', 'challenge-1.1.1': 'Challenge 1.1.1', 'challenge-1.1.2': 'Challenge 1.1.2', 'challenge-1.1.3': 'Challenge 1.1.3', 'challenge-1.1-clear': 'Asteroid Field cleared', 'planet-tutorial': 'Landing, Walking & Talking', 'after-planet-tutorial': 'After Landing, Walking & Talking',
     'challenge-1.2.1': 'Challenge 1.2.1', 'challenge-1.2-clear': 'The Kingdom cleared', 'inventory-tutorial': 'Inventory', 'after-inventory-tutorial': 'After Inventory',
     'challenge-1.3.1': 'Challenge 1.3.1', 'challenge-1.3-clear': 'The Robot Hand cleared', 'sword-tutorial': 'Sword Fighting', 'after-sword-tutorial': 'After Sword Fighting',
-    'tablet-tutorial': 'Star Tablet', 'after-tablet-tutorial': 'After Star Tablet', 'challenge-1.4.1': 'Challenge 1.4.1', 'challenge-1.4-clear': 'Save the Planet cleared', 'planet-m': 'Planet-M' };
+    'tablet-tutorial': 'Star Tablet', 'after-tablet-tutorial': 'After Star Tablet', 'challenge-1.4.1': 'Challenge 1.4.1', 'challenge-1.4-clear': 'Save the Planet cleared', 'planet-m': 'Planet-M', 'challenge-1.5.1': 'Challenge 1.5.1', 'challenge-1.5-clear': 'The Laser Gun cleared' };
 
 // Milestones you've reached (tutorial, each stage, each challenge). Reaching one unlocks it and
 // everything before it. Loading an old one never takes away the newer ones.
@@ -8054,7 +8654,11 @@ const MILESTONES = [
     { key: 'challenge-1.4-clear', group: 'Challenges', ico: '🏆', title: 'Challenge .1.4 cleared',
       where: 'Right after Save the Planet', what: 'You beat the Void aliens and the blackness went away. The villagers thanked you, you marked their planet, and they showed you Planet-M (full of parts!).', todo: 'Fly to Planet-M (it\'s pinned on your tablet).' },
     { key: 'planet-m', group: 'Stages', ico: '⚙️', title: 'Planet-M',
-      where: 'Planet-M, the planet full of parts', what: 'You flew to Planet-M and landed.', todo: 'To be continued...' }
+      where: 'Planet-M, the planet full of parts', what: 'You flew to Planet-M and landed.', todo: 'Find who lives there (look for the glowing lantern).' },
+    { key: 'challenge-1.5.1', group: 'Stages', ico: '🔫', title: 'Stage .1.5.1',
+      where: 'The Laser Gun, Stage 1: Tigo\'s workshop on Planet-M', what: 'Tigo, the old tiger crafter, gave you a diagram of the Rotating Laser Gun.', todo: 'Make all the parts and attach them together, then bring the gun to Tigo.' },
+    { key: 'challenge-1.5-clear', group: 'Challenges', ico: '🏆', title: 'Challenge .1.5 cleared',
+      where: 'Right after The Laser Gun', what: 'You made the Rotating Laser Gun and showed it to Tigo.', todo: 'Try your laser gun on Tigo\'s targets. To be continued: Tigo\'s special lesson...' }
 ];
 const INV_TUT_SAVE = { title: 'Inventory', ico: '📜',
     where: 'The Inventory tutorial (the king\'s scroll)', what: 'The King of Veloria just gave you a scroll.', todo: 'Learn the controls (try them with TRY IT!), then press Continue.' };
@@ -8171,7 +8775,10 @@ function goToSave(s) {
         else if (s.stage === 'tablet-tutorial') showTabletTutorial();
         else if (s.stage === 'after-tablet-tutorial') startExplore();
         else if (s.stage === 'challenge-1.4.1') startVoidPlanet();
-        else if (s.stage === 'challenge-1.4-clear' || s.stage === 'planet-m') startTripM();
+        else if (s.stage === 'challenge-1.4-clear') startTripM();
+        else if (s.stage === 'planet-m') startLaserGun(null);
+        else if (s.stage === 'challenge-1.5.1') startLaserGun(false);
+        else if (s.stage === 'challenge-1.5-clear') startLaserGun(true);
         else startChallenge(s.stage === 'challenge-1.1.3' ? 3 : s.stage === 'challenge-1.1.2' ? 2 : 1);
     }
 }
