@@ -497,6 +497,8 @@ body {
 .tb-edit { position: absolute; display: flex; gap: 4px; padding: 6px; border-radius: 8px; background: #13294a; border: 2px solid #7ff8ff; }
 .tb-edit input { font: 14px sans-serif; padding: 4px 6px; border-radius: 4px; border: 1px solid #2a5a8a; background: #061428; color: #fff; width: 150px; }
 .tb-edit button { font-family: var(--scifi); font-weight: 900; font-size: 11px; color: #d6f4ff; background: #1f6a9a; border: none; border-radius: 4px; padding: 4px 8px; cursor: pointer; }
+.tb-note { margin-bottom: 8px; padding: 8px 12px; border-radius: 8px; background: #1a3a20; border: 2px solid #9dffb0; color: #d8ffe0; font-size: 14px; font-weight: 700; text-align: center; }
+.tb-mark { font: 900 64px sans-serif; fill: #ffcf4a; text-anchor: middle; letter-spacing: 4px; }
 .tb-help { margin-top: 8px; font-size: 11px; color: #9fd8ff; text-align: center; letter-spacing: 0.05em; }
 #lockChip {
     position: absolute; left: 50%; top: 22px; transform: translateX(-50%);
@@ -1107,7 +1109,7 @@ body {
         </div>
         <div class="tut-row">
             <div class="keys"><span class="key wide click">Click</span></div>
-            <div class="tut-label"><b>Marking places:</b> click anywhere on a map to drop a pin, type a name for it and press <b>Return</b>. Click a pin to take it away</div>
+            <div class="tut-label"><b>Marking places:</b> click anywhere on a map to drop a pin, type a name for it and press <b>Return</b>. Click a pin to take it away. When someone shows you a place on your map, it glows with a yellow <b>HERE</b> ring</div>
             <button class="try-btn" data-try="tablet">TRY IT!</button>
         </div>
         </div>
@@ -2217,7 +2219,8 @@ const MOVE_SPEED = 160;
 const ACCEL = 90;        // how quickly A speeds you up (per second)
 const MAX_SPEED = 600;   // top speed with A
 function stepSim(dt, t) {
-    voidCheck();
+    voidCheck(dt);
+    storyPlanetCheck(dt);
     if (sim.challenge && chal.dying && chal.boom) { stepDeath(dt, t); return; }
     if (sim.world === 'planet' && (sim.planet.onFoot || sim.planet.state !== 'fly')) { stepPlanet(dt, t); return; }
     const { ship, model, vel, spin, camera } = sim;
@@ -2381,6 +2384,13 @@ function rockyTerrain(s) {
         rocky: () => true,
         h: (x, z) => 16 + 11 * Math.sin(x * 0.045 + s) * Math.cos(z * 0.05 + s * 1.7) + 6 * Math.sin((x + z) * 0.11 + s * 3) + 3 * Math.cos(x * 0.23 - z * 0.19 + s)
     };
+}
+// gentle rolling grassland with only a few small rocky patches (the planet the Void lands on)
+function meadowTerrain(s) {
+    const hill = () => 0;   // (no steep hills, so you can land anywhere)
+    const patch = (x, z) => Math.sin(x * 0.031 + s * 5) * Math.cos(z * 0.027 + s * 4) + 0.5 * Math.sin((x + z) * 0.05 + s);
+    return { hill, rocky: (x, z) => Math.hypot(x, z) > 140 && patch(x, z) > 1.15,
+        h: (x, z) => 2.5 * Math.sin(x * 0.012 + s) * Math.cos(z * 0.014 + s * 2) + 0.6 * Math.sin((x - z) * 0.03 + s * 3) };
 }
 // a planet that is flat almost everywhere, with a few far-apart hills
 function flatTerrain(s) {
@@ -4158,12 +4168,14 @@ function spaceApproach() {
 function enterKPlanet(i) {
     const kp = sim.system.planets[i];
     if (!kp.P) {
-        kp.P = buildPlanet({ ter: kp.flat ? flatTerrain(kp.seed) : rockyTerrain(kp.seed), sky: kp.st.sky, light: kp.st.light, ground: kp.st.ground,
-            rock: kp.st.rock, crystal: kp.st.crystal, step: kp.flat ? 0 : 13, giant: kp.st.giant });
+        kp.P = buildPlanet({ ter: kp.flat ? flatTerrain(kp.seed) : (kp.voidHome || kp.planetM) ? meadowTerrain(kp.seed) : rockyTerrain(kp.seed), sky: kp.st.sky, light: kp.st.light, ground: kp.voidHome ? [0x2c6a22, 0x245a1c, 0x4a5a3c] : kp.planetM ? [0x4a505a, 0x3e444e, 0x5a4a40] : kp.st.ground,
+            rock: kp.st.rock, crystal: kp.st.crystal, step: kp.flat ? 0 : kp.voidHome ? 16 : kp.planetM ? 0 : 13, giant: kp.st.giant });
+        kp.P.meadow = !!kp.voidHome;
         kp.P.kingdomPlanet = kp.flat;
     }
-    if (['explore', 'voidplanet'].includes(chal.kind) && !kp.P.items) { kp.P.items = []; kp.P.itemGroup = new THREE.Group(); kp.P.scene.add(kp.P.itemGroup); }
+    if (['explore', 'voidplanet', 'tripm'].includes(chal.kind) && !kp.P.items) { kp.P.items = []; kp.P.itemGroup = new THREE.Group(); kp.P.scene.add(kp.P.itemGroup); }
     const P = kp.P;
+    if (kp.planetM && !P.junk) { const prev = TER; TER = P.ter; buildJunkPlanet(P); TER = prev; }
     kp.enterDir = sim.ship.position.clone().sub(kp.pos).normalize();   // you'll come back out this side
     setPlanet(P);
     useWorld('planet');
@@ -5244,7 +5256,7 @@ function stepPractice(dt) {
 
 // ----- the Star Tablet: a map of the stars. It finds planets as you fly, and you can drop pins -----
 const PLANET_NAMES = ['Ember Planet', 'Ash Planet', 'Frost Planet', 'Moss Planet', 'Dune Planet', 'Violet Planet'];
-const kpName = kp => kp.flat ? 'Planet Veloria' : PLANET_NAMES[KSTYLES.indexOf(kp.st)] || 'Unknown Planet';
+const kpName = kp => kp.flat ? 'Planet Veloria' : kp.planetM ? 'Planet-M' : kp.voidHome ? 'Green Planet' : PLANET_NAMES[KSTYLES.indexOf(kp.st)] || 'Unknown Planet';
 const hexCol = n => '#' + n.toString(16).padStart(6, '0');
 let tabletTry = false;
 function hasTablet() { return !!(sim && sim.system && (tabletTry || invCount('tablet'))); }
@@ -5284,7 +5296,7 @@ function openTablet() {
     el.classList.add('show');
     drawTablet();
 }
-function closeTablet() { const el = document.getElementById('tablet'); if (el) el.classList.remove('show'); if (sim && sim.tablet) sim.tablet.edit = null; }
+function closeTablet() { const el = document.getElementById('tablet'); if (el) el.classList.remove('show'); if (sim && sim.tablet) { sim.tablet.edit = null; sim.tablet.highlight = null; sim.tablet.note = null; } }
 const pinSvg = (x, y, s, name, i, pending) => `<g class="tb-pin${pending ? ' pending' : ''}"${pending ? '' : ` data-pin="${i}"`} transform="translate(${x} ${y}) scale(${s})">`
     + '<path d="M0 0 C-6 -10 -9 -14 -9 -19 A9 9 0 1 1 9 -19 C9 -14 6 -10 0 0 Z" fill="#e8433a" stroke="#fff" stroke-width="1.6"/><circle cx="0" cy="-19" r="3.4" fill="#fff"/>'
     + (name ? `<text x="12" y="-14" class="tb-pinname">${name.replace(/[<>&]/g, '')}</text>` : '') + '</g>';
@@ -5298,7 +5310,7 @@ function tabletMapSvg() {
         sim.system.planets.forEach((kp, i) => {
             const x = kp.pos.x, y = kp.pos.z;
             if (!T.found.has(i)) { g += `<text x="${x}" y="${y + 30}" class="tb-q">?</text>`; return; }
-            g += `<circle cx="${x}" cy="${y}" r="${kp.R * 1.3}" fill="${hexCol(kp.st.space[0])}" stroke="${hexCol(kp.st.space[2])}" stroke-width="10"/>`
+            g += `<circle cx="${x}" cy="${y}" r="${kp.R * 1.3}" fill="${hexCol(kp.voidHome ? 0x5aaa62 : kp.st.space[0])}" stroke="${hexCol(kp.voidHome ? 0xa8e098 : kp.st.space[2])}" stroke-width="10"/>`
                 + `<text x="${x}" y="${y + kp.R * 1.3 + 85}" class="tb-name">${kpName(kp)}</text>`;
             if (kp.flat) g += `<g transform="translate(${x} ${y - 10}) scale(5)"><path d="M-12 8 V-4 H-8 V-8 H-4 V-4 H4 V-8 H8 V-4 H12 V8 Z" fill="#ffcf4a" stroke="#6a4a10" stroke-width="1.2"/><rect x="-2.5" y="1" width="5" height="7" fill="#6a4a10"/></g>`
                 + `<text x="${x}" y="${y + kp.R * 1.3 + 165}" class="tb-sub">the Kingdom of Veloria</text>`;
@@ -5310,6 +5322,11 @@ function tabletMapSvg() {
             g += `<g transform="translate(${sim.ship.position.x} ${sim.ship.position.z}) rotate(${-shipYaw() * 180 / Math.PI}) scale(${s})"><path d="M0 -12 L8 10 L0 5 L-8 10 Z" fill="#7ff8ff" stroke="#fff" stroke-width="1.5"/></g>`
                 + `<text x="${sim.ship.position.x}" y="${sim.ship.position.z + 120}" class="tb-you">YOU</text>`;
         }
+        if (T.highlight != null) {   // someone is showing you a place
+            const kp = sim.system.planets[T.highlight], r = kp.R * 1.3;
+            g += `<circle cx="${kp.pos.x}" cy="${kp.pos.z}" r="${r + 70}" fill="none" stroke="#ffcf4a" stroke-width="16" stroke-dasharray="40 24"><animate attributeName="r" values="${r + 50};${r + 110};${r + 50}" dur="1.4s" repeatCount="indefinite"/></circle>`
+                + `<text x="${kp.pos.x}" y="${kp.pos.z - r - 140}" class="tb-mark">↓ HERE ↓</text>`;
+        }
         T.pins.sys.forEach((p, i) => g += pinSvg(p.x, p.y, s, p.name, i));
         if (T.edit) g += pinSvg(T.edit.x, T.edit.y, s, '', 0, true);
         return g + '</svg>';
@@ -5320,7 +5337,7 @@ function tabletMapSvg() {
     T.pins[key] = T.pins[key] || [];
     const c = sim.planet === P ? (P.onFoot ? P.player.position : sim.ship.position) : P.kingdom ? { x: P.kingdom.x, z: P.kingdom.z } : { x: 0, z: 0 };
     const cx = Math.max(-E + V, Math.min(E - V, c.x)), cz = Math.max(-E + V, Math.min(E - V, c.z));
-    let g = `<svg class="tb-svg" viewBox="${cx - V} ${cz - V} ${V * 2} ${V * 2}"><rect x="${-E}" y="${-E}" width="${E * 2}" height="${E * 2}" fill="${hexCol(kp.st.ground[0])}"/>`;
+    let g = `<svg class="tb-svg" viewBox="${cx - V} ${cz - V} ${V * 2} ${V * 2}"><rect x="${-E}" y="${-E}" width="${E * 2}" height="${E * 2}" fill="${hexCol(kp.voidHome ? 0x2c6a22 : kp.st.ground[0])}"/>`;
     for (let k = -E; k <= E; k += 20) g += `<path d="M${k} ${-E} V${E} M${-E} ${k} H${E}" stroke="#000" stroke-opacity="0.1" stroke-width="0.6"/>`;
     for (const o of P.obstacles) if (o.kind === 'boulder' || (!o.kind && o.r > 3)) g += `<circle cx="${o.x}" cy="${o.z}" r="${o.r}" fill="#000" opacity="0.25"/>`;
     if (P.kingdom) {
@@ -5344,6 +5361,7 @@ function drawTablet() {
         + `<div class="tb-top"><span class="tb-title">⭐ STAR TABLET</span><button data-tv="sys" class="${T.view === 'sys' ? 'on' : ''}">Star System</button>`
         + `<button data-tv="planet" class="${T.view === 'planet' ? 'on' : ''}">🪐 ${kp ? kpName(kp) : 'Planet'}</button>`
         + `<span class="tb-found">${T.found.size} of ${sim.system.planets.length} planets found</span></div>`
+        + (T.note ? `<div class="tb-note">${T.note}</div>` : '')
         + `<div class="tb-map">${tabletMapSvg()}`
         + (T.edit ? `<div class="tb-edit" style="left:${T.edit.sx}px;top:${T.edit.sy}px"><input maxlength="24" placeholder="Name this pin"><button data-pinsave="1">Save</button><button data-pincancel="1">✕</button></div>` : '')
         + `</div><div class="tb-help">Click the map to drop a pin and name it · Click a pin to take it away · <b>M</b> or <b>Esc</b> to close</div></div></div>`;
@@ -5525,15 +5543,34 @@ function shipFace(target, dt, speed = 2.5) {
     const ship = sim.ship, m = new THREE.Matrix4().lookAt(ship.position, target, new THREE.Vector3(0, 1, 0));
     ship.quaternion.slerp(new THREE.Quaternion().setFromRotationMatrix(m), 1 - Math.exp(-dt * speed));
 }
+// the planet the Void capsule lands on: the green grassy one (open ground, not full of rocks)
+function voidPlanetIndex() {
+    const sys = sim.system;
+    let ti = sys.planets.findIndex(kp => !kp.flat && kp.st === KSTYLES[3]);
+    if (ti < 0) ti = sys.planets.findIndex(kp => !kp.flat && kp.st === KSTYLES[2]);
+    const kp = sys.planets[ti];
+    if (!kp.voidHome) {
+        kp.voidHome = true;
+        if (kp.P && !kp.P.meadow) kp.P = null;   // rebuild it as grassland
+        kp.mesh.material.map = spaceTexture(Object.assign({}, kp.st, { space: [0x5aaa62, 0x3a7a44, 0xa8e098] }), kp.seed * 7 + 3);
+        kp.mesh.material.needsUpdate = true;
+    }
+    return ti;
+}
+// Planet-M, the planet full of parts (the gray metal one, if it isn't Veloria or the village planet)
+function planetMIndex() {
+    const ps = sim.system.planets;
+    let i = ps.findIndex(kp => !kp.flat && !kp.voidHome && kp.st === KSTYLES[1]);
+    if (i < 0) i = ps.findIndex(kp => !kp.flat && !kp.voidHome);
+    if (!ps[i].planetM) { ps[i].planetM = true; if (ps[i].P && !ps[i].P.junk) ps[i].P = null; }   // (rebuild it full of parts)
+    return i;
+}
 // the cutscene in space
 async function capsuleScene() {
     sim.cut = true; sim.capsuleDone = true;
     clearSimKeys(); closeTablet(); closeInv();
     const ship = sim.ship, sys = sim.system;
-    const vi = sys.planets.findIndex(kp => kp.flat);
-    // the planet it flees to: the farthest one from Veloria
-    let ti = -1, best = -1;
-    sys.planets.forEach((kp, i) => { if (i !== vi) { const d = kp.pos.distanceTo(sys.planets[vi].pos); if (d > best) { best = d; ti = i; } } });
+    const ti = voidPlanetIndex();
     const tk = sys.planets[ti];
     const cap = buildCapsule(), fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(ship.quaternion);
     cap.position.copy(ship.position).addScaledVector(fwd, 480).add(new THREE.Vector3(0, 30, 0));
@@ -5584,7 +5621,7 @@ async function capsuleScene() {
     await until(() => phase === 'landed' || !alive());
     if (!alive()) return;
     await wait(1800);
-    await sceneSay('You', 'They landed on that far planet...', 900);
+    await sceneSay('You', 'They landed on that green planet... there\'s a village down there!', 900);
     await sceneSay('You', 'What is that? A blackness is growing there! The Void is spreading!', 900);
     await sceneSay('You', 'I have to stop it, before it covers the whole planet!', 900);
     hideDialog();
@@ -5622,9 +5659,7 @@ async function startVoidPlanet() {
     newSystem();
     setChallengeWorld('kingdom');
     sim.voidCap = null;
-    const sys = sim.system, vi = sys.planets.findIndex(kp => kp.flat);
-    let ti = -1, best = -1;
-    sys.planets.forEach((kp, i) => { if (i !== vi) { const d = kp.pos.distanceTo(sys.planets[vi].pos); if (d > best) { best = d; ti = i; } } });
+    const sys = sim.system, vi = sys.planets.findIndex(kp => kp.flat), ti = voidPlanetIndex();
     const vp = sys.planets[vi], tk = sys.planets[ti];
     const out = tk.pos.clone().sub(vp.pos).normalize();
     sim.ship.position.copy(vp.pos).addScaledVector(out, vp.R + 70);
@@ -5642,14 +5677,83 @@ async function startVoidPlanet() {
     runSim();
     el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700 });
 }
+// the community that lives on the grassy planet: round huts, gardens, a fountain, lanterns, and the locals
+function buildVillage(P, kp) {
+    const g = new THREE.Group(), V = { g, folk: [], huts: [] };
+    P.village = V; P.scene.add(g);
+    const wallC = [0xf4e4c8, 0xffd8b0, 0xe8f0d8, 0xffe8e0, 0xe0ecff], roofC = [0xe86a5a, 0x5aa0e8, 0xf0b040, 0x9a6ad8, 0x4ec08a];
+    const at = (o, x, z, y = 0) => { o.position.set(x, terrainH(x, z) + y, z); g.add(o); return o; };
+    // the fountain in the middle
+    const fount = new THREE.Group();
+    const basin = new THREE.Mesh(new THREE.CylinderGeometry(5, 5.4, 1.2, 28), stdMat(0xd8d0c0)); basin.position.y = 0.6; fount.add(basin);
+    const water = new THREE.Mesh(new THREE.CylinderGeometry(4.5, 4.5, 0.2, 28), new THREE.MeshStandardMaterial({ color: 0x6ac8f0, emissive: 0x2a6ab0, emissiveIntensity: 0.35, roughness: 0.1 })); water.position.y = 1.15; fount.add(water);
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 3.4, 12), stdMat(0xd8d0c0)); pillar.position.y = 2; fount.add(pillar);
+    const top = new THREE.Mesh(new THREE.SphereGeometry(0.9, 16, 12), new THREE.MeshStandardMaterial({ color: kp.st.crystal[0], emissive: kp.st.crystal[1], emissiveIntensity: 0.8 })); top.position.y = 4; fount.add(top);
+    at(fount, 0, 0);
+    P.obstacles.push({ x: 0, z: 0, r: 5.4, kind: 'hut' });
+    // a ring of round huts, each with a garden and a lantern
+    const N = 9;
+    for (let i = 0; i < N; i++) {
+        const a = i / N * Math.PI * 2 + 0.2, r = 34 + (i % 2) * 12, x = Math.sin(a) * r, z = Math.cos(a) * r, R = 4.5 + (i % 3);
+        const hut = new THREE.Group();
+        const wall = new THREE.Mesh(new THREE.CylinderGeometry(R, R * 1.05, R * 0.9, 24), stdMat(wallC[i % 5])); wall.position.y = R * 0.45; hut.add(wall);
+        const roof = new THREE.Mesh(new THREE.SphereGeometry(R * 1.12, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), stdMat(roofC[i % 5])); roof.position.y = R * 0.85; roof.scale.y = 0.8; hut.add(roof);
+        const doorBox = new THREE.Mesh(new THREE.BoxGeometry(2, 1.8, 0.3), stdMat(0x7a4a2a)); doorBox.position.set(0, 0.9, -R * 1.02); hut.add(doorBox);
+        const doorTop = new THREE.Mesh(new THREE.CircleGeometry(1, 16, 0, Math.PI), stdMat(0x7a4a2a, { side: THREE.DoubleSide })); doorTop.position.set(0, 1.8, -R * 1.02 - 0.16); hut.add(doorTop);
+        for (const s of [-1, 1]) { const win = new THREE.Mesh(new THREE.CircleGeometry(0.6, 16), new THREE.MeshStandardMaterial({ color: 0xffe9a0, emissive: 0xffc860, emissiveIntensity: 0.8 })); win.position.set(Math.sin(s * 0.7) * -R * 1.0, R * 0.55, -Math.cos(s * 0.7) * R * 1.0); win.lookAt(win.position.x * 2, win.position.y, win.position.z * 2); hut.add(win); }
+        hut.rotation.y = Math.atan2(x, z);   // door (-z) faces the fountain
+        at(hut, x, z);
+        P.obstacles.push({ x, z, r: R + 0.6, kind: 'hut' });
+        // garden: a few round flower bushes beside the hut
+        for (let k = 0; k < 3; k++) {
+            const ga = a + (k - 1) * 0.14 + 0.02, gr = r - R - 2.5, gx = Math.sin(ga) * gr, gz = Math.cos(ga) * gr;
+            const bush = new THREE.Mesh(new THREE.SphereGeometry(0.8, 10, 8), stdMat(0x4a9a4a)); bush.scale.y = 0.7; at(bush, gx + Math.cos(a) * (k - 1) * 2.5, gz - Math.sin(a) * (k - 1) * 2.5, 0.4);
+            const fl = new THREE.Mesh(new THREE.SphereGeometry(0.28, 8, 6), stdMat([0xff7ab0, 0xffe060, 0xffffff][k])); fl.position.y = 0.55; bush.add(fl);
+        }
+        // a lantern on a pole
+        const lx = Math.sin(a + 0.32) * (r - 3), lz = Math.cos(a + 0.32) * (r - 3);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 3.4, 8), stdMat(0x5a4030)); at(pole, lx, lz, 1.7);
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.4, 10, 8), new THREE.MeshStandardMaterial({ color: 0xfff0b0, emissive: 0xffd060, emissiveIntensity: 1.2 })); lamp.position.y = 1.9; pole.add(lamp);
+        V.huts.push({ x, z, R, door: { x: x - Math.sin(a) * (R + 1.5), z: z - Math.cos(a) * (R + 1.5) } });
+    }
+    // a little path ring around the fountain
+    const path = new THREE.Mesh(new THREE.RingGeometry(9, 12, 48), new THREE.MeshStandardMaterial({ color: 0xc8b08a, roughness: 1 }));
+    path.geometry.rotateX(-Math.PI / 2); at(path, 0, 0, 0.08);
+    const lt = new THREE.PointLight(0xffe0a0, 1.2, 90); at(lt, 0, 0, 12);
+    // the locals: little round aliens in the colors of their planet
+    const cols = [kp.st.crystal[0], 0xffb0d8, 0xa8e8ff, 0xffe08a, 0xc8b0ff];
+    for (let k = 0; k < 12; k++) {
+        const f = buildPip(), col = cols[k % cols.length];
+        f.traverse(o => { if (o.isMesh && o.material.color && o.material.color.getHex() === 0x4fd8b0) { o.material = o.material.clone(); o.material.color.setHex(col); } });
+        f.scale.setScalar(0.65 + (k % 4) * 0.08);
+        const a = rand(0, 6.28), r = rand(13, 28);
+        at(f, Math.sin(a) * r, Math.cos(a) * r);
+        V.folk.push({ g: f, home: V.huts[k % V.huts.length], tx: f.position.x, tz: f.position.z, wait: rand(0, 3), ph: rand(0, 6) });
+    }
+}
+function stepVillage(P, dt) {
+    const V = P.village, F = P.swordFight, scared = !!(F && F.battle);
+    for (const f of V.folk) {
+        const p = f.g.position;
+        if (scared) { f.tx = f.home.door.x; f.tz = f.home.door.z; }   // hide at home while the Void aliens are out
+        else if ((f.wait -= dt) <= 0 && Math.hypot(f.tx - p.x, f.tz - p.z) < 0.5) { const a = rand(0, 6.28), r = rand(13, 28); f.tx = Math.sin(a) * r; f.tz = Math.cos(a) * r; f.wait = rand(2, 6); }
+        const dx = f.tx - p.x, dz = f.tz - p.z, d = Math.hypot(dx, dz), sp = scared ? 9 : 2.2;
+        if (d > 0.3) { p.x += dx / d * Math.min(d, sp * dt); p.z += dz / d * Math.min(d, sp * dt); f.g.rotation.y = Math.atan2(-dx, -dz); }
+        f.ph += dt * (d > 0.3 ? 10 : 2);
+        p.y = terrainH(p.x, p.z) + (d > 0.3 ? Math.abs(Math.sin(f.ph)) * 0.35 : 0);
+        f.g.visible = !(scared && d < 0.6);   // went inside
+    }
+}
 // every frame: on the dark planet, the blackness on the ground and the fight
-function voidCheck() {
+function voidCheck(dt) {
     const V = sim.voidT;
     if (!V || chal.kind !== 'voidplanet' || sim.world !== 'planet') return;
     const kp = sim.system.planets[V.i], P = sim.planet;
     if (!kp || kp.P !== P) return;
+    if (!P.village) buildVillage(P, kp);
     if (!P.voidPatch && !V.done) makeVoidPatch(P);
-    if (!V.told) { V.told = true; toast(null, 'This is the dark planet! Land near the blackness.'); }
+    if (P.village && !P.locked) stepVillage(P, dt);
+    if (!V.told) { V.told = true; toast(null, 'This is the dark planet! A little village lives here, and the blackness is right next to it. Land and stop it!'); }
     if (chal.active && P.onFoot && !P.swordFight && P.voidPatch && !V.done) {
         const pl = P.player.position, vp = P.voidPatch;
         if (Math.hypot(pl.x - vp.x, pl.z - vp.z) < vp.r + 60) startVoidBattle(P);
@@ -5658,7 +5762,7 @@ function voidCheck() {
 // a pool of blackness on the ground (it shrinks as you beat the aliens)
 function makeVoidPatch(P) {
     let spot = { x: 0, z: 0 };
-    search: for (let r = 0; r < 300; r += 15) for (let a = 0; a < 6.28; a += 0.5) {
+    search: for (let r = 115; r < 300; r += 15) for (let a = 0; a < 6.28; a += 0.5) {   // right next to the village
         const x = Math.cos(a) * r, z = Math.sin(a) * r;
         if (isSafeGround(x, z, 20)) { spot = { x, z }; break search; }
     }
@@ -5754,16 +5858,9 @@ async function winVoidPlanet() {
     sfx('fanfare'); sfx('cheer');
     const alive = () => sim.planet === P && sim.running;
     await wait(1200);
-    // the locals: little round aliens the color of their planet
-    const pl = P.player.position, locals = [];
-    for (let k = 0; k < 4; k++) {
-        const g = buildPip(), col = kp.st.crystal[0];
-        g.traverse(o => { if (o.isMesh && o.material.color && o.material.color.getHex() === 0x4fd8b0) { o.material = o.material.clone(); o.material.color.setHex(col); } });
-        const a = P.heading + Math.PI + (k - 1.5) * 0.5, x = pl.x - Math.sin(a) * 16, z = pl.z - Math.cos(a) * 16;
-        g.position.set(x, terrainH(x, z), z);
-        g.scale.setScalar(0.8 + k * 0.08);
-        P.scene.add(g); locals.push(g);
-    }
+    // the people of the village come out of their huts and over to you
+    const pl = P.player.position, locals = (P.village ? P.village.folk : []).slice(0, 6).map(f => f.g);
+    locals.forEach((g, k) => { g.visible = true; const a = P.heading + Math.PI + (k - 2.5) * 0.4, x = pl.x - Math.sin(a) * 18, z = pl.z - Math.cos(a) * 18; g.position.set(x, terrainH(x, z), z); });
     P.cine = { pos: new THREE.Vector3(pl.x + 6, pl.y + 4, pl.z + 6), look: new THREE.Vector3(pl.x, pl.y + 1.2, pl.z), speed: 1.5 };
     const t0 = performance.now();
     while (performance.now() - t0 < 2600 && alive()) {   // they hop over to you
@@ -5775,17 +5872,142 @@ async function winVoidPlanet() {
         });
         await wait(30);
     }
-    for (const t of ['You did it! The blackness is gone!', 'Thank you, Star Guardian! You saved our whole planet from the Void!', 'We were so scared... but you were so brave.']) {
+    for (const t of ['You did it! The blackness is gone!', 'Thank you, Star Guardian! You saved our village and our whole planet from the Void!', 'We were so scared... but you were so brave.',
+        'You should go to Planet-M next. It is full of parts! Old machines, metal pieces, gears... everything!',
+        'But first, mark our planet on your Star Tablet, so you can always find your way back to us.']) {
         if (!alive()) return;
         await sceneSay('Local', t, 1300);
     }
     hideDialog();
     if (!alive()) return;
-    await bigMessage('CHALLENGE CLEAR', 'Save the Planet complete', 'To be continued', true);
-    await leaveChallengeScreen();
+    // you mark their planet with a pin
+    const vi = sim.voidT.i, T = sim.tablet;
     P.locked = false; P.cine = null;
+    T.pins.sys = T.pins.sys.filter(p => p.name !== 'The Void!');   // (the Void is gone)
+    const before = new Set([...T.pins.sys, ...(T.pins['p' + vi] || [])]);
+    const pinned = () => T.pins.sys.some(p => !before.has(p) && Math.hypot(p.x - kp.pos.x, p.y - kp.pos.z) < kp.R * 1.3 + 220) || (T.pins['p' + vi] || []).some(p => !before.has(p));
+    T.note = 'Mark the villagers\' planet: click on it (in the <b>Star System</b> map) and type a name for your pin!';
+    const ask = () => setPrompt('Press <b>M</b> for your Star Tablet, click <b>their planet</b> on the Star System map, and name your pin');
+    ask();
+    await until(() => pinned() || !sim.running);
+    if (!sim.running) return;
+    T.note = null;
+    sfx('ding'); setPrompt('');
+    await wait(600);
+    closeTablet();
+    // they show you where Planet-M is
+    const mi = planetMIndex();
+    if (sim.world === 'planet' && sim.planet === P) { P.locked = true; clearSimKeys(); }
+    await sceneSay('Local', 'Perfect! Now you will never lose us.', 1100);
+    await sceneSay('Local', 'Here, let us show you where Planet-M is on your map.', 1100);
+    hideDialog();
+    T.found.add(mi);
+    if (!T.pins.sys.some(p => p.name === 'Planet-M (parts!)')) T.pins.sys.push({ x: sim.system.planets[mi].pos.x + sim.system.planets[mi].R * 1.3 + 130, y: sim.system.planets[mi].pos.z, name: 'Planet-M (parts!)' });
+    openTablet();
+    T.view = 'sys'; T.highlight = mi;
+    T.note = 'That is <b>Planet-M</b>! It is full of parts. (Press <b>M</b> to close your tablet)';
+    drawTablet(); sfx('ding');
+    await until(() => !tabletIsOpen() || !sim.running);
+    if (!sim.running) return;
+    await sceneSay('Local', 'Good luck, Star Guardian! Come back and visit us any time!', 1300);
+    hideDialog();
+    await bigMessage('CHALLENGE CLEAR', 'Save the Planet complete', 'Next: fly to Planet-M', true);
+    document.getElementById('gameOver').classList.remove('show');
+    if (sim.planet === P) { P.locked = false; P.cine = null; }
+    beginTripM();
+}
+// ============================================================
+//  After Save the Planet: fly to Planet-M (the planet full of parts)
+// ============================================================
+// the junk heaps of Planet-M: gears, pipes, metal plates, springs and old machines everywhere
+function buildJunkPlanet(P) {
+    const g = new THREE.Group(); P.junk = g; P.scene.add(g);
+    const metals = [0x9aa4b0, 0x7a8290, 0xb8a070, 0xa86a3a, 0x6a7a8a, 0xc8ccd4].map(c => stdMat(c, { metalness: 0.75, roughness: 0.4 }));
+    const pick = () => metals[Math.floor(Math.random() * metals.length)];
+    const gear = (r) => {
+        const o = new THREE.Group(), m = pick();
+        o.add(new THREE.Mesh(new THREE.TorusGeometry(r, r * 0.28, 8, 20), m));
+        for (let k = 0; k < 10; k++) { const t = new THREE.Mesh(new THREE.BoxGeometry(r * 0.35, r * 0.4, r * 0.4), m); const a = k / 10 * Math.PI * 2; t.position.set(Math.cos(a) * r * 1.25, Math.sin(a) * r * 1.25, 0); t.rotation.z = a; o.add(t); }
+        o.add(new THREE.Mesh(new THREE.CylinderGeometry(r * 0.25, r * 0.25, r * 0.5, 10).rotateX(Math.PI / 2), m));
+        return o;
+    };
+    const pipe = () => new THREE.Mesh(new THREE.CylinderGeometry(rand(0.3, 0.6), rand(0.3, 0.6), rand(3, 7), 10), pick());
+    const plate = () => new THREE.Mesh(new THREE.BoxGeometry(rand(2, 4), 0.2, rand(1.5, 3)), pick());
+    const spring = () => new THREE.Mesh(new THREE.TorusKnotGeometry(0.6, 0.12, 60, 6, 1, 8), pick());
+    const box = () => new THREE.Mesh(new THREE.BoxGeometry(rand(1.5, 3), rand(1.5, 3), rand(1.5, 3)), pick());
+    const makers = [() => gear(rand(0.8, 1.8)), pipe, plate, spring, box];
+    for (let n = 0; n < 70; n++) {
+        const a = rand(0, 6.28), r = rand(25, 420), x = Math.cos(a) * r, z = Math.sin(a) * r;
+        const heap = new THREE.Group(), cnt = 4 + Math.floor(Math.random() * 7);
+        for (let k = 0; k < cnt; k++) {
+            const o = makers[Math.floor(Math.random() * makers.length)]();
+            o.position.set(rand(-2.5, 2.5), rand(0.3, 2.2), rand(-2.5, 2.5));
+            o.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
+            heap.add(o);
+        }
+        heap.position.set(x, terrainH(x, z), z);
+        g.add(heap);
+        P.obstacles.push({ x, z, r: 3.2, kind: 'junk' });
+    }
+    // a few big broken machines
+    for (let n = 0; n < 8; n++) {
+        const a = n / 8 * 6.28 + 0.3, r = rand(80, 300), x = Math.cos(a) * r, z = Math.sin(a) * r;
+        const m = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(8, 6, 6), pick()); body.position.y = 3; body.rotation.z = rand(-0.3, 0.3); m.add(body);
+        const big = gear(2.4); big.position.set(4.5, 5, 0); big.rotation.y = Math.PI / 2; m.add(big);
+        const chim = pipe(); chim.position.set(-2, 8, 1); chim.rotation.z = 0.4; m.add(chim);
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.7, 12, 10), new THREE.MeshStandardMaterial({ color: 0xffa040, emissive: 0xff6010, emissiveIntensity: 0.9 })); eye.position.set(0, 4, -3.1); m.add(eye);
+        m.position.set(x, terrainH(x, z), z); m.rotation.y = rand(0, 6.28);
+        g.add(m);
+        P.obstacles.push({ x, z, r: 6.5, kind: 'junk' });
+    }
+}
+// on the story planets after Save the Planet: the village is still there, and Planet-M is full of parts
+function storyPlanetCheck(dt) {
+    if (!sim || sim.world !== 'planet' || !sim.system || chal.kind !== 'tripm') return;
+    const P = sim.planet, kp = sim.system.planets[P.index];
+    if (!kp || kp.P !== P) return;
+    if (kp.voidHome) { if (!P.village) buildVillage(P, kp); if (!P.locked) stepVillage(P, dt); }
+    if (kp.planetM && !sim.tripM.told) { sim.tripM.told = true; toast(null, 'You made it to Planet-M! Look at all those parts!'); }
+    if (kp.planetM && P.onFoot && !sim.tripM.landed) { sim.tripM.landed = true; saveGame('planet-m'); }
+}
+// right after Save the Planet: you're free, and Planet-M is pinned on your tablet
+function beginTripM() {
+    chal.kind = 'tripm'; chal.active = true; chal.dying = false; chal.paused = null;
+    chal.health = chal.maxHearts * 4; chal.invuln = 0; drawHearts();
+    sim.tripM = { told: false, landed: false };
+    document.getElementById('stageTag').style.visibility = 'hidden';
+    document.getElementById('sim').classList.add('challenge');
+    setTimeout(() => { if (chal.kind === 'tripm') toast('tablet', 'Fly to Planet-M! It\'s marked on your Star Tablet (M). Get in your ship (E) to fly.'); }, 900);
+}
+// loading the save: in space next to the Green Planet
+async function startTripM() {
+    await loadThree();
+    if (!sim) sim = buildSim();
+    chal.kind = 'tripm'; chal.active = false; chal.dying = false; chal.paused = null;
     clearPlanetHud();
-    toBeContinued();
+    resetShip();
+    setMode('angles');
+    newSystem();
+    setChallengeWorld('kingdom');
+    const sys = sim.system, gi = voidPlanetIndex(), mi = planetMIndex(), gp = sys.planets[gi], mp = sys.planets[mi];
+    sim.voidT = { i: gi, done: true, told: true };
+    const out = mp.pos.clone().sub(gp.pos).normalize();
+    sim.ship.position.copy(gp.pos).addScaledVector(out, gp.R + 70);
+    sim.ship.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(sim.ship.position, mp.pos, new THREE.Vector3(0, 1, 0)));
+    resetTablet();
+    const T = sim.tablet;
+    T.found.add(gi); T.found.add(mi); T.last = gi;
+    T.pins.sys.push({ x: gp.pos.x + gp.R * 1.3 + 100, y: gp.pos.z, name: 'Village' }, { x: mp.pos.x + mp.R * 1.3 + 130, y: mp.pos.z, name: 'Planet-M (parts!)' });
+    invReset([['scroll', 1], ['sword', 1], ['tablet', 1], ['hammer', 1]]);
+    fade.textContent = '';
+    tipBubble.classList.remove('show', 'right', 'above');
+    const el = document.getElementById('sim');
+    el.classList.add('show');
+    tutOpen.classList.add('show'); tutOpen.style.visibility = '';
+    beginTripM();
+    runSim();
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700 });
 }
 // ============================================================
 //  After the Inventory tutorial: the Battle of Veloria
@@ -7460,7 +7682,7 @@ function pauseChallenge() {
 function restoreChallenge() {
     const p = chal.paused, el = document.getElementById('sim');
     resetShip();
-    setChallengeWorld(['kingdom', 'robothand', 'explore', 'voidplanet'].includes(chal.kind) ? 'kingdom' : 'field');
+    setChallengeWorld(['kingdom', 'robothand', 'explore', 'voidplanet', 'tripm'].includes(chal.kind) ? 'kingdom' : 'field');
     sim.ship.position.copy(p.pos); sim.ship.quaternion.copy(p.quat); sim.lastPos = null;
     sim.cv.copy(p.cv); sim.vel.copy(p.vel);
     setMode(p.mode);
@@ -7795,7 +8017,7 @@ const SAVE_KEY = 'starfall-save';
 const CHECKPOINT_NAMES = { 'tutorial': 'Flight Controls', 'after-tutorial': 'Challenge 1.1.1', 'challenge-1.1.1': 'Challenge 1.1.1', 'challenge-1.1.2': 'Challenge 1.1.2', 'challenge-1.1.3': 'Challenge 1.1.3', 'challenge-1.1-clear': 'Asteroid Field cleared', 'planet-tutorial': 'Landing, Walking & Talking', 'after-planet-tutorial': 'After Landing, Walking & Talking',
     'challenge-1.2.1': 'Challenge 1.2.1', 'challenge-1.2-clear': 'The Kingdom cleared', 'inventory-tutorial': 'Inventory', 'after-inventory-tutorial': 'After Inventory',
     'challenge-1.3.1': 'Challenge 1.3.1', 'challenge-1.3-clear': 'The Robot Hand cleared', 'sword-tutorial': 'Sword Fighting', 'after-sword-tutorial': 'After Sword Fighting',
-    'tablet-tutorial': 'Star Tablet', 'after-tablet-tutorial': 'After Star Tablet', 'challenge-1.4.1': 'Challenge 1.4.1', 'challenge-1.4-clear': 'Save the Planet cleared' };
+    'tablet-tutorial': 'Star Tablet', 'after-tablet-tutorial': 'After Star Tablet', 'challenge-1.4.1': 'Challenge 1.4.1', 'challenge-1.4-clear': 'Save the Planet cleared', 'planet-m': 'Planet-M' };
 
 // Milestones you've reached (tutorial, each stage, each challenge). Reaching one unlocks it and
 // everything before it. Loading an old one never takes away the newer ones.
@@ -7828,9 +8050,11 @@ const MILESTONES = [
     { key: 'after-tablet-tutorial', group: 'Tutorials', ico: '🗺️', title: 'Star Tablet',
       where: 'Veloria, right after the Star Tablet tutorial', what: 'The king thanked you and gave you a Star Tablet.', todo: 'Explore! Fly around the star system and find new places with your tablet (M).' },
     { key: 'challenge-1.4.1', group: 'Stages', ico: '🌑', title: 'Stage .1.4.1',
-      where: 'Save the Planet, Stage 1: in space near Veloria', what: 'A Void capsule ran from your sword and landed on a far planet. Blackness is growing there.', todo: 'Fly to the dark planet and beat all 20 Void aliens with your sword.' },
+      where: 'Save the Planet, Stage 1: in space near Veloria', what: 'A Void capsule ran from your sword and landed on the green planet. Blackness is growing next to a little village there.', todo: 'Fly to the dark planet and beat all 20 Void aliens with your sword.' },
     { key: 'challenge-1.4-clear', group: 'Challenges', ico: '🏆', title: 'Challenge .1.4 cleared',
-      where: 'Right after Save the Planet', what: 'You beat the Void aliens and the blackness went away. The aliens of the planet thanked you.', todo: 'To be continued...' }
+      where: 'Right after Save the Planet', what: 'You beat the Void aliens and the blackness went away. The villagers thanked you, you marked their planet, and they showed you Planet-M (full of parts!).', todo: 'Fly to Planet-M (it\'s pinned on your tablet).' },
+    { key: 'planet-m', group: 'Stages', ico: '⚙️', title: 'Planet-M',
+      where: 'Planet-M, the planet full of parts', what: 'You flew to Planet-M and landed.', todo: 'To be continued...' }
 ];
 const INV_TUT_SAVE = { title: 'Inventory', ico: '📜',
     where: 'The Inventory tutorial (the king\'s scroll)', what: 'The King of Veloria just gave you a scroll.', todo: 'Learn the controls (try them with TRY IT!), then press Continue.' };
@@ -7947,7 +8171,7 @@ function goToSave(s) {
         else if (s.stage === 'tablet-tutorial') showTabletTutorial();
         else if (s.stage === 'after-tablet-tutorial') startExplore();
         else if (s.stage === 'challenge-1.4.1') startVoidPlanet();
-        else if (s.stage === 'challenge-1.4-clear') toBeContinued();
+        else if (s.stage === 'challenge-1.4-clear' || s.stage === 'planet-m') startTripM();
         else startChallenge(s.stage === 'challenge-1.1.3' ? 3 : s.stage === 'challenge-1.1.2' ? 2 : 1);
     }
 }
