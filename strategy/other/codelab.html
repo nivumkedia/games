@@ -137,6 +137,10 @@ button { font-family:inherit; cursor:pointer; }
 // NAME(.j'_join_'); (PART)                                joins: dino_ + 1 = the variable dino_1,
 //                                                          or "Hello "(.j'_join_'); (name) = Hello Niv
 // NAME=(VALUE)                                            changes a variable: number=(.math(number+1))
+// pick.chooserandom "NAME" ('THING 1', 'THING 2')         picks one at random; saves the list as NAME
+//                                                          (or as from, with no name)
+// pick.chooserandom "NAME"                                 picks again from a saved list
+// of NAME:  /  <tab>NAME=add('THING')  or  remove('THING') edits a saved list
 // A variable can also go inside writing in parentheses: "Score: (score)".
 
 class CodeError extends Error { constructor(msg, line) { super(msg); this.line = line; } }
@@ -184,7 +188,20 @@ function parseOne(lines, i) {
     }
     if (t === 'if else') throw new CodeError('"if else" has to come right after an if and the line under it.', n);
     if (/^if\b/.test(t)) throw new CodeError('An if looks like this:  if (score /=10), then', n);
-    if (/^of [A-Za-z]:$/.test(t)) throw new CodeError('"of" has to come right after a loop line, like  re.a(loop), 5a', n);
+    if ((m = t.match(/^of\s+"?([A-Za-z_]\w*)"?\s*:$/))) {           // editing a list
+        const name = m[1], edits = [];
+        let j = i + 1;
+        while (j < lines.length && /^\s/.test(lines[j].raw) && lines[j].raw.trim().startsWith(name + '=')) {
+            const e = lines[j].raw.trim().slice(name.length + 1).match(/^(add|remove)\s*\((.*)\)$/);
+            if (!e) throw new CodeError(`To change the list, use  ${name}=add('THING')  or  ${name}=remove('THING')`, lines[j].n);
+            edits.push({ op: e[1], items: listItems(e[2], lines[j].n), n: lines[j].n });
+            j++;
+        }
+        if (!edits.length) throw new CodeError(`Tell it how to change ${name} on the next line: a tab, then ${name}=add('THING')`, n);
+        return [{ type: 'edit', name, edits, n }, j];
+    }
+    if (/^of\b/.test(t)) throw new CodeError('"of" looks like this:  of from:   (to edit a list)', n);
+    if (/^pick\.chooserandom\b/.test(t)) { pickParts(t, n); return [{ type: 'pick', value: t, n }, i + 1]; }
     if (/^re\./.test(t)) throw new CodeError('A loop looks like this:  re.a(loop), 5a   (use I instead of 5 to go forever)', n);
     if ((m = t.match(/^write on\s+([A-Za-z ]+?)\s*\((.*)\)$/))) {
         if (m[1].trim() !== 'screen') throw new CodeError(`CodeLab can only write on screen so far, not on "${m[1].trim()}".`, n);
@@ -194,7 +211,7 @@ function parseOne(lines, i) {
     if ((m = t.match(/^set var\.name\(\s*"([^"]*)"\s*\)\s*to\s+var\.\((.*)\)$/))) {
         const name = m[1].trim();
         if (!/^[A-Za-z_][\w]*$/.test(name)) throw new CodeError('A variable name has to be one word of letters and numbers (no spaces), starting with a letter.', n);
-        if (!/^\s*(".*"|\.math\(.*\))\s*$/.test(m[2]) && !m[2].includes("(.j'_join_');")) throw new CodeError('Put the inside of the variable in quotes, like var.("10"), or use var.(.math(...)).', n);
+        if (!/^\s*(".*"|\.math\(.*\)|pick\.chooserandom\b.*)\s*$/.test(m[2]) && !m[2].includes("(.j'_join_');")) throw new CodeError('Put the inside of the variable in quotes, like var.("10"), or use var.(.math(...)).', n);
         return [{ type: 'set', name, value: m[2], n }, i + 1];
     }
     if ((m = t.match(/^([A-Za-z_]\w*)\s*=\s*\((.*)\)$/))) return [{ type: 'set', name: m[1], value: m[2], n }, i + 1];
@@ -218,15 +235,36 @@ function parse(code) {
 }
 
 // ---------- values ----------
-let vars = {};
+let vars = {}, lists = {};
+// 'one', 'two', 'three'  ->  ['one', 'two', 'three']
+function listItems(src, n) {
+    const items = [...src.matchAll(/'([^']*)'/g)].map(m => m[1]);
+    if (!items.length || src.replace(/'[^']*'/g, '').replace(/[\s,]/g, '')) throw new CodeError(`Put each thing in single quotes with commas between, like ('T Rex', 'stegasaurus')`, n);
+    return items;
+}
+// pick.chooserandom "NAME" (...)  ->  { name, items or null }
+function pickParts(s, n) {
+    const m = s.trim().match(/^pick\.chooserandom(?:\s+"([A-Za-z_]\w*)")?\s*(?:\((.*)\))?$/);
+    if (!m) throw new CodeError(`Choose random looks like this:  pick.chooserandom "dinos" ('T Rex', 'stegasaurus')   (the name is one word, in quotes)`, n);
+    return { name: m[1] || 'from', items: m[2] !== undefined ? listItems(m[2], n) : null };
+}
+function pickRandom(s, n) {
+    const { name, items } = pickParts(s, n);
+    if (items) lists[name] = items.slice();
+    const list = lists[name];
+    if (!list) throw new CodeError(`There's no list called "${name}" yet. Make one with  pick.chooserandom "${name}" ('THING 1', 'THING 2')`, n);
+    if (!list.length) throw new CodeError(`The list "${name}" is empty, so there's nothing to pick.`, n);
+    return list[Math.floor(Math.random() * list.length)];
+}
 const isNum = v => typeof v === 'number' || (typeof v === 'string' && v.trim() !== '' && !isNaN(+v));
 const show = v => typeof v === 'number' ? String(Math.round(v * 1e9) / 1e9) : v;
 function varValue(name, n) {
+    if (!(name in vars) && name in lists) return lists[name].join(', ');   // a list writes out as all its things
     if (!(name in vars)) throw new CodeError(`There's no variable called "${name}" yet. Make it first with  set var.name("${name}") to var.("0")`, n);
     return vars[name];
 }
 // "text with (variables) in it"
-const fillIn = (s, n) => s.replace(/\(([A-Za-z_]\w*)\)/g, (all, name) => name in vars ? show(vars[name]) : all);
+const fillIn = (s, n) => s.replace(/\(([A-Za-z_]\w*)\)/g, (all, name) => name in vars ? show(vars[name]) : name in lists ? lists[name].join(', ') : all);
 // .math(EQUATION): + - * / and brackets, numbers and variables
 function doMath(expr, n) {
     const toks = expr.match(/\d+(\.\d+)?|\.\d+|[A-Za-z_]\w*|[-+*/()×÷x]|\S/g) || [];
@@ -291,6 +329,7 @@ function evalValue(src, n) {
     const s = src.trim();
     let m;
     if (s.includes(JOIN)) return evalJoin(s, n);
+    if (/^pick\.chooserandom\b/.test(s)) return pickRandom(s, n);
     if ((m = s.match(/^"(.*)"$/))) return fillIn(m[1], n);
     if ((m = s.match(/^\.math\((.*)\)$/))) return doMath(m[1], n);
     if (/^-?\d+(\.\d+)?$/.test(s)) return +s;
@@ -313,6 +352,18 @@ async function runBlock(block, R) {
         if (++R.steps % 3000 === 0) await frame();         // never freeze the page
         if (st.type === 'write') write(show(evalValue(st.value, st.n)));
         else if (st.type === 'set') vars[st.name] = evalValue(st.value, st.n);
+        else if (st.type === 'pick') pickRandom(st.value, st.n);
+        else if (st.type === 'edit') {
+            if (!lists[st.name]) throw new CodeError(`There's no list called "${st.name}" yet. Make one with  pick.chooserandom "${st.name}" ('THING 1', 'THING 2')`, st.n);
+            for (const e of st.edits) {
+                if (e.op === 'add') lists[st.name].push(...e.items);
+                else for (const it of e.items) {
+                    const k = lists[st.name].indexOf(it);
+                    if (k < 0) throw new CodeError(`"${it}" isn't in the list ${st.name}, so it can't be removed.`, e.n);
+                    lists[st.name].splice(k, 1);
+                }
+            }
+        }
         else if (st.type === 'if') {
             if (check(st.cond, st.n)) await runBlock([st.yes], R);
             else if (st.no) await runBlock([st.no], R);
@@ -339,7 +390,7 @@ async function run() {
     if (running) stop();
     markBad(null);
     screen.replaceChildren(); R_lines = 0; lineCount.textContent = '';
-    vars = {};
+    vars = {}; lists = {};
     let prog;
     try { prog = parse(code.value); }
     catch (e) { showError(e); return; }
@@ -459,11 +510,13 @@ function color(line) {
     return parts.join('');
 }
 function colorCode(s) {
-    return s.split(/("[^"]*"?)/).map((bit, i) => {
+    return s.split(/("[^"]*"?|(?<!\.j)'[^']*'?)/).map((bit, i) => {
         if (i % 2) return `<span class="s">${esc(bit)}</span>`;
         return esc(bit)
             .replace(/\b(write on|screen|set|var\.name|to|var\.|if else|if|then)\b|(var\.)/g, '<span class="k">$&</span>')
             .replace(/\.math/g, '<span class="m">.math</span>')
+            .replace(/pick\.chooserandom/g, '<span class="m">$&</span>')
+            .replace(/\b(add|remove)(?=\()/g, '<span class="k">$1</span>')
             .replace(/\.j&#39;_join_&#39;|\.j'_join_'/g, '<span class="m">$&</span>')
             .replace(/(\/=)/g, '<span class="m">$1</span>')
             .replace(/^(\s*)(re\.[A-Za-z]|of [A-Za-z]:|[A-Za-z]=)/, '$1<span class="l">$2</span>')
@@ -495,6 +548,8 @@ const SNIPPETS = [
     { text: 'set var.name("|") to var.("")', tip: 'make a variable' },
     { text: 'set var.name("|") to var.(.math())', tip: 'save math in a variable' },
     { text: '.math(|)', tip: 'do math' },
+    { text: 'pick.chooserandom "|" (\'\', \'\')', tip: 'pick one at random' },
+    { text: 'of from:\n\tfrom=add(\'|\')', tip: 'add to a list' },
     { text: 'if (| /=), then', tip: 'only if it\'s true' },
     { text: 'if else', tip: 'when the if isn\'t true' },
     { text: 're.a(loop), 5a\nof a:\n\ta=|', tip: 'repeat 5 times' },
@@ -517,7 +572,7 @@ function typed() {
     const m = L.text.match(/^(\s*(?:[A-Za-z]=)?)(.*)$/);
     let word = m[2];
     // inside a set's var.( ... ) or write on screen( ... ): offer .math and variable names
-    const inner = word.match(/(?:var\.\(|screen\(|\.math\(|if \()([^"()]*)$/);
+    const inner = word.match(/(?:var\.\(|screen\(|\.math\(|if \(|=\()([^"()]*)$/);
     if (inner) return { word: inner[1].split(/[\s+\-*/=]/).pop(), inside: true };
     return { word, inside: false };
 }
@@ -531,6 +586,7 @@ function findSugg() {
         const names = Object.keys(knownVars()).filter(v => v.toLowerCase().startsWith(w) && v.toLowerCase() !== w);
         const out = names.map(v => ({ text: v + '|', tip: 'variable', cut: t.word.length }));
         if ('.math('.startsWith(w) && w.length >= 1) out.push({ text: '.math(|)', tip: 'do math', cut: t.word.length });
+        if ('pick.chooserandom'.startsWith(w) && w.length >= 2) out.push({ text: 'pick.chooserandom "|"', tip: 'pick from a list', cut: t.word.length });
         return out.slice(0, 5);
     }
     return SNIPPETS.filter(s => s.text.toLowerCase().replace('|', '').startsWith(w) && s.text.replace('|', '').toLowerCase() !== w)
@@ -619,6 +675,8 @@ const GUIDE = [
     ['If', 'if (score /=10), then\nwrite on screen("You win!")', '/= means "is". What to do goes on the next line.'],
     ['If else', 'if (score /=10), then\nwrite on screen("You win!")\nif else\nwrite on screen("Keep trying!")', 'What to do when the if isn\'t true.'],
     ['Join', 'write on screen(dino_(.j\'_join_\'); (.math(number+1)))', 'Joins parts together. A plain word first builds a variable\'s name: dino_ + 1 = dino_1. Words in quotes first join words: "Hello "(.j\'_join_\'); (name)'],
+    ['Choose random', 'pick.chooserandom "dinos" (\'T Rex\', \'stegasaurus\')', 'Picks one thing at random and saves the list as dinos. With no name in quotes, the list is saved as from. Use it anywhere a value goes, like write on screen(pick.chooserandom "dinos").'],
+    ['Edit a list', 'of dinos:\n\tdinos=add(\'spinosaurus\')\n\tdinos=remove(\'T Rex\')', 'Adds or removes things. Each change starts with a tab and the list name.'],
     ['Loop', 're.a(loop), 5a\nof a:\n\ta=write on screen("Hi!")', 'Repeats 5 times. Use I instead of 5 to repeat forever. Each line to repeat starts with a tab and a=.']
 ];
 guide.innerHTML = '<h3><span>📖 THE CODELAB LANGUAGE</span></h3>' + GUIDE.map(([t, ex, p], i) =>
