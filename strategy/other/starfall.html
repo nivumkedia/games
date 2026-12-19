@@ -2094,7 +2094,7 @@ function setMode(m) {
 
 addEventListener('keydown', e => {
     if (!sim || !sim.running) return;
-    if (chal.dying) { e.preventDefault(); return; }   // no flying while the ship blows up
+    if (chal.dying || sim.cut) { e.preventDefault(); return; }   // no flying while the ship blows up (or in a cutscene)
     // (Return and Space would otherwise also "press" whatever button was clicked last, like TRY IT!)
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Enter'].includes(e.key)) e.preventDefault();
     if (e.key === 'Escape') { if (inv.open) { closeInv(); return; } if (!sim.challenge || tabletTry) closeSim(); return; }
@@ -2217,6 +2217,7 @@ const MOVE_SPEED = 160;
 const ACCEL = 90;        // how quickly A speeds you up (per second)
 const MAX_SPEED = 600;   // top speed with A
 function stepSim(dt, t) {
+    voidCheck();
     if (sim.challenge && chal.dying && chal.boom) { stepDeath(dt, t); return; }
     if (sim.world === 'planet' && (sim.planet.onFoot || sim.planet.state !== 'fly')) { stepPlanet(dt, t); return; }
     const { ship, model, vel, spin, camera } = sim;
@@ -2310,6 +2311,9 @@ function stepSim(dt, t) {
         if (sim.challenge === 'kingdom' && chal.active && !chal.paused && sim.ship.position.y > LEAVE_Y) leaveKPlanet();
     } else if (sim.challenge === 'kingdom' && chal.active && !chal.paused) spaceApproach();
     stepTablet();
+    if (sim.cutFn) sim.cutFn(dt);
+    if (sim.voidCap) stepVoidCap(dt);
+    if (sim.world === 'space' && chal.kind === 'explore' && chal.active && !chal.paused && !sim.cut && !sim.capsuleDone) capsuleScene();
     if (sim.challenge && chal.active && chal.health < chal.maxHearts * 4) {   // hearts heal 0.01 heart per second
         const shown = Math.ceil(chal.health - 1e-9);
         chal.health = Math.min(chal.maxHearts * 4, chal.health + HEAL_PER_SEC * 4 * dt);
@@ -2672,7 +2676,7 @@ function updatePlanetPrompt() {
     const P = sim.planet;
     if (P.kingdom && P.kingdom.battle) { setPrompt(P.kingdom.battle.prompt); return; }
     if (P.onFoot && P.swordFight) {
-        setPrompt(`Aliens beaten: <b>${P.swordFight.beaten} / 5</b> · ` + (swordOut() ? '⚔️ Caps Lock is on: the arrows swing your sword' : 'Turn on <b>Caps Lock</b> to get your sword out'));
+        setPrompt((P.swordFight.battle ? `Void aliens beaten: <b>${P.swordFight.beaten} / 20</b> · ` : `Aliens beaten: <b>${P.swordFight.beaten} / 5</b> · `) + (swordOut() ? '⚔️ Caps Lock is on: the arrows swing your sword' : 'Turn on <b>Caps Lock</b> to get your sword out'));
         return;
     }
     if (P.onFoot) {
@@ -3011,7 +3015,7 @@ function stepWalk(dt, t, L, R, U, Dn) {
 // ----- talking -----
 // A talk is a list of steps. A step is a line ({ who, text }), a line with up to 5 things you can
 // say back ({ who, text, choices: [{ text, then: [steps] }] }), or something that happens ({ act }).
-const SPEAKERS = { Pip: '#4fd8b0', You: '#5fd4ff', Guard: '#ff7a9a', King: '#ffcf4a', Villager: '#b8a0ff', Captain: '#7ff8ff' };
+const SPEAKERS = { 'Void Alien': '#c070ff', Local: '#9dffb0', Pip: '#4fd8b0', You: '#5fd4ff', Guard: '#ff7a9a', King: '#ffcf4a', Villager: '#b8a0ff', Captain: '#7ff8ff' };
 function pipTalk() {
     return [
         { who: 'Pip', text: 'Oh! A visitor! Hello, hello!' },
@@ -4113,6 +4117,7 @@ function spaceTexture(st, seed) {
 }
 // a new star system: planets all around you, one of them (a different one each time) flat
 function newSystem() {
+    sim.voidCap = null; sim.voidT = null;
     if (sim.system) {
         sim.scene.remove(sim.system.group);
         sim.system.planets.forEach(kp => {
@@ -4156,7 +4161,7 @@ function enterKPlanet(i) {
             rock: kp.st.rock, crystal: kp.st.crystal, step: kp.flat ? 0 : 13, giant: kp.st.giant });
         kp.P.kingdomPlanet = kp.flat;
     }
-    if (chal.kind === 'explore' && !kp.P.items) { kp.P.items = []; kp.P.itemGroup = new THREE.Group(); kp.P.scene.add(kp.P.itemGroup); }
+    if (['explore', 'voidplanet'].includes(chal.kind) && !kp.P.items) { kp.P.items = []; kp.P.itemGroup = new THREE.Group(); kp.P.scene.add(kp.P.itemGroup); }
     const P = kp.P;
     kp.enterDir = sim.ship.position.clone().sub(kp.pos).normalize();   // you'll come back out this side
     setPlanet(P);
@@ -4693,13 +4698,14 @@ function kingTalk() {
     ];
 }
 
-function stageCode() { return chal.kind === 'robothand' ? '.1.3.1' : chal.kind === 'kingdom' ? '.1.2.1' : '.1.1.' + chal.stage; }
-function stageName() { return chal.kind === 'robothand' ? 'The Robot Hand: Stage 1' : chal.kind === 'kingdom' ? 'The Kingdom: Stage 1' : 'Asteroid Field: Stage ' + chal.stage; }
-function stageKey() { return chal.kind === 'robothand' ? 'challenge-1.3.1' : chal.kind === 'kingdom' ? 'challenge-1.2.1' : 'challenge-1.1.' + chal.stage; }
+function stageCode() { return chal.kind === 'voidplanet' ? '.1.4.1' : chal.kind === 'robothand' ? '.1.3.1' : chal.kind === 'kingdom' ? '.1.2.1' : '.1.1.' + chal.stage; }
+function stageName() { return chal.kind === 'voidplanet' ? 'Save the Planet: Stage 1' : chal.kind === 'robothand' ? 'The Robot Hand: Stage 1' : chal.kind === 'kingdom' ? 'The Kingdom: Stage 1' : 'Asteroid Field: Stage ' + chal.stage; }
+function stageKey() { return chal.kind === 'voidplanet' ? 'challenge-1.4.1' : chal.kind === 'robothand' ? 'challenge-1.3.1' : chal.kind === 'kingdom' ? 'challenge-1.2.1' : 'challenge-1.1.' + chal.stage; }
 
 // take everything planet-related off the screen
 function clearPlanetHud() {
     sfxEngineOff();
+    if (sim) { sim.cut = false; sim.cutFn = null; }
     const el = document.getElementById('sim');
     el.classList.remove('onplanet', 'onfoot', 'withhearts', 'kingdom', 'paused');
     if (sim && sim.planet) sim.planet.talk = null;
@@ -5131,13 +5137,13 @@ function swordHit(dir) {
         if (a.kind === 'fly') ok = dir === 'up';
         else if (a.kind === 'crawl') ok = dir === 'down';
         else ok = dir === 'forward' ? Math.abs(ang) < 0.85 : dir === 'left' ? ang > 0.5 && ang < 2.5 : dir === 'right' ? ang < -0.5 && ang > -2.5 : dir === 'back' ? Math.abs(ang) > 2.2 : false;
-        if (ok) { killPractice(a); hits++; } else if (!wrong) wrong = a;
+        if (ok) { hits++; if (--a.hp <= 0) killPractice(a); else { a.hitT = 0.18; a.back = 0.45; sfx('clash'); } } else if (!wrong) wrong = a;
     }
     if (!hits && wrong) toast(null, wrong.kind === 'fly' ? 'Too high! Flying aliens need an up swing: Shift + ↑'
         : wrong.kind === 'crawl' ? 'Too low! Crawling aliens need a down swing: Shift + ↓' : 'Missed! Swing toward it: ← left, → right, ↑ forward, ↓ backward');
 }
 // ----- sword practice (the TRY IT!s): 5 easy Void aliens with no weapons come at you from all sides -----
-function practiceAlien(kind) {
+function practiceAlien(kind, size = 0.55) {
     const glow = new THREE.MeshStandardMaterial({ color: 0x9a30ff, emissive: 0x7a10e0, emissiveIntensity: 1.2 }),
         eye = new THREE.MeshStandardMaterial({ color: 0xff3048, emissive: 0xff1030, emissiveIntensity: 1.6 }), skin = stdMat(0x1c1426, { roughness: 0.45, metalness: 0.3, flatShading: true });
     const holder = new THREE.Group();
@@ -5156,7 +5162,7 @@ function practiceAlien(kind) {
     }
     const g = buildVoidAlien(), arm = g.userData.arms[1];
     arm.remove(arm.children[arm.children.length - 1]);   // no weapon
-    g.scale.setScalar(0.55); holder.add(g);
+    g.scale.setScalar(size); holder.add(g);
     holder.userData = { legs: g.userData.legs };
     if (kind === 'fly') {   // tucked-up legs and big flapping wings
         g.userData.legs.forEach(l => l.rotation.x = -1.1);
@@ -5193,7 +5199,7 @@ function spawnPracticeWave(P) {
         const g = practiceAlien(kind);
         g.position.set(pl.x + Math.sin(a) * d, 0, pl.z + Math.cos(a) * d);
         F.group.add(g);
-        F.aliens.push({ g, kind, alive: true, wait: 0.5 + i * 1.4, back: 0, speed: kind === 'walk' ? 2.4 : kind === 'fly' ? 2.1 : 1.9, ph: rand(0, 6), die: 0 });
+        F.aliens.push({ g, kind, hp: 1, dmg: 0, reach: 0, alive: true, wait: 0.5 + i * 1.4, back: 0, speed: kind === 'walk' ? 2.4 : kind === 'fly' ? 2.1 : 1.9, ph: rand(0, 6), die: 0 });
     });
 }
 function killPractice(a) {
@@ -5202,6 +5208,7 @@ function killPractice(a) {
     P.swordFight.beaten++;
     sfx('pop');
     debris({ x: a.g.position.x, z: a.g.position.z, r: 0.5, kind: 'alien' }, 0x9a30ff, 9);
+    if (P.swordFight.battle) { voidBeaten(P.swordFight); return; }
     if (P.swordFight.beaten >= 5) toast(null, 'All 5 beaten! Great sword work!');
 }
 function stepPractice(dt) {
@@ -5209,6 +5216,7 @@ function stepPractice(dt) {
     for (const a of F.aliens) {
         const g = a.g;
         if (!a.alive) { a.die += dt; g.scale.setScalar(Math.max(0.01, 1 - a.die * 4)); g.position.y += dt * 3; if (a.die > 0.3) g.visible = false; continue; }
+        if (a.hitT > 0) { a.hitT -= dt; g.scale.setScalar(1 + a.hitT * 1.5); } else if (g.scale.x !== 1) g.scale.setScalar(1);
         a.ph += dt * 8;
         const dx = pl.x - g.position.x, dz = pl.z - g.position.z, d = Math.hypot(dx, dz) || 1;
         g.rotation.y = Math.atan2(-dx, -dz);   // look at you
@@ -5216,10 +5224,12 @@ function stepPractice(dt) {
         if (a.wait > 0) a.wait -= dt;
         else if (a.back > 0) { a.back -= dt; g.position.x -= dx / d * 3 * dt; g.position.z -= dz / d * 3 * dt; }
         else if (d > 0.9) { g.position.x += dx / d * a.speed * dt; g.position.z += dz / d * a.speed * dt; }
-        if (d < 1.15 && a.back <= 0 && moving) {   // it touched you: it pushes you back a little
+        if (d < 1.15 + a.reach && a.back <= 0 && moving) {   // it touched you: it pushes you back (and in a real fight, it hurts)
             P.pushV = { x: dx / d * 9, z: dz / d * 9 };
             a.back = 0.8; P.shake = 0.15;
-            sfx('bump'); toast(null, 'Oof! It pushed you back.');
+            sfx('bump');
+            if (a.dmg) hurtOnFoot(a.dmg, a);
+            else toast(null, 'Oof! It pushed you back.');
         }
         g.position.y = terrainH(g.position.x, g.position.z) + (a.kind === 'fly' ? 2.6 + Math.sin(a.ph * 0.5) * 0.25 : 0);
         const u = g.userData;
@@ -5227,6 +5237,7 @@ function stepPractice(dt) {
         if (u.crawl) u.crawl.forEach((l, i) => l.rotation.y = Math.sin(a.ph * 1.5 + i) * 0.4);
         if (u.wings) u.wings.forEach((w, i) => w.rotation.z = (i ? -1 : 1) * Math.sin(a.ph * 1.6) * 0.6);
     }
+    if (F.battle) { stepVoidBattle(F, dt); return; }
     if (F.aliens.every(a => !a.alive)) { F.next += dt; if (F.next > 2) { toast(null, 'Here come 5 more!'); spawnPracticeWave(P); } }
 }
 
@@ -5434,6 +5445,7 @@ async function startExplore() {
     await loadThree();
     if (!sim) sim = buildSim();
     chal.kind = 'explore'; chal.active = false; chal.dying = false; chal.paused = null;
+    if (sim) sim.capsuleDone = false;
     chal.health = chal.maxHearts * 4; chal.invuln = 0; drawHearts();
     const { P, K, H, L2W } = setupVeloria();
     resetTablet();
@@ -5460,6 +5472,318 @@ async function startExplore() {
     el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700 });
     updatePlanetPrompt();
     setTimeout(() => { if (chal.active && chal.kind === 'explore') toast('tablet', 'Explore! Press M for your Star Tablet. Get in your ship (E) to fly.'); }, 900);
+}
+// ============================================================
+//  Challenge .1.4.1: Save the Planet
+//  Once you're in space after the Star Tablet, a little Void capsule zooms at you. An alien inside
+//  sees your sword and they run away. You watch it land on a far planet (in the same star system),
+//  and blackness starts to grow there. Fly there and beat all 20 Void aliens with your sword (no
+//  weapons, but they attack you, and bigger ones hurt more). Die and the challenge restarts. Beat
+//  them all and the blackness goes away, and the aliens of that planet thank you.
+// ============================================================
+// the little Void capsule
+function buildCapsule() {
+    const g = new THREE.Group(), nf = o => Object.assign({ fog: false }, o);
+    const hull = new THREE.MeshStandardMaterial(nf({ color: 0x2a2436, metalness: 0.7, roughness: 0.35 })),
+        glow = new THREE.MeshBasicMaterial(nf({ color: 0xb050ff }));
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 4, 16), hull); body.rotation.x = Math.PI / 2; g.add(body);
+    for (const z of [-2, 2]) { const cap = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 12), hull); cap.position.z = z; g.add(cap); }
+    const band = new THREE.Mesh(new THREE.TorusGeometry(1.65, 0.22, 8, 24), glow); band.position.z = -1; g.add(band);
+    const win = new THREE.Mesh(new THREE.SphereGeometry(0.8, 12, 10), glow); win.position.set(0, 0.7, -2.6); win.scale.set(1.3, 0.7, 0.6); g.add(win);
+    const engine = new THREE.Mesh(new THREE.SphereGeometry(1.0, 12, 10), new THREE.MeshBasicMaterial(nf({ color: 0xe0a0ff, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending }))); engine.position.z = 3.6; g.add(engine);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(2.2, 12, 10), new THREE.MeshBasicMaterial(nf({ color: 0xc070ff, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false }))); g.add(beacon);
+    g.userData = { engine, beacon };
+    return g;
+}
+// the blackness on the planet, seen from space: a dark patch that grows from where the capsule landed
+function setVoidCap(i, dir) {
+    const kp = sim.system.planets[i];
+    if (sim.voidCap) sim.system.group.remove(sim.voidCap.g);
+    const g = new THREE.Group();
+    g.position.copy(kp.pos);
+    g.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    const dark = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x050008, fog: false }));
+    const rim = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0x9a30ff, transparent: true, opacity: 0.55, fog: false, depthWrite: false }));
+    g.add(rim, dark);
+    sim.system.group.add(g);
+    sim.voidCap = { g, dark, rim, kp, a: 0.02, want: 0.02, built: -1 };
+}
+function stepVoidCap(dt) {
+    const c = sim.voidCap;
+    if (c.a < c.want) c.a = Math.min(c.want, c.a + dt * 0.25);
+    if (c.a > c.want) c.a = Math.max(c.want, c.a - dt * 0.5);
+    if (Math.abs(c.a - c.built) < 0.004) return;
+    c.built = c.a;
+    c.dark.geometry.dispose(); c.rim.geometry.dispose();
+    c.dark.geometry = new THREE.SphereGeometry(c.kp.R * 1.004, 40, 12, 0, Math.PI * 2, 0, Math.max(0.001, c.a));
+    c.rim.geometry = new THREE.SphereGeometry(c.kp.R * 1.003, 40, 12, 0, Math.PI * 2, 0, Math.max(0.001, c.a * 1.18 + 0.01));
+    c.g.visible = c.a > 0.003;
+}
+// turn the ship (and so the camera) toward a point
+function shipFace(target, dt, speed = 2.5) {
+    const ship = sim.ship, m = new THREE.Matrix4().lookAt(ship.position, target, new THREE.Vector3(0, 1, 0));
+    ship.quaternion.slerp(new THREE.Quaternion().setFromRotationMatrix(m), 1 - Math.exp(-dt * speed));
+}
+// the cutscene in space
+async function capsuleScene() {
+    sim.cut = true; sim.capsuleDone = true;
+    clearSimKeys(); closeTablet(); closeInv();
+    const ship = sim.ship, sys = sim.system;
+    const vi = sys.planets.findIndex(kp => kp.flat);
+    // the planet it flees to: the farthest one from Veloria
+    let ti = -1, best = -1;
+    sys.planets.forEach((kp, i) => { if (i !== vi) { const d = kp.pos.distanceTo(sys.planets[vi].pos); if (d > best) { best = d; ti = i; } } });
+    const tk = sys.planets[ti];
+    const cap = buildCapsule(), fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(ship.quaternion);
+    cap.position.copy(ship.position).addScaledVector(fwd, 480).add(new THREE.Vector3(0, 30, 0));
+    cap.scale.setScalar(1.6);
+    sim.scene.add(cap);
+    let phase = 'come', t = 0, land = null;
+    const alive = () => sim.cut;   // (leaving the screen ends the cutscene)
+    sim.cutFn = dt => {
+        t += dt;
+        const u = cap.userData;
+        u.engine.scale.setScalar(0.8 + Math.random() * 0.5);
+        u.beacon.scale.setScalar(Math.max(1, cap.position.distanceTo(ship.position) / 120));
+        if (phase === 'come') {   // zooms right at you
+            const to = ship.position.clone().sub(cap.position), d = to.length();
+            if (d > 34) cap.position.addScaledVector(to.normalize(), Math.min(d - 32, 230 * dt));
+            else phase = 'look';
+            cap.lookAt(ship.position); cap.rotateY(Math.PI);   // nose (-z) toward you
+            shipFace(cap.position, dt);
+        } else if (phase === 'look') {
+            cap.position.y += Math.sin(t * 9) * 0.03;
+            shipFace(cap.position, dt);
+        } else if (phase === 'flee' || phase === 'fly') {   // runs away to the far planet
+            if (!land) {
+                const dir = cap.position.clone().sub(tk.pos).normalize().lerp(new THREE.Vector3(0, 1, 0), 0.3).normalize();
+                land = tk.pos.clone().addScaledVector(dir, tk.R);
+                land.dir = dir;
+            }
+            const to = land.clone().sub(cap.position), d = to.length();
+            const sp = Math.min(700, 80 + t * 260);
+            cap.position.addScaledVector(to.normalize(), Math.min(d, sp * dt));
+            const q = cap.quaternion.clone(); cap.lookAt(land); cap.rotateY(Math.PI); const q2 = cap.quaternion.clone(); cap.quaternion.copy(q).slerp(q2, 1 - Math.exp(-dt * 4));
+            shipFace(phase === 'flee' ? cap.position : tk.pos, dt, 1.6);
+            if (d < 1) { phase = 'landed'; cap.visible = false; setVoidCap(ti, land.dir); sim.voidCap.want = 0.45; sfx('voidbeam', null, 1.2); }
+        } else shipFace(tk.pos, dt, 1.6);
+    };
+    sfx('spin');
+    await until(() => phase !== 'come' || !alive());
+    if (!alive()) return;
+    await sceneSay('Void Alien', 'Hehehe... a little ship all alone. Let\'s get it!', 900);
+    await sceneSay('Void Alien', 'Wait... look! That sword! It\'s the STAR GUARDIAN!', 900);
+    await sceneSay('Void Alien', 'RUN!!!', 600);
+    hideDialog();
+    if (!alive()) return;
+    phase = 'flee'; t = 0;
+    sfx('plasma');
+    await wait(1500); phase = 'fly';
+    await until(() => phase === 'landed' || !alive());
+    if (!alive()) return;
+    await wait(1800);
+    await sceneSay('You', 'They landed on that far planet...', 900);
+    await sceneSay('You', 'What is that? A blackness is growing there! The Void is spreading!', 900);
+    await sceneSay('You', 'I have to stop it, before it covers the whole planet!', 900);
+    hideDialog();
+    sim.scene.remove(cap);
+    sim.cutFn = null;
+    if (!alive()) return;
+    beginVoidChallenge(ti);
+}
+// the challenge starts (after the cutscene, or loading / restarting it)
+function beginVoidChallenge(ti) {
+    chal.kind = 'voidplanet'; chal.active = true; chal.dying = false;
+    chal.health = chal.maxHearts * 4; chal.invuln = 0; drawHearts();
+    sim.cut = false; sim.capsuleDone = true;
+    sim.voidT = { i: ti, done: false, told: false };
+    if (sim.voidCap) sim.voidCap.want = Math.max(sim.voidCap.want, 0.45);
+    if (!sim.tablet || sim.tablet.sys !== sim.system) resetTablet();
+    discover(ti);
+    const kp = sim.system.planets[ti];
+    if (!sim.tablet.pins.sys.some(p => p.name === 'The Void!')) sim.tablet.pins.sys.push({ x: kp.pos.x + kp.R * 1.4, y: kp.pos.z - kp.R * 1.4, name: 'The Void!' });
+    saveGame('challenge-1.4.1');
+    const el = document.getElementById('sim');
+    el.classList.add('challenge');
+    document.getElementById('stageTag').style.visibility = '';
+    showStageTag();
+    setTimeout(() => { if (chal.active && chal.kind === 'voidplanet') toast('tablet', 'Fly to the dark planet (it\'s marked on your tablet, M) and fight the Void aliens!'); }, 1200);
+}
+// loading or restarting: in space next to Veloria, the blackness already growing on a far planet
+async function startVoidPlanet() {
+    await loadThree();
+    if (!sim) sim = buildSim();
+    chal.kind = 'voidplanet'; chal.active = false; chal.dying = false; chal.paused = null;
+    clearPlanetHud();
+    resetShip();
+    setMode('angles');
+    newSystem();
+    setChallengeWorld('kingdom');
+    sim.voidCap = null;
+    const sys = sim.system, vi = sys.planets.findIndex(kp => kp.flat);
+    let ti = -1, best = -1;
+    sys.planets.forEach((kp, i) => { if (i !== vi) { const d = kp.pos.distanceTo(sys.planets[vi].pos); if (d > best) { best = d; ti = i; } } });
+    const vp = sys.planets[vi], tk = sys.planets[ti];
+    const out = tk.pos.clone().sub(vp.pos).normalize();
+    sim.ship.position.copy(vp.pos).addScaledVector(out, vp.R + 70);
+    sim.ship.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(sim.ship.position, tk.pos, new THREE.Vector3(0, 1, 0)));
+    setVoidCap(ti, vp.pos.clone().sub(tk.pos).normalize().lerp(new THREE.Vector3(0, 1, 0), 0.3));
+    sim.voidCap.a = sim.voidCap.want = 0.45;
+    resetTablet();
+    invReset([['scroll', 1], ['sword', 1], ['tablet', 1], ['hammer', 1]]);
+    fade.textContent = '';
+    tipBubble.classList.remove('show', 'right', 'above');
+    const el = document.getElementById('sim');
+    el.classList.add('show');
+    tutOpen.classList.add('show'); tutOpen.style.visibility = '';
+    beginVoidChallenge(ti);
+    runSim();
+    el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700 });
+}
+// every frame: on the dark planet, the blackness on the ground and the fight
+function voidCheck() {
+    const V = sim.voidT;
+    if (!V || chal.kind !== 'voidplanet' || sim.world !== 'planet') return;
+    const kp = sim.system.planets[V.i], P = sim.planet;
+    if (!kp || kp.P !== P) return;
+    if (!P.voidPatch && !V.done) makeVoidPatch(P);
+    if (!V.told) { V.told = true; toast(null, 'This is the dark planet! Land near the blackness.'); }
+    if (chal.active && P.onFoot && !P.swordFight && P.voidPatch && !V.done) {
+        const pl = P.player.position, vp = P.voidPatch;
+        if (Math.hypot(pl.x - vp.x, pl.z - vp.z) < vp.r + 60) startVoidBattle(P);
+    }
+}
+// a pool of blackness on the ground (it shrinks as you beat the aliens)
+function makeVoidPatch(P) {
+    let spot = { x: 0, z: 0 };
+    search: for (let r = 0; r < 300; r += 15) for (let a = 0; a < 6.28; a += 0.5) {
+        const x = Math.cos(a) * r, z = Math.sin(a) * r;
+        if (isSafeGround(x, z, 20)) { spot = { x, z }; break search; }
+    }
+    const mesh = new THREE.Mesh(new THREE.RingGeometry(0.02, 1, 56, 8), new THREE.MeshBasicMaterial({ color: 0x050008, side: THREE.DoubleSide }));
+    const rim = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.12, 56, 1), new THREE.MeshBasicMaterial({ color: 0x9a30ff, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }));
+    for (const m of [mesh, rim]) { m.geometry.rotateX(-Math.PI / 2); m.userData.base = m.geometry.attributes.position.array.slice(); P.scene.add(m); }
+    const light = new THREE.PointLight(0x9a30ff, 1.5, 70); light.position.set(spot.x, terrainH(spot.x, spot.z) + 4, spot.z); P.scene.add(light);
+    P.voidPatch = { x: spot.x, z: spot.z, r: 0, want: 34, mesh, rim, light };
+    shapeVoidPatch(P, 34);
+}
+function shapeVoidPatch(P, r) {
+    const V = P.voidPatch;
+    V.r = r;
+    for (const m of [V.mesh, V.rim]) {
+        const pos = m.geometry.attributes.position, b = m.userData.base;
+        for (let k = 0; k < pos.count; k++) {
+            const x = V.x + b[k * 3] * r, z = V.z + b[k * 3 + 2] * r;
+            pos.setXYZ(k, x, terrainH(x, z) + (m === V.rim ? 0.12 : 0.18), z);
+        }
+        pos.needsUpdate = true; m.geometry.computeBoundingSphere();
+        m.visible = r > 0.3;
+    }
+    V.light.intensity = r / 34 * 1.5;
+}
+// the fight: 20 Void aliens come out of the blackness, a few at a time
+const VOID_SIZES = { small: { s: 0.55, hp: 1, dmg: 1, sp: 3.0, reach: 0 }, medium: { s: 0.8, hp: 2, dmg: 2, sp: 2.7, reach: 0.3 }, big: { s: 1.15, hp: 3, dmg: 4, sp: 2.3, reach: 0.7 } };
+function startVoidBattle(P) {
+    stopSwordPractice(P);
+    const first = ['small', 'small', 'fly', 'small', 'crawl', 'small', 'fly', 'small'].sort(() => Math.random() - 0.5);
+    const mid = ['medium', 'small', 'crawl', 'medium', 'small', 'fly', 'medium', 'crawl', 'medium', 'small'].sort(() => Math.random() - 0.5);
+    P.swordFight = { battle: true, aliens: [], beaten: 0, group: new THREE.Group(), queue: [...first, ...mid, 'big', 'big'], spawnT: 0.5 };
+    P.scene.add(P.swordFight.group);
+    sfx('screech');
+    toast(null, 'Void aliens are coming out of the blackness! Caps Lock to fight!');
+}
+function stepVoidBattle(F, dt) {
+    const P = sim.planet, V = P.voidPatch;
+    F.aliens = F.aliens.filter(a => { if (!a.alive && a.die > 0.35) { F.group.remove(a.g); return false; } return true; });
+    const active = F.aliens.filter(a => a.alive).length;
+    F.spawnT -= dt;
+    if (F.queue.length && active < 5 && F.spawnT <= 0) {
+        F.spawnT = 1.1;
+        const kind = F.queue.shift(), z = VOID_SIZES[kind] || VOID_SIZES.small;
+        const g = practiceAlien(kind === 'fly' || kind === 'crawl' ? kind : 'walk', z.s);
+        const pl = P.player.position, toMe = Math.atan2(pl.x - V.x, pl.z - V.z), a = toMe + rand(-1.6, 1.6), r = Math.max(4, V.r * 0.85);
+        g.position.set(V.x + Math.sin(a) * r, 0, V.z + Math.cos(a) * r);
+        F.group.add(g);
+        F.aliens.push({ g, kind: kind === 'fly' || kind === 'crawl' ? kind : 'walk', hp: z.hp, dmg: z.dmg, reach: z.reach, alive: true, wait: 0.3, back: 0, speed: kind === 'fly' ? 2.8 : kind === 'crawl' ? 2.5 : z.sp, ph: rand(0, 6), die: 0 });
+        if (kind === 'big') toast(null, 'A BIG Void alien! It takes 3 hits and hurts a lot!');
+    }
+    const want = 34 * (20 - F.beaten) / 20;   // the blackness shrinks
+    if (V.r > want + 0.05) shapeVoidPatch(P, Math.max(want, V.r - dt * 8));
+}
+function voidBeaten(F) {
+    if (sim.voidCap) sim.voidCap.want = 0.45 * (20 - F.beaten) / 20;
+    if (F.beaten >= 20) winVoidPlanet();
+}
+// an alien hit you
+function hurtOnFoot(dmg, a) {
+    if (!chal.active || chal.invuln > 0) return;
+    chal.invuln = 0.7;
+    const before = chal.health;
+    chal.health = Math.max(0, chal.health - dmg);
+    drawHearts();
+    const lost = document.getElementById('hearts').children[Math.max(0, Math.floor((before - 1) / 4))];
+    if (lost) { lost.classList.remove('break'); lost.offsetWidth; lost.classList.add('break'); }
+    const fl = document.getElementById('hitFlash'); fl.classList.remove('on'); fl.offsetWidth; fl.classList.add('on');
+    sfx('oof');
+    if (chal.health <= 0) failVoidPlanet();
+}
+async function failVoidPlanet() {
+    if (!chal.active) return;
+    chal.active = false; chal.dying = true;
+    clearSimKeys(); closeInv(); closeTablet();
+    await wait(700);
+    await bigMessage('DEFEATED', 'The Void aliens got you', 'Restarting the challenge', false);
+    await leaveChallengeScreen();
+    clearPlanetHud();
+    await wait(250);
+    startVoidPlanet();
+}
+// all 20 beaten: the blackness goes away, and the aliens who live here come out to thank you
+async function winVoidPlanet() {
+    if (!chal.active) return;
+    const P = sim.planet, V = P.voidPatch, kp = sim.system.planets[sim.voidT.i];
+    chal.active = false; sim.voidT.done = true;
+    saveGame('challenge-1.4-clear');
+    clearSimKeys(); closeInv(); closeTablet();
+    P.locked = true;
+    if (V) { P.scene.remove(V.mesh, V.rim, V.light); P.voidPatch = null; }
+    stopSwordPractice(P);
+    if (sim.voidCap) sim.voidCap.want = 0;
+    sfx('fanfare'); sfx('cheer');
+    const alive = () => sim.planet === P && sim.running;
+    await wait(1200);
+    // the locals: little round aliens the color of their planet
+    const pl = P.player.position, locals = [];
+    for (let k = 0; k < 4; k++) {
+        const g = buildPip(), col = kp.st.crystal[0];
+        g.traverse(o => { if (o.isMesh && o.material.color && o.material.color.getHex() === 0x4fd8b0) { o.material = o.material.clone(); o.material.color.setHex(col); } });
+        const a = P.heading + Math.PI + (k - 1.5) * 0.5, x = pl.x - Math.sin(a) * 16, z = pl.z - Math.cos(a) * 16;
+        g.position.set(x, terrainH(x, z), z);
+        g.scale.setScalar(0.8 + k * 0.08);
+        P.scene.add(g); locals.push(g);
+    }
+    P.cine = { pos: new THREE.Vector3(pl.x + 6, pl.y + 4, pl.z + 6), look: new THREE.Vector3(pl.x, pl.y + 1.2, pl.z), speed: 1.5 };
+    const t0 = performance.now();
+    while (performance.now() - t0 < 2600 && alive()) {   // they hop over to you
+        locals.forEach((g, k) => {
+            const dx = pl.x - g.position.x, dz = pl.z - g.position.z, d = Math.hypot(dx, dz);
+            if (d > 3.5 + k * 0.6) { g.position.x += dx / d * 0.25; g.position.z += dz / d * 0.25; }
+            g.position.y = terrainH(g.position.x, g.position.z) + Math.abs(Math.sin(performance.now() / 160 + k)) * 0.4;
+            g.rotation.y = Math.atan2(-dx, -dz);
+        });
+        await wait(30);
+    }
+    for (const t of ['You did it! The blackness is gone!', 'Thank you, Star Guardian! You saved our whole planet from the Void!', 'We were so scared... but you were so brave.']) {
+        if (!alive()) return;
+        await sceneSay('Local', t, 1300);
+    }
+    hideDialog();
+    if (!alive()) return;
+    await bigMessage('CHALLENGE CLEAR', 'Save the Planet complete', 'To be continued', true);
+    await leaveChallengeScreen();
+    P.locked = false; P.cine = null;
+    clearPlanetHud();
+    toBeContinued();
 }
 // ============================================================
 //  After the Inventory tutorial: the Battle of Veloria
@@ -7134,7 +7458,7 @@ function pauseChallenge() {
 function restoreChallenge() {
     const p = chal.paused, el = document.getElementById('sim');
     resetShip();
-    setChallengeWorld(['kingdom', 'robothand', 'explore'].includes(chal.kind) ? 'kingdom' : 'field');
+    setChallengeWorld(['kingdom', 'robothand', 'explore', 'voidplanet'].includes(chal.kind) ? 'kingdom' : 'field');
     sim.ship.position.copy(p.pos); sim.ship.quaternion.copy(p.quat); sim.lastPos = null;
     sim.cv.copy(p.cv); sim.vel.copy(p.vel);
     setMode(p.mode);
@@ -7469,7 +7793,7 @@ const SAVE_KEY = 'starfall-save';
 const CHECKPOINT_NAMES = { 'tutorial': 'Flight Controls', 'after-tutorial': 'Challenge 1.1.1', 'challenge-1.1.1': 'Challenge 1.1.1', 'challenge-1.1.2': 'Challenge 1.1.2', 'challenge-1.1.3': 'Challenge 1.1.3', 'challenge-1.1-clear': 'Asteroid Field cleared', 'planet-tutorial': 'Landing, Walking & Talking', 'after-planet-tutorial': 'After Landing, Walking & Talking',
     'challenge-1.2.1': 'Challenge 1.2.1', 'challenge-1.2-clear': 'The Kingdom cleared', 'inventory-tutorial': 'Inventory', 'after-inventory-tutorial': 'After Inventory',
     'challenge-1.3.1': 'Challenge 1.3.1', 'challenge-1.3-clear': 'The Robot Hand cleared', 'sword-tutorial': 'Sword Fighting', 'after-sword-tutorial': 'After Sword Fighting',
-    'tablet-tutorial': 'Star Tablet', 'after-tablet-tutorial': 'After Star Tablet' };
+    'tablet-tutorial': 'Star Tablet', 'after-tablet-tutorial': 'After Star Tablet', 'challenge-1.4.1': 'Challenge 1.4.1', 'challenge-1.4-clear': 'Save the Planet cleared' };
 
 // Milestones you've reached (tutorial, each stage, each challenge). Reaching one unlocks it and
 // everything before it. Loading an old one never takes away the newer ones.
@@ -7500,7 +7824,11 @@ const MILESTONES = [
     { key: 'after-sword-tutorial', group: 'Tutorials', ico: '⚔️', title: 'Sword Fighting',
       where: 'Veloria, right after the Sword Fighting tutorial', what: 'You learned to fight with your sword.', todo: 'Listen to the king. He has something else for you.' },
     { key: 'after-tablet-tutorial', group: 'Tutorials', ico: '🗺️', title: 'Star Tablet',
-      where: 'Veloria, right after the Star Tablet tutorial', what: 'The king thanked you and gave you a Star Tablet.', todo: 'Explore! Fly around the star system and find new places with your tablet (M).' }
+      where: 'Veloria, right after the Star Tablet tutorial', what: 'The king thanked you and gave you a Star Tablet.', todo: 'Explore! Fly around the star system and find new places with your tablet (M).' },
+    { key: 'challenge-1.4.1', group: 'Stages', ico: '🌑', title: 'Stage .1.4.1',
+      where: 'Save the Planet, Stage 1: in space near Veloria', what: 'A Void capsule ran from your sword and landed on a far planet. Blackness is growing there.', todo: 'Fly to the dark planet and beat all 20 Void aliens with your sword.' },
+    { key: 'challenge-1.4-clear', group: 'Challenges', ico: '🏆', title: 'Challenge .1.4 cleared',
+      where: 'Right after Save the Planet', what: 'You beat the Void aliens and the blackness went away. The aliens of the planet thanked you.', todo: 'To be continued...' }
 ];
 const INV_TUT_SAVE = { title: 'Inventory', ico: '📜',
     where: 'The Inventory tutorial (the king\'s scroll)', what: 'The King of Veloria just gave you a scroll.', todo: 'Learn the controls (try them with TRY IT!), then press Continue.' };
@@ -7616,6 +7944,8 @@ function goToSave(s) {
         else if (s.stage === 'after-sword-tutorial') startKingThanks();
         else if (s.stage === 'tablet-tutorial') showTabletTutorial();
         else if (s.stage === 'after-tablet-tutorial') startExplore();
+        else if (s.stage === 'challenge-1.4.1') startVoidPlanet();
+        else if (s.stage === 'challenge-1.4-clear') toBeContinued();
         else startChallenge(s.stage === 'challenge-1.1.3' ? 3 : s.stage === 'challenge-1.1.2' ? 2 : 1);
     }
 }
