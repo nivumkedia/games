@@ -3506,6 +3506,19 @@ for (const k of Object.keys(BUILDS)) if (/\bring(q\d)?\b|\bcirc4\b/.test(k) && /
 // crystal pieces can be merged onto a ring a few at a time (5 in all)
 for (let j = 0; j < 5; j++) for (let k = 1; j + k <= 5; k++)
     MERGES[recipeKey([j ? 'ringc' + j : 'ring', ...Array(k).fill('cpiece')])] = j + k === 5 ? 'cring' : 'ringc' + (j + k);
+// any mix of one ring (bare or part-done) + quartzite pieces + a lens: count it all up
+const RING_Q = { ring: 0, ringq1: 1, circ4: 2, ringq3: 3, circ2: 4 };
+function ringMerge(pl) {
+    const rings = pl.filter(id => id in RING_Q);
+    if (rings.length !== 1) return null;
+    if (pl.some(id => !(id in RING_Q) && id !== 'qpiece' && id !== 'lens')) return null;
+    const q = RING_Q[rings[0]] + pl.filter(id => id === 'qpiece').length, l = pl.filter(id => id === 'lens').length;
+    if (l > 1) return { msg: 'A circle only holds one lens.' };
+    if (q > 4) return { msg: 'That\'s too many quartzite pieces for one ring (4 is the most).' };
+    const out = l ? { 1: 'circ5', 3: 'circ3' }[q] : { 1: 'ringq1', 2: 'circ4', 3: 'ringq3', 4: 'circ2' }[q];
+    if (out) return { out };
+    return { msg: l ? `A lens goes on a ring with 1 or 3 quartzite pieces, not ${q}. Look at the diagram.` : 'Those items don\'t merge together' };
+}
 // the rings and circles can be put together with Build OR Merge, whichever you try
 for (const [A, B] of [[BUILDS, MERGES], [MERGES, BUILDS]])
     for (const k in A) if (/^(ringq\d|ringc\d|cring|circ\d)$/.test(A[k]) && !B[k]) B[k] = A[k];
@@ -3951,7 +3964,8 @@ function invAction(a) {
     if (a === 'b' || a === 'm') {
         inv.work = null;
         if (pl.length < 2) { invMsg(a === 'b' ? 'Pick two or more items to build with' : 'Pick two or more items to merge', true); drawInv(); return; }
-        const out = (a === 'b' ? BUILDS : MERGES)[recipeKey(pl)];
+        let out = (a === 'b' ? BUILDS : MERGES)[recipeKey(pl)];
+        if (!out) { const r = ringMerge(pl); if (r && r.out) out = r.out; else if (r) { invMsg(r.msg, true); drawInv(); return; } }
         if (!out) { invMsg(a === 'b' ? 'Those items can\'t be built into anything' : 'Those items don\'t merge together', true); drawInv(); return; }
         makeItem(pl, out, (a === 'b' ? 'You built: ' : 'You merged them into: ') + nm(out) + '!');
         return;
