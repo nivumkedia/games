@@ -82,6 +82,14 @@
     opacity: 0; transition: opacity 1s ease; z-index: 5;
   }
   #hint.show { opacity: 1; }
+  #checkpointMsg {
+    position: fixed; left: 50%; top: 22vh; transform: translate(-50%, 10px) scale(0.9);
+    font-family: Georgia, "Times New Roman", serif; font-weight: bold; letter-spacing: 0.06em;
+    font-size: clamp(34px, 5vw, 64px); color: #eafcff;
+    text-shadow: 0 3px 0 #2c5a66, 0 0 24px rgba(95,243,255,0.8);
+    opacity: 0; pointer-events: none; transition: opacity 0.5s ease, transform 0.5s ease; z-index: 6;
+  }
+  #checkpointMsg.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
   #choose {
     flex-direction: column;
     gap: 4vh;
@@ -161,6 +169,7 @@
   <button id="startGame">Play</button>
 </div>
 <div id="hint">W / &uarr; walk &nbsp;&middot;&nbsp; A D / &larr; &rarr; step sideways &nbsp;&middot;&nbsp; S / &darr; back &nbsp;&middot;&nbsp; Shift run</div>
+<div id="checkpointMsg">Checkpoint!</div>
 <div id="fader"></div>
 <script>
 const canvas = document.getElementById('c');
@@ -1017,246 +1026,133 @@ playBtn.addEventListener('click', () => {
   playBtn.disabled = true;
 });
 
-// ---------- Kade, the starting character: a lifelike head-and-shoulders portrait ----------
+// ---------- Kade, the starting character: a robot (head-and-shoulders portrait) ----------
 const heroCanvas = document.getElementById('heroArt');
 const hctx = heroCanvas.getContext('2d');
-// fixed stubble dots so they don't flicker
-const stubble = [];
-(function () {
-  let sd = 5;
-  const r = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
-  for (let i = 0; i < 1400; i++) stubble.push([185 + r() * 150, 290 + r() * 75, 0.6 + r() * 0.8, r()]);
-})();
 
-function softBlob(c, x, y, rx, ry, rgb, a) {
-  c.save();
-  c.translate(x, y); c.scale(1, ry / rx);
-  const g = c.createRadialGradient(0, 0, 0, 0, 0, rx);
-  g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(1, `rgba(${rgb},0)`);
-  c.fillStyle = g;
-  c.beginPath(); c.arc(0, 0, rx, 0, Math.PI * 2); c.fill();
-  c.restore();
+function rrect(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
+function metal(c, x0, y0, x1, y1, light) {
+  const g = c.createLinearGradient(x0, y0, x1, y1);
+  if (light) { g.addColorStop(0, '#e3e8ee'); g.addColorStop(0.35, '#a9b2bc'); g.addColorStop(0.7, '#6d757f'); g.addColorStop(1, '#4a5058'); }
+  else { g.addColorStop(0, '#6b727c'); g.addColorStop(0.5, '#41464e'); g.addColorStop(1, '#2a2e33'); }
+  return g;
 }
-
-function facePath(c) {
-  c.beginPath();
-  c.moveTo(186, 200);
-  c.bezierCurveTo(184, 120, 336, 120, 334, 200);   // top of head
-  c.bezierCurveTo(338, 240, 336, 270, 326, 298);   // right cheek
-  c.bezierCurveTo(318, 320, 300, 342, 282, 352);   // right jaw
-  c.quadraticCurveTo(260, 360, 238, 352);          // chin
-  c.bezierCurveTo(220, 342, 202, 320, 194, 298);   // left jaw
-  c.bezierCurveTo(184, 270, 182, 240, 186, 200);   // left cheek
-  c.closePath();
+function rivet(c, x, y) {
+  const g = c.createRadialGradient(x - 1, y - 1, 0.5, x, y, 4);
+  g.addColorStop(0, '#f2f5f8'); g.addColorStop(1, '#5a616a');
+  c.fillStyle = g; c.beginPath(); c.arc(x, y, 3.6, 0, Math.PI * 2); c.fill();
+}
+function glow(c, x, y, r, rgb, a) {
+  const g = c.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, `rgba(${rgb},${a})`); g.addColorStop(1, `rgba(${rgb},0)`);
+  c.fillStyle = g; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
 }
 
 function drawHero(c, time) {
   const W = heroCanvas.width, H = heroCanvas.height;
   c.clearRect(0, 0, W, H);
   c.save();
-  c.translate(0, Math.sin(time * 1.6) * 2.2);     // breathing
-  const SKIN = '#c58a62', SKIN_L = '#dcaa82', SKIN_D = '#8f5b3e', SKIN_DD = '#6e432c';
+  c.translate(0, Math.sin(time * 1.4) * 2);
+  c.lineJoin = 'round';
+  const pulse = 0.75 + 0.25 * Math.sin(time * 2.4);
 
-  // ---- shoulders & trapezius ----
-  const sg = c.createLinearGradient(40, 0, 480, 0);
-  sg.addColorStop(0, SKIN_L); sg.addColorStop(0.45, SKIN); sg.addColorStop(1, SKIN_D);
-  c.fillStyle = sg;
-  c.beginPath();
-  c.moveTo(214, 360);
-  c.bezierCurveTo(200, 410, 150, 430, 90, 450);
-  c.bezierCurveTo(40, 470, 18, 520, 12, 620);
-  c.lineTo(508, 620);
-  c.bezierCurveTo(502, 520, 480, 470, 430, 450);
-  c.bezierCurveTo(370, 430, 320, 410, 306, 360);
-  c.closePath();
-  c.fill();
-  // deltoid curves and collarbones
-  c.strokeStyle = 'rgba(110,65,40,0.28)'; c.lineWidth = 3; c.lineCap = 'round';
-  c.beginPath();
-  c.moveTo(70, 470); c.quadraticCurveTo(60, 520, 72, 600);
-  c.moveTo(450, 470); c.quadraticCurveTo(462, 520, 448, 600);
-  c.moveTo(150, 470); c.quadraticCurveTo(200, 480, 236, 470);
-  c.moveTo(370, 470); c.quadraticCurveTo(320, 480, 284, 470);
-  c.stroke();
-  softBlob(c, 112, 525, 38, 60, '255,230,200', 0.3);
-  softBlob(c, 415, 540, 42, 66, '60,32,20', 0.3);
-
-  // ---- neck ----
-  const ng = c.createLinearGradient(210, 0, 310, 0);
-  ng.addColorStop(0, SKIN); ng.addColorStop(1, SKIN_D);
-  c.fillStyle = ng;
-  c.beginPath();
-  c.moveTo(214, 300); c.lineTo(306, 300);
-  c.quadraticCurveTo(304, 400, 322, 450);
-  c.lineTo(198, 450);
-  c.quadraticCurveTo(216, 400, 214, 300);
-  c.closePath(); c.fill();
-  // shadow cast by the jaw, neck muscles, adam's apple
-  softBlob(c, 262, 338, 70, 30, '70,40,25', 0.55);
-  c.strokeStyle = 'rgba(110,65,40,0.22)'; c.lineWidth = 3;
-  c.beginPath();
-  c.moveTo(228, 360); c.quadraticCurveTo(236, 410, 252, 452);
-  c.moveTo(292, 360); c.quadraticCurveTo(284, 410, 268, 452);
-  c.stroke();
-  softBlob(c, 258, 398, 10, 16, '255,230,200', 0.25);
-
-  // ---- sleeveless top ----
-  const tg = c.createLinearGradient(130, 0, 390, 0);
-  tg.addColorStop(0, '#3a3d42'); tg.addColorStop(0.5, '#2a2c30'); tg.addColorStop(1, '#1c1d20');
-  c.fillStyle = tg;
-  c.beginPath();
-  c.moveTo(162, 446); c.lineTo(204, 440);
-  c.bezierCurveTo(214, 500, 306, 500, 316, 440);
-  c.lineTo(358, 446);
-  c.bezierCurveTo(372, 500, 392, 560, 400, 620);
-  c.lineTo(120, 620);
-  c.bezierCurveTo(128, 560, 148, 500, 162, 446);
-  c.closePath(); c.fill();
-  c.strokeStyle = 'rgba(255,255,255,0.08)'; c.lineWidth = 3;
-  c.beginPath(); c.moveTo(206, 446); c.bezierCurveTo(216, 504, 304, 504, 314, 446); c.stroke();
-  c.strokeStyle = 'rgba(0,0,0,0.35)'; c.lineWidth = 2;
-  c.beginPath(); c.moveTo(200, 540); c.quadraticCurveTo(230, 560, 220, 610); c.moveTo(330, 540); c.quadraticCurveTo(300, 565, 312, 610); c.stroke();
-
-  // ---- head (scaled up a little and sat lower, for a natural neck length) ----
-  c.save();
-  c.translate(260, 352); c.scale(1.14, 1.14); c.translate(-260, -340);
-  // ---- ears ----
-  for (const [ex, dir] of [[184, -1], [336, 1]]) {
-    c.fillStyle = dir < 0 ? SKIN : SKIN_D;
-    c.beginPath(); c.ellipse(ex + dir * 4, 250, 15, 28, dir * 0.12, 0, Math.PI * 2); c.fill();
-    c.strokeStyle = 'rgba(90,50,30,0.5)'; c.lineWidth = 2;
-    c.beginPath(); c.ellipse(ex + dir * 5, 250, 8, 18, dir * 0.12, -Math.PI / 2, Math.PI / 2, dir < 0); c.stroke();
+  // ---- neck: stacked joints with hydraulic pistons ----
+  for (const sx of [-1, 1]) {
+    c.fillStyle = metal(c, 230, 0, 290, 0, false);
+    rrect(c, 260 + sx * 46 - 6, 330, 12, 110, 6); c.fill();
+    c.fillStyle = '#c9d0d8';
+    rrect(c, 260 + sx * 46 - 3, 330, 6, 55, 3); c.fill();
+  }
+  for (let i = 0; i < 4; i++) {
+    c.fillStyle = metal(c, 220, 0, 300, 0, i % 2 === 0);
+    rrect(c, 222 - i * 2, 336 + i * 26, 76 + i * 4, 22, 9); c.fill();
   }
 
-  // ---- face, lit from the upper left ----
-  facePath(c);
-  const fg = c.createRadialGradient(222, 205, 20, 250, 250, 170);
-  fg.addColorStop(0, SKIN_L); fg.addColorStop(0.55, SKIN); fg.addColorStop(1, SKIN_D);
-  c.fillStyle = fg;
-  c.fill();
-  c.save();
-  facePath(c);
-  c.clip();
-  // shadow side of the face
-  const shd = c.createLinearGradient(250, 0, 340, 0);
-  shd.addColorStop(0, 'rgba(90,50,30,0)'); shd.addColorStop(1, 'rgba(90,50,30,0.45)');
-  c.fillStyle = shd; c.fillRect(250, 100, 100, 270);
-  // cheekbones and jaw shading
-  softBlob(c, 216, 266, 30, 16, '255,228,200', 0.3);     // cheekbone highlights
-  softBlob(c, 300, 264, 22, 12, '255,228,200', 0.12);
-  softBlob(c, 312, 296, 26, 40, '95,55,34', 0.3);        // hollow under the cheekbone
-  softBlob(c, 206, 300, 18, 34, '95,55,34', 0.18);
-  softBlob(c, 226, 238, 32, 17, '90,52,32', 0.35);       // eye sockets
-  softBlob(c, 294, 238, 32, 17, '90,52,32', 0.4);
-  softBlob(c, 236, 190, 40, 18, '255,232,205', 0.25);    // forehead sheen
-  softBlob(c, 260, 350, 40, 12, '255,228,200', 0.15);    // chin highlight
-  // stubble
-  c.save();
-  c.beginPath();                                        // beard area: jaw line, chin and upper lip
-  c.moveTo(190, 280); c.quadraticCurveTo(205, 312, 222, 312);
-  c.quadraticCurveTo(240, 306, 260, 308); c.quadraticCurveTo(280, 306, 298, 312);
-  c.quadraticCurveTo(315, 312, 330, 280);
-  c.lineTo(340, 380); c.lineTo(180, 380); c.closePath();
-  c.clip();
-  softBlob(c, 260, 336, 80, 40, '70,62,60', 0.3);       // five o'clock shadow
-  for (const [sx, sy, sr, a] of stubble) {
-    if (Math.abs(sx - 260) < 25 && sy > 318 && sy < 333) continue;   // not on the lips
-    c.fillStyle = `rgba(35,24,18,${0.1 + a * 0.18})`;
-    c.fillRect(sx, sy, 0.8, 1.6 * sr);
-  }
-  c.restore();
-  // hair: short, dark, faded at the sides
-  c.fillStyle = '#231a14';
+  // ---- shoulders / upper chest armour ----
+  c.fillStyle = metal(c, 0, 420, 0, 620, false);
   c.beginPath();
-  c.moveTo(180, 236);
-  c.bezierCurveTo(170, 140, 220, 108, 262, 110);
-  c.bezierCurveTo(306, 110, 352, 140, 340, 236);
-  c.lineTo(334, 236);
-  c.bezierCurveTo(332, 200, 322, 182, 306, 174);
-  c.quadraticCurveTo(262, 160, 216, 176);
-  c.bezierCurveTo(198, 184, 188, 200, 186, 236);
-  c.closePath(); c.fill();
-  c.fillStyle = 'rgba(35,26,20,0.45)';            // faded sides
-  c.fillRect(183, 200, 10, 52); c.fillRect(327, 200, 10, 52);
-  c.strokeStyle = 'rgba(120,95,75,0.35)'; c.lineWidth = 1.4;
+  c.moveTo(150, 440); c.lineTo(370, 440); c.lineTo(400, 620); c.lineTo(120, 620); c.closePath(); c.fill();
+  // chest plate
+  c.fillStyle = metal(c, 160, 440, 360, 620, true);
   c.beginPath();
-  for (let i = 0; i < 16; i++) {
-    const x = 202 + i * 8;
-    c.moveTo(x, 172 - Math.sin(i) * 3); c.quadraticCurveTo(x + 6, 148, x + 14 - i * 0.8, 124 + Math.abs(i - 8) * 1.5);
-  }
-  c.stroke();
-  c.restore();
-  // jaw outline
-  c.strokeStyle = 'rgba(90,50,30,0.35)'; c.lineWidth = 2;
-  facePath(c); c.stroke();
-
-  // ---- eyebrows: heavy and lowered (determined) ----
-  c.fillStyle = '#21180f';
-  c.beginPath();
-  c.moveTo(196, 216); c.quadraticCurveTo(222, 202, 250, 220); c.lineTo(248, 228); c.quadraticCurveTo(222, 214, 198, 224); c.closePath(); c.fill();
-  c.beginPath();
-  c.moveTo(324, 216); c.quadraticCurveTo(298, 202, 270, 220); c.lineTo(272, 228); c.quadraticCurveTo(298, 214, 322, 224); c.closePath(); c.fill();
-
-  // ---- eyes (with an occasional blink) ----
-  const blink = (time % 4.2) < 0.13;
-  for (const ex of [226, 294]) {
-    const ey = 240;
-    if (blink) {
-      c.strokeStyle = '#2a1b12'; c.lineWidth = 3;
-      c.beginPath(); c.moveTo(ex - 17, ey); c.quadraticCurveTo(ex, ey + 5, ex + 17, ey); c.stroke();
-      continue;
-    }
-    c.save();
+  c.moveTo(176, 452); c.lineTo(344, 452); c.lineTo(362, 620); c.lineTo(158, 620); c.closePath(); c.fill();
+  c.strokeStyle = 'rgba(30,34,40,0.55)'; c.lineWidth = 2.5;
+  c.beginPath(); c.moveTo(260, 452); c.lineTo(260, 506); c.moveTo(260, 574); c.lineTo(260, 620);
+  c.moveTo(186, 500); c.lineTo(222, 520); c.moveTo(334, 500); c.lineTo(298, 520); c.stroke();
+  // glowing core
+  glow(c, 260, 540, 70 * pulse, '255,160,70', 0.45);
+  c.fillStyle = '#2a2e33'; c.beginPath(); c.arc(260, 540, 34, 0, Math.PI * 2); c.fill();
+  const cg = c.createRadialGradient(260, 540, 2, 260, 540, 26);
+  cg.addColorStop(0, '#fff3d6'); cg.addColorStop(0.4, '#ffb45a'); cg.addColorStop(1, '#d9661c');
+  c.fillStyle = cg; c.beginPath(); c.arc(260, 540, 25, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,0.5)'; c.lineWidth = 2;
+  c.beginPath(); c.arc(260, 540, 30, -2.4, -0.9); c.stroke();
+  // shoulder pauldrons
+  for (const sx of [-1, 1]) {
+    const cx = 260 + sx * 175;
+    c.fillStyle = metal(c, cx - 90 * sx, 420, cx + 90 * sx, 600, sx < 0);
     c.beginPath();
-    c.moveTo(ex - 18, ey + 1);
-    c.quadraticCurveTo(ex - 2, ey - 11, ex + 18, ey);
-    c.quadraticCurveTo(ex, ey + 9, ex - 18, ey + 1);
-    c.closePath();
-    c.fillStyle = '#ece4da';
-    c.fill();
-    c.clip();
-    const ig = c.createRadialGradient(ex, ey, 1, ex, ey, 9);
-    ig.addColorStop(0, '#5a3a22'); ig.addColorStop(0.7, '#3b2414'); ig.addColorStop(1, '#22150b');
-    c.fillStyle = ig;
-    c.beginPath(); c.arc(ex, ey, 8.5, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#0d0907';
-    c.beginPath(); c.arc(ex, ey, 3.6, 0, Math.PI * 2); c.fill();
-    c.fillStyle = 'rgba(60,35,20,0.35)';           // upper lid shadow on the eyeball
-    c.fillRect(ex - 20, ey - 12, 40, 6);
-    c.restore();
-    c.fillStyle = 'rgba(255,255,255,0.9)';
-    c.beginPath(); c.arc(ex - 3, ey - 3, 2, 0, Math.PI * 2); c.fill();
-    c.strokeStyle = '#2a1b12'; c.lineWidth = 3;
-    c.beginPath(); c.moveTo(ex - 19, ey + 1); c.quadraticCurveTo(ex - 2, ey - 12, ex + 19, ey); c.stroke();
-    c.strokeStyle = 'rgba(90,50,30,0.5)'; c.lineWidth = 1.2;
-    c.beginPath(); c.moveTo(ex - 15, ey + 5); c.quadraticCurveTo(ex, ey + 11, ex + 15, ey + 4); c.stroke();
+    c.moveTo(cx - 95, 620);
+    c.bezierCurveTo(cx - 100, 470, cx - 40, 430, cx, 430);
+    c.bezierCurveTo(cx + 40, 430, cx + 100, 470, cx + 95, 620);
+    c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(25,28,33,0.6)'; c.lineWidth = 2.5;
+    c.beginPath(); c.moveTo(cx - 82, 520); c.quadraticCurveTo(cx, 488, cx + 82, 520); c.stroke();
+    c.fillStyle = 'rgba(255,255,255,0.18)';
+    c.beginPath(); c.ellipse(cx - 18 * sx, 470, 40, 14, -0.2 * sx, 0, Math.PI * 2); c.fill();
+    for (const k of [-50, 0, 50]) rivet(c, cx + k, 506 - Math.abs(k) * 0.12 + (k ? 6 : 0));
+    // orange accent strip
+    c.fillStyle = `rgba(255,150,60,${0.55 + 0.35 * pulse})`;
+    rrect(c, cx - 30, 560, 60, 7, 3); c.fill();
   }
 
-  // ---- nose ----
-  c.strokeStyle = 'rgba(100,58,36,0.5)'; c.lineWidth = 2.5;
-  c.beginPath(); c.moveTo(250, 236); c.quadraticCurveTo(248, 270, 244, 290); c.stroke();
-  c.fillStyle = 'rgba(255,225,195,0.3)';
-  c.beginPath(); c.ellipse(258, 290, 9, 7, 0, 0, Math.PI * 2); c.fill();
-  softBlob(c, 262, 305, 24, 7, '90,50,30', 0.45);
-  softBlob(c, 270, 270, 8, 26, '90,50,30', 0.2);
-  c.fillStyle = '#4a2a1a';
-  c.beginPath(); c.ellipse(249, 300, 5, 2.6, 0.3, 0, Math.PI * 2); c.fill();
-  c.beginPath(); c.ellipse(271, 300, 5, 2.6, -0.3, 0, Math.PI * 2); c.fill();
-  c.strokeStyle = 'rgba(100,58,36,0.55)'; c.lineWidth = 2;
-  c.beginPath(); c.moveTo(240, 296); c.quadraticCurveTo(236, 290, 242, 284); c.moveTo(280, 296); c.quadraticCurveTo(284, 290, 278, 284); c.stroke();
-
-  // ---- mouth: set and serious ----
-  c.fillStyle = '#9a5c44';
-  c.beginPath(); c.moveTo(236, 325); c.quadraticCurveTo(250, 318, 260, 321); c.quadraticCurveTo(270, 318, 284, 325); c.quadraticCurveTo(260, 327, 236, 325); c.fill();
-  c.fillStyle = '#a8684d';
-  c.beginPath(); c.moveTo(240, 326); c.quadraticCurveTo(260, 340, 280, 326); c.quadraticCurveTo(260, 330, 240, 326); c.fill();
-  c.strokeStyle = '#5e3324'; c.lineWidth = 2;
-  c.beginPath(); c.moveTo(234, 325); c.quadraticCurveTo(260, 328, 286, 325); c.stroke();
-  c.fillStyle = 'rgba(255,225,195,0.25)';
-  c.beginPath(); c.ellipse(260, 333, 9, 2.5, 0, 0, Math.PI * 2); c.fill();
-  softBlob(c, 260, 342, 18, 5, '90,50,30', 0.35);
-
+  // ---- head ----
+  // ear units
+  for (const sx of [-1, 1]) {
+    const ex = 260 + sx * 92;
+    c.fillStyle = metal(c, ex - 24, 220, ex + 24, 290, sx < 0);
+    c.beginPath(); c.arc(ex, 254, 28, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#2a2e33'; c.beginPath(); c.arc(ex, 254, 16, 0, Math.PI * 2); c.fill();
+    c.fillStyle = `rgba(110,240,255,${0.5 + 0.4 * pulse})`; c.beginPath(); c.arc(ex, 254, 6, 0, Math.PI * 2); c.fill();
+  }
+  // antenna
+  c.strokeStyle = '#59606a'; c.lineWidth = 5;
+  c.beginPath(); c.moveTo(300, 150); c.lineTo(318, 104); c.stroke();
+  glow(c, 318, 102, 16, '255,160,70', 0.6 * pulse);
+  c.fillStyle = '#ffb45a'; c.beginPath(); c.arc(318, 102, 5, 0, Math.PI * 2); c.fill();
+  // helmet
+  c.fillStyle = metal(c, 180, 140, 350, 350, true);
+  rrect(c, 172, 140, 176, 205, 62); c.fill();
+  c.strokeStyle = 'rgba(25,28,33,0.6)'; c.lineWidth = 2.5; c.stroke();
+  // centre crest and panel lines
+  c.strokeStyle = 'rgba(30,34,40,0.45)'; c.lineWidth = 2;
+  c.beginPath();
+  c.moveTo(250, 142); c.lineTo(250, 200); c.moveTo(270, 142); c.lineTo(270, 200);
+  c.moveTo(180, 205); c.lineTo(340, 205);
+  c.stroke();
+  c.fillStyle = 'rgba(255,255,255,0.35)';
+  c.beginPath(); c.ellipse(218, 170, 34, 13, -0.35, 0, Math.PI * 2); c.fill();
+  // dark face plate
+  c.fillStyle = metal(c, 190, 210, 330, 335, false);
+  rrect(c, 190, 214, 140, 118, 34); c.fill();
+  // visor
+  glow(c, 260, 244, 110, '95,240,255', 0.28 * pulse);
+  c.fillStyle = '#0d2a33';
+  rrect(c, 200, 228, 120, 34, 17); c.fill();
+  const vg = c.createLinearGradient(0, 230, 0, 260);
+  vg.addColorStop(0, '#d8fdff'); vg.addColorStop(0.45, '#5ff0ff'); vg.addColorStop(1, '#1aa4c4');
+  c.fillStyle = vg;
+  rrect(c, 205, 233, 110, 24, 12); c.fill();
+  // a glint sweeps across the visor
+  const gx = 205 + ((time * 60) % 260) - 40;
+  c.save(); rrect(c, 205, 233, 110, 24, 12); c.clip();
+  c.fillStyle = 'rgba(255,255,255,0.55)';
+  c.beginPath(); c.moveTo(gx, 233); c.lineTo(gx + 14, 233); c.lineTo(gx + 2, 257); c.lineTo(gx - 12, 257); c.closePath(); c.fill();
   c.restore();
+  // mouth grille
+  c.fillStyle = '#1b1e22';
+  for (let i = 0; i < 4; i++) { rrect(c, 226, 286 + i * 9, 68, 4, 2); c.fill(); }
+  for (const [rx, ry] of [[198, 220], [322, 220], [198, 322], [322, 322]]) rivet(c, rx, ry);
   c.restore();
 }
 function heroLoop(now) {
@@ -1305,7 +1201,7 @@ function buildWorld() {
 
   const scene = new THREE.Scene();
   const HAZE = new THREE.Color('#e3cb9b');
-  scene.fog = new THREE.FogExp2(HAZE, 0.0019);
+  scene.fog = new THREE.FogExp2(HAZE, 0.0013);
   const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 4000);
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
@@ -1450,64 +1346,105 @@ function buildWorld() {
     scene.add(m); chunks.push(m);
   }
 
-  // ---------- Kade ----------
-  const SKIN = new THREE.MeshStandardMaterial({ color: '#c58a62', roughness: 0.75 });
-  const TOP = new THREE.MeshStandardMaterial({ color: '#2b2d31', roughness: 0.9 });
-  const PANTS = new THREE.MeshStandardMaterial({ color: '#3f4337', roughness: 0.95 });
-  const BOOT = new THREE.MeshStandardMaterial({ color: '#4a3424', roughness: 0.8 });
-  const SASH = new THREE.MeshStandardMaterial({ color: '#cdbb92', roughness: 0.95 });
-  const HAIR = new THREE.MeshStandardMaterial({ color: '#231a14', roughness: 1 });
-  const WRAP = new THREE.MeshStandardMaterial({ color: '#ddd0b4', roughness: 1 });
-  const cap = (r, len, mat) => { const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 12), mat); m.castShadow = true; return m; };
-  const sph = (r, mat) => { const m = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 16), mat); m.castShadow = true; return m; };
+  // ---------- Kade (robot) ----------
+  // let metal reflect the sky
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envScene = new THREE.Scene();
+  envScene.add(new THREE.Mesh(sky.geometry, sky.material));
+  scene.environment = pmrem.fromScene(envScene, 0.04, 1, 3000).texture;
+
+  const METAL = new THREE.MeshStandardMaterial({ color: '#c3cad2', metalness: 0.6, roughness: 0.3, envMapIntensity: 1.3 });
+  const DARK = new THREE.MeshStandardMaterial({ color: '#4a5058', metalness: 0.55, roughness: 0.45, envMapIntensity: 1.2 });
+  const ORANGE = new THREE.MeshStandardMaterial({ color: '#ff9a3c', emissive: '#ff8a2a', emissiveIntensity: 1.6 });
+  const VISOR = new THREE.MeshStandardMaterial({ color: '#5ff3ff', emissive: '#3fe6ff', emissiveIntensity: 1.8 });
+  const part = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; return m; };
+  const box = (w, h, d, mat) => part(new THREE.BoxGeometry(w, h, d), mat);
+  const cyl = (r1, r2, h, mat) => part(new THREE.CylinderGeometry(r1, r2, h, 16), mat);
+  const ball = (r, mat) => part(new THREE.SphereGeometry(r, 18, 14), mat);
 
   const kade = new THREE.Group();
   const body = new THREE.Group(); kade.add(body);
-  // torso (broad shoulders, narrow waist)
-  const torso = cap(0.19, 0.34, TOP); torso.scale.set(1.25, 1, 0.75); torso.position.y = 1.3; body.add(torso);
-  const chestSkin = sph(0.09, SKIN); chestSkin.scale.set(1.2, 0.6, 0.6); chestSkin.position.set(0, 1.52, 0.1); body.add(chestSkin);
-  for (const sx of [-1, 1]) { const sh = sph(0.1, SKIN); sh.position.set(sx * 0.26, 1.5, 0); body.add(sh); }
-  const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.21, 0.09, 20), SASH); sash.scale.z = 0.78; sash.position.y = 1.04; body.add(sash);
-  const knot = sph(0.045, SASH); knot.position.set(0.13, 1.03, 0.14); body.add(knot);
-  const hips = cap(0.16, 0.05, PANTS); hips.scale.set(1.15, 1, 0.8); hips.position.y = 0.96; body.add(hips);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 12), SKIN); neck.position.y = 1.62; body.add(neck);
-  const head = new THREE.Group(); head.position.y = 1.76; body.add(head);
-  const skull = sph(0.12, SKIN); skull.scale.set(0.88, 1.08, 0.96); head.add(skull);
-  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.125, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.48), HAIR);
-  hair.scale.set(0.9, 1.05, 1); hair.position.y = 0.012; hair.rotation.x = -0.25; head.add(hair);
-  for (const sx of [-1, 1]) { const ear = sph(0.025, SKIN); ear.scale.set(0.5, 1, 0.8); ear.position.set(sx * 0.105, 0, -0.01); head.add(ear); }
+  // torso
+  const chest = box(0.5, 0.36, 0.3, METAL); chest.position.y = 1.4; body.add(chest);
+  const chestPlate = box(0.36, 0.24, 0.04, METAL); chestPlate.position.set(0, 1.42, 0.16); body.add(chestPlate);
+  const core = cyl(0.06, 0.06, 0.03, ORANGE); core.rotation.x = Math.PI / 2; core.position.set(0, 1.4, 0.185); body.add(core);
+  const abdomen = cyl(0.13, 0.16, 0.2, DARK); abdomen.position.y = 1.13; body.add(abdomen);
+  const pelvis = box(0.36, 0.13, 0.24, METAL); pelvis.position.y = 0.97; body.add(pelvis);
+  const belt = box(0.38, 0.03, 0.26, ORANGE); belt.position.y = 1.04; body.add(belt);
+  // head
+  const neck = cyl(0.05, 0.06, 0.12, DARK); neck.position.y = 1.62; body.add(neck);
+  const head = new THREE.Group(); head.position.y = 1.78; body.add(head);
+  const skull = box(0.24, 0.25, 0.24, METAL); head.add(skull);
+  const face = box(0.19, 0.15, 0.02, DARK); face.position.set(0, -0.02, 0.121); head.add(face);
+  const visor = box(0.16, 0.04, 0.02, VISOR); visor.position.set(0, 0.01, 0.13); head.add(visor);
+  for (const sx of [-1, 1]) { const ear = cyl(0.055, 0.055, 0.04, METAL); ear.rotation.z = Math.PI / 2; ear.position.x = sx * 0.135; head.add(ear); }
+  const antenna = cyl(0.008, 0.008, 0.14, DARK); antenna.position.set(0.06, 0.19, 0); head.add(antenna);
+  const tip = ball(0.02, ORANGE); tip.position.set(0.06, 0.27, 0); head.add(tip);
+  // shoulders
+  for (const sx of [-1, 1]) { const p = ball(0.12, METAL); p.scale.set(1, 0.85, 1); p.position.set(sx * 0.31, 1.5, 0); body.add(p); }
   // legs
   const legs = [];
   for (const sx of [-1, 1]) {
-    const hip = new THREE.Group(); hip.position.set(sx * 0.11, 0.95, 0); body.add(hip);
-    const thigh = cap(0.085, 0.36, PANTS); thigh.position.y = -0.22; hip.add(thigh);
-    const knee = new THREE.Group(); knee.position.y = -0.45; hip.add(knee);
-    const shin = cap(0.07, 0.34, PANTS); shin.position.y = -0.2; knee.add(shin);
-    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.12, 0.26), BOOT); boot.castShadow = true;
-    boot.position.set(0, -0.44, 0.05); knee.add(boot);
+    const hip = new THREE.Group(); hip.position.set(sx * 0.11, 0.93, 0); body.add(hip);
+    hip.add(ball(0.07, DARK));
+    const thigh = cyl(0.075, 0.06, 0.38, METAL); thigh.position.y = -0.22; hip.add(thigh);
+    const knee = new THREE.Group(); knee.position.y = -0.44; hip.add(knee);
+    knee.add(ball(0.065, DARK));
+    const shin = cyl(0.065, 0.05, 0.36, METAL); shin.position.y = -0.2; knee.add(shin);
+    const foot = box(0.13, 0.08, 0.25, DARK); foot.position.set(0, -0.42, 0.04); knee.add(foot);
     legs.push({ hip, knee });
   }
   // arms
   const arms = [];
   for (const sx of [-1, 1]) {
-    const shoulder = new THREE.Group(); shoulder.position.set(sx * 0.29, 1.48, 0); body.add(shoulder);
-    const upper = cap(0.06, 0.24, SKIN); upper.position.y = -0.15; shoulder.add(upper);
+    const shoulder = new THREE.Group(); shoulder.position.set(sx * 0.33, 1.47, 0); body.add(shoulder);
+    const upper = cyl(0.055, 0.048, 0.26, METAL); upper.position.y = -0.15; shoulder.add(upper);
     const elbow = new THREE.Group(); elbow.position.y = -0.3; shoulder.add(elbow);
-    const fore = cap(0.05, 0.22, SKIN); fore.position.y = -0.14; elbow.add(fore);
-    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.08, 12), WRAP); wrap.position.y = -0.24; elbow.add(wrap);
-    const fist = sph(0.058, SKIN); fist.position.y = -0.31; elbow.add(fist);
-    shoulder.rotation.z = sx * 0.12;
+    elbow.add(ball(0.05, DARK));
+    const fore = cyl(0.048, 0.04, 0.24, METAL); fore.position.y = -0.14; elbow.add(fore);
+    const hand = box(0.07, 0.09, 0.06, DARK); hand.position.y = -0.3; elbow.add(hand);
+    shoulder.rotation.z = sx * 0.1;
     arms.push({ shoulder, elbow });
   }
   scene.add(kade);
+
+  // ---------- checkpoint: a stone archway a little way along the path ----------
+  const CHECKPOINT_Z = -120;
+  const STONE = new THREE.MeshLambertMaterial({ color: '#c4b8a4', emissive: '#3a3226' });
+  const arch = new THREE.Group();
+  for (const sx of [-1, 1]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.7, 5, 0.7), STONE);
+    pillar.position.set(sx * (HALF_W - 0.35), 2.5, 0); pillar.castShadow = true; arch.add(pillar);
+    const capStone = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.25, 0.9), STONE);
+    capStone.position.set(sx * (HALF_W - 0.35), 5.1, 0); arch.add(capStone);
+  }
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(HALF_W * 2 + 0.4, 0.6, 0.8), STONE);
+  lintel.position.y = 5.5; lintel.castShadow = true; arch.add(lintel);
+  const beaconMat = new THREE.MeshStandardMaterial({ color: '#7a5a3a', emissive: '#ff8a2a', emissiveIntensity: 0.4, metalness: 0.2, roughness: 0.4 });
+  const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.4), beaconMat);
+  beacon.position.y = 6.6; arch.add(beacon);
+  const beaconLight = new THREE.PointLight(0x5ff3ff, 0, 14);
+  beaconLight.position.y = 6.6; arch.add(beaconLight);
+  const ringMat = new THREE.MeshBasicMaterial({ color: '#ffb45a', transparent: true, opacity: 0.35, side: THREE.DoubleSide });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.0, 40), ringMat);
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; arch.add(ring);
+  arch.position.z = CHECKPOINT_Z;
+  scene.add(arch);
+  let checkpointReached = localStorage.getItem('stoneQuest.checkpoint') === '1';
+  function lightCheckpoint() {
+    beaconMat.color.set('#bff8ff'); beaconMat.emissive.set('#3fe6ff'); beaconMat.emissiveIntensity = 2.2;
+    beaconLight.intensity = 30;
+    ringMat.color.set('#5ff3ff'); ringMat.opacity = 0.55;
+  }
+  if (checkpointReached) lightCheckpoint();
 
   // ---------- controls ----------
   const keys = {};
   addEventListener('keydown', e => { keys[e.code] = true; if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
   addEventListener('keyup', e => { keys[e.code] = false; });
-  const player = { x: 0, z: 0, yaw: Math.PI, phase: 0, speed: 0 };
-  const camPos = new THREE.Vector3(0, 3.4, 7);
-  const camLook = new THREE.Vector3(0, 1.4, -4);
+  const player = { x: 0, z: checkpointReached ? CHECKPOINT_Z - 3 : 0, yaw: Math.PI, phase: 0, speed: 0 };
+  const camPos = new THREE.Vector3(0, 3.4, player.z + 7);
+  const camLook = new THREE.Vector3(0, 1.4, player.z - 4);
 
   let last = performance.now();
   function tick(now) {
@@ -1519,8 +1456,8 @@ function buildWorld() {
     if (keys.KeyD || keys.ArrowRight) mx += 1;
     const moving = mx || mz;
     const run = keys.ShiftLeft || keys.ShiftRight;
-    const target = moving ? (run ? 7 : 3.4) : 0;
-    player.speed += (target - player.speed) * Math.min(1, dt * 8);
+    const target = moving ? (run ? 18 : 9) : 0;
+    player.speed += (target - player.speed) * Math.min(1, dt * 30);   // reacts almost instantly
     if (moving) {
       const len = Math.hypot(mx, mz);
       player.x += mx / len * player.speed * dt;
@@ -1528,13 +1465,13 @@ function buildWorld() {
       const want = Math.atan2(mx, mz);
       let diff = want - player.yaw;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-      player.yaw += diff * Math.min(1, dt * 10);
+      player.yaw += diff * Math.min(1, dt * 28);
     }
     player.x = Math.max(-HALF_W + 0.45, Math.min(HALF_W - 0.45, player.x));
 
     // walk cycle
-    player.phase += player.speed * dt * 2.6;
-    const swing = Math.min(1, player.speed / 3.4);
+    player.phase += player.speed * dt * 1.3;   // longer strides at high speed
+    const swing = Math.min(1, player.speed / 6);
     const s = Math.sin(player.phase);
     legs[0].hip.rotation.x = s * 0.6 * swing;
     legs[1].hip.rotation.x = -s * 0.6 * swing;
@@ -1545,13 +1482,25 @@ function buildWorld() {
     arms[0].elbow.rotation.x = -0.35 - swing * 0.3;
     arms[1].elbow.rotation.x = -0.35 - swing * 0.3;
     body.position.y = Math.abs(Math.cos(player.phase)) * 0.05 * swing + Math.sin(now / 600) * 0.008;
-    body.rotation.x = run && moving ? 0.12 : 0.03 * swing;
+    body.rotation.x = run && moving ? 0.1 : 0.02 * swing;
     kade.position.set(player.x, 0, player.z);
     kade.rotation.y = player.yaw;   // model faces +z; yaw π turns him to walk along -z
 
+    // checkpoint
+    beacon.rotation.y += dt * 1.2;
+    beacon.position.y = 6.6 + Math.sin(now / 500) * 0.15;
+    if (!checkpointReached && player.z <= CHECKPOINT_Z) {
+      checkpointReached = true;
+      localStorage.setItem('stoneQuest.checkpoint', '1');
+      lightCheckpoint();
+      const msg = document.getElementById('checkpointMsg');
+      msg.classList.add('show');
+      setTimeout(() => msg.classList.remove('show'), 3000);
+    }
+
     // camera follows from behind
-    camPos.lerp(new THREE.Vector3(player.x * 0.6, 3.3, player.z + 7), Math.min(1, dt * 4));
-    camLook.lerp(new THREE.Vector3(player.x, 1.3, player.z - 5), Math.min(1, dt * 6));
+    camPos.lerp(new THREE.Vector3(player.x * 0.6, 3.3, player.z + 7), Math.min(1, dt * 9));
+    camLook.lerp(new THREE.Vector3(player.x, 1.3, player.z - 5), Math.min(1, dt * 12));
     camera.position.copy(camPos);
     camera.lookAt(camLook);
 

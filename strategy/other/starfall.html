@@ -393,7 +393,7 @@ body {
 #sim.onfoot #simMode, #sim.onfoot #simSpeed { display: none; }
 #simPrompt {
     position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%);
-    display: none; white-space: nowrap;
+    display: none; width: max-content; max-width: min(760px, 92vw); text-align: center; line-height: 1.5;
     font-weight: 700; font-size: clamp(13px, 1.8vw, 17px); letter-spacing: 0.08em;
     color: #fff4d0; background: rgba(10, 16, 40, 0.75);
     border: 1px solid rgba(255, 207, 74, 0.6); border-radius: 6px; padding: 10px 18px;
@@ -2745,7 +2745,7 @@ function updatePlanetPrompt() {
         else if (npc) setPrompt(`Press <b>T</b> to talk to ${npc.name}`);
         else if (item || nearestTarget()) setPrompt([item && `Press <b>C</b> to collect: ${ITEMS[item.id].name}`, nearestTarget() && targetPrompt(nearestTarget())].filter(Boolean).join('<br>'));
         else if (nearShip()) setPrompt('Press <b>E</b> to get in · <b>R</b> to get in and take off');
-        else if (inv.equip === 'lasergun') setPrompt('Laser gun: <b>S</b> to shoot · the circles turn by themselves to suit what you aim at · click one on the gun panel and use the arrow keys to turn it yourself');
+        else if (inv.equip === 'lasergun') setPrompt('Laser gun: <b>S</b> to shoot (it breaks rocks, crystals and junk!)<br>The circles turn by themselves to suit what you aim at<br>Click a circle on the gun panel, then turn it with the arrow keys');
         else setPrompt('');
         return;
     }
@@ -3608,7 +3608,7 @@ Object.assign(ITEM_INFO, {
     circ4: 'Circle 4, Burst: up to 3 lasers a shot, but each is weaker and it heats up fast. Low: one strong laser.',
     circ5: 'Circle 5, Speed: fast lasers are hard to dodge, but kick you back and wobble your aim. Slow lasers are steady.',
     gunbody: 'The Energy Core inside the Charging Chamber. The start of a laser gun!',
-    lasergun: 'The Rotating Laser Gun! Equip it (E), press S to shoot. Click a circle on the gun panel and use the arrow keys to turn it.',
+    lasergun: 'The Rotating Laser Gun! Equip it (E), press S to shoot. It blasts aliens, rocks, crystals and junk. Click a circle on the gun panel and use the arrow keys to turn it.',
     lgdiagram: 'Tigo\'s diagram of the Rotating Laser Gun. Press R (or Activate it) to read it.'
 });
 for (let n = 0; n < 10; n++) ITEM_INFO['gf' + n] = 'The laser gun, coming together! Check the diagram for what goes on next.';
@@ -5546,7 +5546,7 @@ function stepPractice(dt) {
 
 // ----- the Star Tablet: a map of the stars. It finds planets as you fly, and you can drop pins -----
 const PLANET_NAMES = ['Ember Planet', 'Ash Planet', 'Frost Planet', 'Moss Planet', 'Dune Planet', 'Violet Planet'];
-const kpName = kp => kp.flat ? 'Planet Veloria' : kp.planetM ? 'Planet-M' : kp.voidHome ? 'Green Planet' : PLANET_NAMES[KSTYLES.indexOf(kp.st)] || 'Unknown Planet';
+const kpName = kp => kp.flat ? 'Planet Veloria' : kp.planetM ? 'Planet-M' : kp.c58 ? 'Planet C58' : kp.voidHome ? 'Green Planet' : PLANET_NAMES[KSTYLES.indexOf(kp.st)] || 'Unknown Planet';
 const hexCol = n => '#' + n.toString(16).padStart(6, '0');
 let tabletTry = false;
 function hasTablet() { return !!(sim && sim.system && (tabletTry || invCount('tablet'))); }
@@ -6534,7 +6534,17 @@ function stepWorkshop(P, dt) {
 // ----- what Tigo says -----
 function tigoTalk() {
     const L = sim.laser = sim.laser || {};
-    if (L.done) return [{ who: 'Tigo', text: ['Try different settings on the targets! A good crafter knows every circle.', 'Far and thin to hit the far target. Wide and fast for the one that moves!', 'Soon, I will teach you something very special. But first, practice!'][(tigoTalk.n = ((tigoTalk.n ?? -1) + 1)) % 3] }];
+    if (L.done && L.gift) return [{ who: 'Tigo', text: ['Planet C58 is marked on your Star Tablet. Press M to see it.', 'The trainers on Planet C58 are tough. But so are you!', 'That gun is yours now. Take good care of it!'][(tigoTalk.n = ((tigoTalk.n ?? -1) + 1)) % 3] }];
+    // Tigo's gift: 1) you keep the laser gun, 2) he marks Planet C58 (the home of the trainers) on your tablet
+    if (L.done) return [
+        { who: 'Tigo', text: 'So? How does it shoot? Beautiful, yes?' },
+        { who: 'Tigo', text: 'Now, a deal is a deal. Here is my gift to you.' },
+        { who: 'Tigo', text: 'First... keep the laser gun. It is yours!' },
+        { who: 'Tigo', text: 'Do not worry about me. I have plenty! My workshop is full of them.' },
+        { who: 'Tigo', text: 'Second... you must go to Planet C58. It is the home of the trainers.' },
+        { who: 'Tigo', text: 'Hand me your Star Tablet... *tap, tap, tap* There! I marked it for you.' },
+        { act: () => { endTalk(); tigoGift(); } }
+    ];
     if (chal.kind === 'lasergun') {
         if (invCount('lasergun')) return [
             { who: 'Tigo', text: 'What is this? Let me see... *click, click, click*' },
@@ -6561,6 +6571,37 @@ function tigoTalk() {
         { act: () => { endTalk(); beginLaserGun(); } }
     ];
 }
+// Planet C58, the home of the trainers: one of the other planets (the one farthest from Planet-M)
+function planetC58Index() {
+    const ps = sim.system.planets;
+    let i = ps.findIndex(kp => kp.c58);
+    if (i < 0) {
+        const mp = ps[planetMIndex()];
+        let bd = -1;
+        ps.forEach((kp, k) => { if (kp.flat || kp.voidHome || kp.planetM) return; const d = kp.pos.distanceTo(mp.pos); if (d > bd) { bd = d; i = k; } });
+        ps[i].c58 = true;
+    }
+    return i;
+}
+function markC58() {
+    const ci = planetC58Index(), kp = sim.system.planets[ci], T = sim.tablet;
+    if (!T) return;
+    T.found.add(ci);
+    if (!T.pins.sys.some(p => p.name === 'Planet C58 (trainers)')) T.pins.sys.push({ x: kp.pos.x + kp.R * 1.3 + 130, y: kp.pos.z, name: 'Planet C58 (trainers)' });
+}
+function tigoGift() {
+    sim.laser.gift = 1;
+    if (!invCount('lasergun')) invAdd('lasergun');
+    markC58();
+    saveGame('tigo-gift');
+    // show it on the tablet, like the villagers did with Planet-M
+    openTablet();
+    const T = sim.tablet;
+    T.view = 'sys'; T.highlight = planetC58Index();
+    T.note = 'That is <b>Planet C58</b>, the home of the trainers! (Press <b>M</b> to close your tablet)';
+    drawTablet(); sfx('ding');
+    toast('lasergun', 'The laser gun is yours to keep! Tigo has plenty.');
+}
 function giveRobotHandTools() { for (const id of ['flintaxe', 'smithhammer', 'tongs']) if (!invCount(id)) invAdd(id); }
 function beginLaserGun() {
     chal.kind = 'lasergun'; chal.active = true;
@@ -6585,7 +6626,7 @@ async function startLaserGun(done) {
     P.player.position.set(-6, terrainH(-6, 6), 6); P.heading = Math.PI * 0.85; P.camPos = null;
     giveRobotHandTools();
     sim.tripM.told = true; sim.tripM.landed = true;
-    if (done) { sim.laser = { done: true }; invAdd('lasergun'); chal.kind = 'tripm'; }
+    if (done) { sim.laser = { done: true }; invAdd('lasergun'); chal.kind = 'tripm'; if (done === 'gift') { sim.laser.gift = 1; markC58(); } }
     else { sim.laser = {}; beginLaserGun(); }
     if (lgInv) { inv.slots = lgInv.map(x => ({ ...x })); lgInv = null; inv.cur = 0; if (invCount('smithhammer')) setEquip('smithhammer'); }
     document.getElementById('sim').classList.add('onplanet', 'onfoot');
@@ -6603,13 +6644,13 @@ async function winLaserGun() {
         await sceneSay('Tigo', t, 1300);
     }
     hideDialog();
-    await bigMessage('CHALLENGE CLEAR', 'The Laser Gun complete', 'Next: Tigo\'s special lesson', true);
+    await bigMessage('CHALLENGE CLEAR', 'The Laser Gun complete', 'Next: Tigo\'s gift', true);
     document.getElementById('gameOver').classList.remove('show');
     P.locked = false;
     chal.kind = 'tripm'; chal.active = true;
     document.getElementById('stageTag').style.visibility = 'hidden';
     if (invCount('lasergun')) setEquip('lasergun');
-    toast('lasergun', 'Your laser gun is in your hand! Press S to shoot. Click a circle on the gun panel, then use the arrow keys to turn it.');
+    toast('lasergun', 'Your laser gun is in your hand! Press S to shoot. Click a circle on the gun panel, then use the arrow keys to turn it. When you are ready, talk to Tigo (T).');
 }
 
 // ----- the diagram -----
@@ -6638,7 +6679,7 @@ function showLaserDiagram() {
             ['5 Rings &amp; Lenses', 'Another tube, cut into 5 rings with something harder than metal. Crystal pieces are scraped off a crystal. Lenses: quartzite pieces (scraped off a quartzite rock), polished with something very hard until they are clear.'],
             ['The Circles', 'Every circle is a ring with <b>crystal pieces</b> on it (scrape a crystal into pieces). <b>1:</b> five pieces and a lens. <b>2:</b> four pieces. <b>3:</b> three pieces and a lens. <b>4:</b> two pieces. <b>5:</b> one piece and a lens. Pieces can go on a few at a time.'],
             ['Putting it together', 'The core goes in the chamber: that is the gun body. Build the gun body and the trigger together. Build the barrel and the 5 circles together (all at once, or a few at a time, in any order). Then build the gun body + trigger with the barrel + rings. Last, attach the 3 cooling fins!'],
-            ['Using it', 'Equip it. <b>S</b> shoots. The 5 circles turn <b>by themselves</b> to suit whatever you aim at (you can watch them turn on the gun). Want it your way? Click a circle on the gun panel and turn it with the <b>arrow keys</b>: it stays there for a few seconds. Each circle has a good and a bad side, up and down. Too much shooting overheats it!']
+            ['Using it', 'Equip it. <b>S</b> shoots. The 5 circles turn <b>by themselves</b> to suit whatever you aim at (you can watch them turn on the gun). Want it your way? Click a circle on the gun panel and turn it with the <b>arrow keys</b>: it stays there for a few seconds. Each circle has a good and a bad side, up and down. It does real damage: it beats Void aliens and blasts rocks, crystals, trees and junk apart (go pick up what falls out). Too much shooting overheats it!']
         ];
         el = document.createElement('div'); el.id = 'lgDiagram';
         el.innerHTML = `<div class="lg-paper"><div class="lg-title">ROTATING LASER GUN <span>· drawn by Tigo of Planet-M</span></div>${svg}<div class="lg-steps">`
@@ -6666,6 +6707,8 @@ function gunTarget() {   // what you're aiming at: the nearest thing in front of
     const P = sim.planet, pl = P.player.position, fx = -Math.sin(P.heading), fz = -Math.cos(P.heading);
     const list = [];
     if (P.workshop) for (const t of P.workshop.targets) list.push({ x: t.g.position.x, z: t.g.position.z, kind: 'target', moving: t.moving, name: t.moving ? 'a moving target' : 'a target' });
+    const TOUGH = { giantcrystal: 'big', junk: 'big', hardwood: 'big', quartzite: 'big', redrock: 'medium', flintrock: 'medium', rock: 'medium', tree: 'medium', crystals: 'small' };
+    for (const o of P.obstacles || []) if (TARGETS[o.kind] && !o.noTarget) list.push({ x: o.x, z: o.z, kind: TOUGH[o.kind] || 'medium', thing: true, pen: 6, moving: false, name: 'the ' + TARGETS[o.kind].name.toLowerCase() });
     if (P.swordFight) for (const a of P.swordFight.aliens) if (a.alive) list.push({ x: a.g.position.x, z: a.g.position.z, kind: a.size || 'small', moving: true, name: `a ${a.size === 'big' ? 'BIG' : a.size || 'small'} Void alien` });
     let best = null, bs = 1e9;
     for (const t of list) {
@@ -6673,10 +6716,10 @@ function gunTarget() {   // what you're aiming at: the nearest thing in front of
         if (d > 52 || d < 0.5) continue;
         const ang = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / d)));
         if (ang > 0.45) continue;   // must be in front of you
-        const score = d + ang * 40;
+        const score = d + ang * 40 + (t.pen || 0);
         if (score < bs) { bs = score; best = Object.assign(t, { d }); }
     }
-    if (best) best.crowd = list.filter(t => t !== best && t.kind !== 'target' && Math.hypot(t.x - best.x, t.z - best.z) < 6).length;
+    if (best) best.crowd = list.filter(t => t !== best && t.kind !== 'target' && !t.thing && Math.hypot(t.x - best.x, t.z - best.z) < 6).length;
     return best;
 }
 function gunAuto(dt) {
@@ -6765,6 +6808,39 @@ function fireBolt() {
     sfx('zap');
     if (st.kick) { P.pushV = { x: -fx * st.kick * 2.2, z: -fz * st.kick * 2.2 }; P.shake = Math.max(P.shake || 0, st.kick * 0.03); }
 }
+// the laser burns through rocks, crystals, trees and junk: enough damage and it breaks, and drops what's inside
+const LASER_HP = { rock: 5, crystals: 2, tree: 4, hardwood: 10, flintrock: 6, quartzite: 9, redrock: 6, junk: 8, giantcrystal: 14 };
+function laserDamage(o, b, dmg) {
+    const T = TARGETS[o.kind], full = LASER_HP[o.kind] * (o.big ? 2 : 1);
+    o.lhp = (o.lhp ?? full) - dmg;
+    sfx('pop');
+    debris(o, DEBRIS[o.kind] || 0x9a96a8, 5);
+    debris({ x: b.x, z: b.z, r: 0.2, kind: 'laser' }, 0xff8040, 4);
+    if (o.lhp > 0) {
+        wobble(o);
+        GUN.last = `Hit the ${T.name.toLowerCase()}! ${dmg.toFixed(1)} damage (${Math.ceil(o.lhp / full * 100)}% left)`;
+        return;
+    }
+    const M = !!(sim.planet && sim.planet.junk);
+    const drops = {
+        rock: ['stone', 'stone', ['flint', 'chalk', 'stone', 'slab'][Math.floor(Math.random() * 4)]],
+        crystals: ['crystal', 'crystal'],
+        tree: ['stick', 'stick'],
+        hardwood: ['hardwood'],
+        flintrock: ['flint', 'flint', 'stone'],
+        quartzite: M ? ['qchunk', 'qchunk', 'qchunk'] : ['qpiece', 'qpiece', 'qpiece'],
+        redrock: ['ironrock', 'ironrock', 'stone'],
+        junk: o.big ? ['metal', 'metal', 'metal'] : ['metal', 'metal'],
+        giantcrystal: Array(8).fill('crystal')
+    }[o.kind] || [];
+    if (o.kind === 'junk' && o.left != null && o.left <= 0) drops.length = 0;   // (already picked clean)
+    breakTarget(o);
+    drops.forEach((id, i) => dropItem(id, o, i, drops.length));
+    sfx('bump');
+    GUN.last = `The ${T.name.toLowerCase()} broke!`;
+    toast(drops[0] || null, `KABOOM! Your laser blasted the ${T.name.toLowerCase()} apart!` + (drops.length ? ' Go pick up what fell out.' : ''));
+    updatePlanetPrompt();
+}
 function gunHit(b, what, dmg) {
     GUN.last = `Hit ${what}! ${dmg.toFixed(1)} damage`;
     sfx('pop');
@@ -6823,7 +6899,7 @@ function stepLaser(dt) {
         }
         if (!hit) for (const o of P.obstacles) {
             if (o.noTarget || Math.abs(o.x - b.x) > 4 || Math.abs(o.z - b.z) > 4) continue;
-            if (Math.hypot(o.x - b.x, o.z - b.z) < o.r) { if (o.obj) o.obj.userData.wob = 0.25; hit = true; GUN.last = 'Zap! It hit something solid'; break; }
+            if (Math.hypot(o.x - b.x, o.z - b.z) < o.r + b.st.hitR * 0.3) { hit = true; if (TARGETS[o.kind]) laserDamage(o, b, dmg); else { if (o.obj) o.obj.userData.wob = 0.25; GUN.last = 'Zap! It hit something solid'; } break; }
         }
         if (hit || b.dist >= b.st.range) { P.scene.remove(b.g); return false; }
         return true;
@@ -8841,7 +8917,7 @@ const SAVE_KEY = 'starfall-save';
 const CHECKPOINT_NAMES = { 'tutorial': 'Flight Controls', 'after-tutorial': 'Challenge 1.1.1', 'challenge-1.1.1': 'Challenge 1.1.1', 'challenge-1.1.2': 'Challenge 1.1.2', 'challenge-1.1.3': 'Challenge 1.1.3', 'challenge-1.1-clear': 'Asteroid Field cleared', 'planet-tutorial': 'Landing, Walking & Talking', 'after-planet-tutorial': 'After Landing, Walking & Talking',
     'challenge-1.2.1': 'Challenge 1.2.1', 'challenge-1.2-clear': 'The Kingdom cleared', 'inventory-tutorial': 'Inventory', 'after-inventory-tutorial': 'After Inventory',
     'challenge-1.3.1': 'Challenge 1.3.1', 'challenge-1.3-clear': 'The Robot Hand cleared', 'sword-tutorial': 'Sword Fighting', 'after-sword-tutorial': 'After Sword Fighting',
-    'tablet-tutorial': 'Star Tablet', 'after-tablet-tutorial': 'After Star Tablet', 'challenge-1.4.1': 'Challenge 1.4.1', 'challenge-1.4-clear': 'Save the Planet cleared', 'planet-m': 'Planet-M', 'challenge-1.5.1': 'Challenge 1.5.1', 'challenge-1.5-clear': 'The Laser Gun cleared' };
+    'tablet-tutorial': 'Star Tablet', 'after-tablet-tutorial': 'After Star Tablet', 'challenge-1.4.1': 'Challenge 1.4.1', 'challenge-1.4-clear': 'Save the Planet cleared', 'planet-m': 'Planet-M', 'challenge-1.5.1': 'Challenge 1.5.1', 'challenge-1.5-clear': 'The Laser Gun cleared', 'tigo-gift': 'Tigo\'s Gift' };
 
 // Milestones you've reached (tutorial, each stage, each challenge). Reaching one unlocks it and
 // everything before it. Loading an old one never takes away the newer ones.
@@ -8882,7 +8958,9 @@ const MILESTONES = [
     { key: 'challenge-1.5.1', group: 'Stages', ico: '🔫', title: 'Stage .1.5.1',
       where: 'The Laser Gun, Stage 1: Tigo\'s workshop on Planet-M', what: 'Tigo, the old tiger crafter, gave you a diagram of the Rotating Laser Gun.', todo: 'Make all the parts and attach them together, then bring the gun to Tigo.' },
     { key: 'challenge-1.5-clear', group: 'Challenges', ico: '🏆', title: 'Challenge .1.5 cleared',
-      where: 'Right after The Laser Gun', what: 'You made the Rotating Laser Gun and showed it to Tigo.', todo: 'Try your laser gun on Tigo\'s targets. To be continued: Tigo\'s special lesson...' }
+      where: 'Right after The Laser Gun', what: 'You made the Rotating Laser Gun and showed it to Tigo.', todo: 'Try your laser gun on Tigo\'s targets, then talk to Tigo for your gift.' },
+    { key: 'tigo-gift', group: 'Stages', ico: '🎁', title: 'Tigo\'s Gift',
+      where: 'Tigo\'s workshop on Planet-M', what: 'Tigo let you keep the laser gun (he has plenty!) and marked Planet C58, the home of the trainers, on your Star Tablet.', todo: 'To be continued: the rest of Tigo\'s gift...' }
 ];
 const INV_TUT_SAVE = { title: 'Inventory', ico: '📜',
     where: 'The Inventory tutorial (the king\'s scroll)', what: 'The King of Veloria just gave you a scroll.', todo: 'Learn the controls (try them with TRY IT!), then press Continue.' };
@@ -9072,6 +9150,7 @@ function goToSave(s) {
         else if (s.stage === 'planet-m') startLaserGun(null);
         else if (s.stage === 'challenge-1.5.1') startLaserGun(false);
         else if (s.stage === 'challenge-1.5-clear') startLaserGun(true);
+        else if (s.stage === 'tigo-gift') startLaserGun('gift');
         else startChallenge(s.stage === 'challenge-1.1.3' ? 3 : s.stage === 'challenge-1.1.2' ? 2 : 1);
     }
 }
