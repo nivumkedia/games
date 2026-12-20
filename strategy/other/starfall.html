@@ -556,6 +556,8 @@ body {
 .gp-c { flex: 1; text-align: center; cursor: pointer; border-radius: 8px; padding: 3px 0; border: 2px solid transparent; }
 .gp-c:hover { background: rgba(255, 255, 255, 0.07); }
 .gp-c.sel { border-color: #ffcf4a; background: rgba(255, 207, 74, 0.15); }
+.gp-c.held { border-color: #8ad0ff; }
+.gp-auto { font-size: 10px; letter-spacing: 0.08em; color: #7fe8ff; margin-left: 8px; font-weight: 700; text-transform: none; }
 .gp-c svg { width: 46px; height: 46px; }
 .gp-n { font-size: 10px; font-weight: 700; }
 .gp-v { font-size: 10px; color: #aab; }
@@ -2743,7 +2745,7 @@ function updatePlanetPrompt() {
         else if (npc) setPrompt(`Press <b>T</b> to talk to ${npc.name}`);
         else if (item || nearestTarget()) setPrompt([item && `Press <b>C</b> to collect: ${ITEMS[item.id].name}`, nearestTarget() && targetPrompt(nearestTarget())].filter(Boolean).join('<br>'));
         else if (nearShip()) setPrompt('Press <b>E</b> to get in · <b>R</b> to get in and take off');
-        else if (inv.equip === 'lasergun') setPrompt('Laser gun: <b>S</b> to shoot · click a circle on the gun panel, then the arrow keys turn it');
+        else if (inv.equip === 'lasergun') setPrompt('Laser gun: <b>S</b> to shoot · the circles turn by themselves to suit what you aim at · click one on the gun panel and use the arrow keys to turn it yourself');
         else setPrompt('');
         return;
     }
@@ -3634,6 +3636,10 @@ function laserWork(sel, act, tool, tool2) {
     if (act === 'cut' && sel === 'tube' && tool) return has('crystal') ? { out: ['ring', 'ring', 'ring', 'ring', 'ring'], msg: 'Zzt, zzt, zzt! The crystal slices the tube into 5 Metal Rings!' } : { msg: `The ${T} can't cut metal.`, fail: true };
     if (act === 'polish' && sel === 'qpiece') return has('crystal') ? { out: ['lens'], msg: 'You rub and rub with the crystal... it turns clear: a Lens!' } : { msg: 'You polish it, but it stays cloudy.', fail: true };
     if (act === 'attach' && tool && /^gunf\d$|^gunbody$|^gbtrig$|^br\d$|^bm\d+$|^tube$|^barrelr$/.test(sel + '') && !BUILDS[recipeKey([sel, tool])] && !(ringMerge([sel, tool]) || {}).out) {
+        if (BM_OF(sel) >= 0 && tool in RING_Q && !/^circ\d$/.test(tool)) {
+            const q = RING_Q[tool], need = { 1: 'a lens', 3: 'a lens', 5: 'a lens' }[q];
+            return { msg: need ? `The ${nm(tool)} isn't a finished circle yet. It still needs ${need}.` : `The ${nm(tool)} isn't a circle yet. Look at the diagram for how many crystal pieces each circle has.`, fail: true };
+        }
         if (/^circ\d$/.test(tool) && BM_OF(sel) >= 0 && BM_OF(sel) & (1 << (+tool[4] - 1))) return { msg: `${nm(tool)} is already on the barrel!`, fail: true };
         const next = { gunbody: 'the trigger', gbtrig: 'the barrel with its rings', tube: 'a circle', barrelr: 'the gun body and trigger' }[sel] || (/^b[rm]\d/.test(sel) ? 'another circle' : 'a cooling fin');
         if (/^(gunf\d|gunbody|gbtrig|tube|barrelr|br\d|bm\d+)$/.test(sel) && (/^circ|^fin$|^trigger$|^tube$|^barrelr$|^gbtrig$/.test(tool))) return { msg: `That doesn't go on yet. Next is ${next}. Look at the diagram again.`, fail: true };
@@ -3853,7 +3859,7 @@ function heldMesh(id) {
     const holder = new THREE.Group();
     holder.add(g);
     holder.position.set(0, -0.68, -0.05);   // in the glove
-    if (kind === 'gun') g.rotation.set(-Math.PI / 2 + 0.15, 0, 0);   // the laser gun points straight ahead
+    if (kind === 'gun') { g.rotation.order = 'YXZ'; g.rotation.set(-Math.PI / 2 - 0.05, -0.45, 0); g.scale.setScalar(3.4); g.position.set(0.15, 0.1, -0.1); }   // the laser gun points straight ahead (big!)
     else if (kind === tool) g.rotation.set(-0.55, 0, 0.3);   // gripped by the handle, tipped forward and out to the side
     else { g.position.set(0, -0.02, -0.1); g.rotation.x = -0.2; }   // resting on your palm
     return holder;
@@ -3908,6 +3914,8 @@ function invMsg(text, bad) {
     m.textContent = text; m.classList.toggle('bad', !!bad);
 }
 function drawInv() {
+    for (const sl of inv.slots) if (sl.id === 'ringc2' || sl.id === 'ringc4') sl.id = sl.id === 'ringc2' ? 'circ4' : 'circ2';   // (older saves: these are circles now)
+    for (let i = inv.slots.length - 1; i > 0; i--) { const j = inv.slots.findIndex(x => x.id === inv.slots[i].id); if (j < i) { inv.slots[j].count += inv.slots[i].count; inv.slots.splice(i, 1); } }
     let html = '';
     for (let i = 0; i < INV_SLOTS; i++) {
         const s = inv.slots[i], pk = s ? inv.pick[s.id] || 0 : 0;
@@ -6105,7 +6113,7 @@ function stepVoidBattle(F, dt) {
         const pl = P.player.position, toMe = Math.atan2(pl.x - V.x, pl.z - V.z), a = toMe + rand(-1.6, 1.6), r = Math.max(4, V.r * 0.85);
         g.position.set(V.x + Math.sin(a) * r, 0, V.z + Math.cos(a) * r);
         F.group.add(g);
-        F.aliens.push({ g, kind: kind === 'fly' || kind === 'crawl' ? kind : 'walk', hp: z.hp, dmg: z.dmg, reach: z.reach, alive: true, wait: 0.3, back: 0, speed: kind === 'fly' ? 2.8 : kind === 'crawl' ? 2.5 : z.sp, ph: rand(0, 6), die: 0 });
+        F.aliens.push({ g, size: kind, kind: kind === 'fly' || kind === 'crawl' ? kind : 'walk', hp: z.hp, dmg: z.dmg, reach: z.reach, alive: true, wait: 0.3, back: 0, speed: kind === 'fly' ? 2.8 : kind === 'crawl' ? 2.5 : z.sp, ph: rand(0, 6), die: 0 });
         if (kind === 'big') toast(null, 'A BIG Void alien! It takes 3 hits and hurts a lot!');
     }
     const want = 34 * (20 - F.beaten) / 20;   // the blackness shrinks
@@ -6322,6 +6330,18 @@ async function startTripM() {
 //  Every circle has a good side and a bad side, up and down.
 // ============================================================
 SPEAKERS.Tigo = '#ffa040';
+// one of the 5 circles on the gun in your hand: a thick colored ring with a white notch, so you can see it turn
+function gunRing(put, M, k) {
+    const col = new THREE.MeshBasicMaterial({ color: new THREE.Color(Object.values(CIRC)[k][1]), fog: false });   // bright, so you can see it
+    const r = put(new THREE.TorusGeometry(0.068, 0.026, 8, 18), col, 0, 0.38 + k * 0.08, 0, Math.PI / 2);
+    const piv = new THREE.Group(); piv.position.copy(r.position); r.parent.add(piv);
+    r.position.set(0, 0, 0); piv.add(r);
+    // one big white notch and a few dark teeth show which way it's turned
+    const n = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.06, 0.045), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }));
+    n.position.set(0.095, 0, 0); piv.add(n);
+    for (let t = 1; t < 6; t++) { const a = t / 6 * Math.PI * 2; const d = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.035, 0.018), new THREE.MeshBasicMaterial({ color: 0x1e2230, fog: false })); d.position.set(Math.cos(a) * 0.092, 0, Math.sin(a) * 0.092); piv.add(d); }
+    piv.userData.ringK = k;
+}
 // ----- 3D models of the parts (held in your hand, and lying on the ground) -----
 function laserHeld(id, put, M, QZ, GLOW) {
     if (!(id in ITEMS) || !(id === 'lasergun' || id === 'lgdiagram' || /^(gf\d|gunf\d|br\d|bm\d+|barrelr|gunbody|gbtrig|trigger|circ\d|ringq\d|cring|ring|lens|fin|qchunk|tube|cylinder|flintrod|button|mpiece|cpiece|chamber|chamberheart|pyramid|slabs\d|trislab|cmetal|lcore|bigcrystal)$/.test(id))) return false;
@@ -6333,7 +6353,7 @@ function laserHeld(id, put, M, QZ, GLOW) {
         put(new THREE.SphereGeometry(0.045, 10, 8), CORE, 0, 0.17, -0.09); put(new THREE.CylinderGeometry(0.035, 0.035, 0.55, 10), MET, 0, 0.52, 0);
         put(new THREE.SphereGeometry(0.025, 8, 6), M(0xe8433a), 0, 0.06, -0.06);
         for (let k = 0; k < f; k++) put(new THREE.BoxGeometry(0.01, 0.05, 0.12), QZ, -0.04 + k * 0.04, 0.27, 0);
-        for (let k = 0; k < 5; k++) put(new THREE.TorusGeometry(0.05, 0.014, 6, 14), M(new THREE.Color(Object.values(CIRC)[k][1]).getHex(), { metalness: 0.5 }), 0, 0.38 + k * 0.08, 0, Math.PI / 2);
+        for (let k = 0; k < 5; k++) gunRing(put, M, k);
         return true;
     }
     if (id === 'lasergun' || /^gf\d$/.test(id) || id === 'gunbody' || id === 'gbtrig') {
@@ -6345,7 +6365,7 @@ function laserHeld(id, put, M, QZ, GLOW) {
         if (n >= 0) put(new THREE.CylinderGeometry(0.035, 0.035, 0.55, 10), MET, 0, 0.52, 0);   // the barrel
         if (n >= 1) put(new THREE.SphereGeometry(0.025, 8, 6), M(0xe8433a), 0, 0.06, -0.06);
         for (let k = 0; k < 3; k++) if (n >= 3 + k) put(new THREE.BoxGeometry(0.01, 0.05, 0.12), QZ, -0.04 + k * 0.04, 0.27, 0);
-        for (let k = 0; k < 5; k++) if (n >= 6 + k) put(new THREE.TorusGeometry(0.05, 0.014, 6, 14), M(new THREE.Color(Object.values(CIRC)[k][1]).getHex(), { metalness: 0.5 }), 0, 0.38 + k * 0.08, 0, Math.PI / 2);
+        for (let k = 0; k < 5; k++) if (n >= 6 + k) gunRing(put, M, k);
         if (n >= 10) put(new THREE.SphereGeometry(0.02, 8, 6), M(0xff5050, { emissive: 0xff2020, emissiveIntensity: 1.5 }), 0, 0.8, 0);
         return true;
     }
@@ -6618,7 +6638,7 @@ function showLaserDiagram() {
             ['5 Rings &amp; Lenses', 'Another tube, cut into 5 rings with something harder than metal. Crystal pieces are scraped off a crystal. Lenses: quartzite pieces (scraped off a quartzite rock), polished with something very hard until they are clear.'],
             ['The Circles', 'Every circle is a ring with <b>crystal pieces</b> on it (scrape a crystal into pieces). <b>1:</b> five pieces and a lens. <b>2:</b> four pieces. <b>3:</b> three pieces and a lens. <b>4:</b> two pieces. <b>5:</b> one piece and a lens. Pieces can go on a few at a time.'],
             ['Putting it together', 'The core goes in the chamber: that is the gun body. Build the gun body and the trigger together. Build the barrel and the 5 circles together (all at once, or a few at a time, in any order). Then build the gun body + trigger with the barrel + rings. Last, attach the 3 cooling fins!'],
-            ['Using it', 'Equip it. <b>S</b> shoots. Click a circle on the gun panel and turn it with the <b>arrow keys</b> (5 notches). Each circle has a good and a bad side, up and down. Too much shooting overheats it!']
+            ['Using it', 'Equip it. <b>S</b> shoots. The 5 circles turn <b>by themselves</b> to suit whatever you aim at (you can watch them turn on the gun). Want it your way? Click a circle on the gun panel and turn it with the <b>arrow keys</b>: it stays there for a few seconds. Each circle has a good and a bad side, up and down. Too much shooting overheats it!']
         ];
         el = document.createElement('div'); el.id = 'lgDiagram';
         el.innerHTML = `<div class="lg-paper"><div class="lg-title">ROTATING LASER GUN <span>· drawn by Tigo of Planet-M</span></div>${svg}<div class="lg-steps">`
@@ -6638,7 +6658,47 @@ addEventListener('keydown', e => {   // while the diagram is open, keys only clo
 }, true);
 
 // ----- using the laser gun -----
-const GUN = { set: [3, 3, 3, 3, 3], sel: null, heat: 0, over: 0, cool: 0, queue: [], bolts: [], last: '' };
+const GUN = { set: [3, 3, 3, 3, 3], sel: null, heat: 0, over: 0, cool: 0, queue: [], bolts: [], last: '', hold: [0, 0, 0, 0, 0], turnT: [0, 0, 0, 0, 0], aim: '' };
+// AUTO RINGS: the gun turns all 5 circles by itself to suit what you're aiming at.
+// Turn one yourself and it stays where you put it for a few seconds.
+const GUN_HOLD = 4;
+function gunTarget() {   // what you're aiming at: the nearest thing in front of you
+    const P = sim.planet, pl = P.player.position, fx = -Math.sin(P.heading), fz = -Math.cos(P.heading);
+    const list = [];
+    if (P.workshop) for (const t of P.workshop.targets) list.push({ x: t.g.position.x, z: t.g.position.z, kind: 'target', moving: t.moving, name: t.moving ? 'a moving target' : 'a target' });
+    if (P.swordFight) for (const a of P.swordFight.aliens) if (a.alive) list.push({ x: a.g.position.x, z: a.g.position.z, kind: a.size || 'small', moving: true, name: `a ${a.size === 'big' ? 'BIG' : a.size || 'small'} Void alien` });
+    let best = null, bs = 1e9;
+    for (const t of list) {
+        const dx = t.x - pl.x, dz = t.z - pl.z, d = Math.hypot(dx, dz);
+        if (d > 52 || d < 0.5) continue;
+        const ang = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / d)));
+        if (ang > 0.45) continue;   // must be in front of you
+        const score = d + ang * 40;
+        if (score < bs) { bs = score; best = Object.assign(t, { d }); }
+    }
+    if (best) best.crowd = list.filter(t => t !== best && t.kind !== 'target' && Math.hypot(t.x - best.x, t.z - best.z) < 6).length;
+    return best;
+}
+function gunAuto(dt) {
+    const t = gunTarget();
+    GUN.aim = t ? t.name : '';
+    if (!t) return;
+    const big = t.kind === 'big', med = t.kind === 'medium', small = t.kind === 'small';
+    const want = [
+        Math.max(1, Math.min(5, Math.ceil((t.d + 1.5 - 10) / 8))),                    // Distance: just far enough
+        big ? 5 : med ? 4 : small ? 2 : 3,                                              // Power: tough things need more
+        t.moving ? (big ? 3 : 4) : big ? 2 : 3,                                         // Beam Width: wide for moving or small things
+        t.crowd >= 2 ? 5 : t.crowd === 1 ? 3 : 1,                                       // Burst: more lasers for a crowd
+        t.moving ? 4 : 2                                                                // Speed: fast for moving things, steady for still
+    ];
+    let changed = false;
+    for (let i = 0; i < 5; i++) {
+        GUN.hold[i] = Math.max(0, GUN.hold[i] - dt); GUN.turnT[i] -= dt;
+        if (GUN.sel === i || GUN.hold[i] > 0 || GUN.turnT[i] > 0 || GUN.set[i] === want[i]) continue;
+        GUN.set[i] += Math.sign(want[i] - GUN.set[i]); GUN.turnT[i] = 0.18; changed = true;   // one notch at a time, so you see it turn
+    }
+    if (changed) { sfx('click'); drawGunPanel(); }
+}
 const GUN_INFO = [   // [name, up good/bad, down good/bad]
     ['Distance', 'reaches far, but weaker far away', 'strong up close, but short'],
     ['Power', 'hits hard, but slow to reload', 'shoots fast, but weak'],
@@ -6657,6 +6717,7 @@ function gunKey(e) {
     if (!gunHeld()) return false;
     if (GUN.sel != null && e.key.startsWith('Arrow')) {
         const dv = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : -1, v = Math.max(1, Math.min(5, GUN.set[GUN.sel] + dv));
+        GUN.hold[GUN.sel] = GUN_HOLD;   // you turned it: auto leaves it alone for a bit
         if (v !== GUN.set[GUN.sel]) { GUN.set[GUN.sel] = v; sfx('click'); drawGunPanel(); }
         return true;
     }
@@ -6670,7 +6731,7 @@ function gunPanelEl() {
         el.addEventListener('mousedown', e => {
             const c = e.target.closest('[data-circ]'); if (!c) return;
             e.preventDefault();
-            const i = +c.dataset.circ; GUN.sel = GUN.sel === i ? null : i;
+            const i = +c.dataset.circ; GUN.sel = GUN.sel === i ? null : i; GUN.hold[i] = GUN_HOLD;
             drawGunPanel(); updatePlanetPrompt();
         });
         document.body.appendChild(el);
@@ -6679,16 +6740,16 @@ function gunPanelEl() {
 }
 function drawGunPanel() {
     const el = gunPanelEl(), cols = Object.values(CIRC).map(c => c[1]);
-    el.innerHTML = '<div class="gp-title">🔫 ROTATING LASER GUN</div><div class="gp-row">' + GUN.set.map((v, i) => {
+    el.innerHTML = `<div class="gp-title">🔫 ROTATING LASER GUN <span class="gp-auto">AUTO${GUN.aim ? ' · aiming at ' + GUN.aim : ''}</span></div><div class="gp-row">` + GUN.set.map((v, i) => {
         const a = -120 + (v - 1) * 60;
-        return `<div class="gp-c${GUN.sel === i ? ' sel' : ''}" data-circ="${i}" title="${GUN_INFO[i][0]}"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" fill="#1e2230" stroke="${cols[i]}" stroke-width="5"/>`
+        return `<div class="gp-c${GUN.sel === i ? ' sel' : ''}${GUN.hold[i] > 0 && GUN.sel !== i ? ' held' : ''}" data-circ="${i}" title="${GUN_INFO[i][0]}"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" fill="#1e2230" stroke="${cols[i]}" stroke-width="5"/>`
             + [0, 1, 2, 3, 4].map(k => { const b = (-120 + k * 60 - 90) * Math.PI / 180; return `<circle cx="${20 + Math.cos(b) * 15}" cy="${20 + Math.sin(b) * 15}" r="1.6" fill="${k < v ? '#fff' : '#555'}"/>`; }).join('')
             + `<path d="M20 20 L${20 + Math.cos((a - 90) * Math.PI / 180) * 10} ${20 + Math.sin((a - 90) * Math.PI / 180) * 10}" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>`
             + `<div class="gp-n">${i + 1}. ${GUN_INFO[i][0]}</div><div class="gp-v">${v} / 5</div></div>`;
     }).join('') + '</div>'
         + `<div class="gp-heat"><div class="gp-heatbar${GUN.over > 0 ? ' over' : ''}" style="width:${Math.min(100, GUN.heat)}%"></div><span>${GUN.over > 0 ? 'OVERHEATED! Cooling down...' : 'HEAT'}</span></div>`
         + `<div class="gp-tip">${GUN.sel != null ? `<b>${GUN_INFO[GUN.sel][0]}</b> · ↑/→ up: ${GUN_INFO[GUN.sel][1]} · ↓/← down: ${GUN_INFO[GUN.sel][2]} · <b>Esc</b> or click it to let go`
-            : `<b>S</b> shoots · click a circle, then turn it with the arrow keys${GUN.last ? ' · ' + GUN.last : ''}`}</div>`;
+            : `<b>S</b> shoots · the circles turn by themselves to suit what you aim at · click one to turn it yourself${GUN.last ? ' · ' + GUN.last : ''}`}</div>`;
 }
 function fireBolt() {
     const P = sim.planet, pl = P.player.position, st = gunStats();
@@ -6718,6 +6779,16 @@ function stepLaser(dt) {
     if (GUN.over > 0) { GUN.over -= dt; if (GUN.over <= 0) GUN.heat = 40; }
     else GUN.heat = Math.max(0, GUN.heat - dt * 22);
     if (held) {
+        gunAuto(dt);
+        // the circles on the gun in your hand turn to their settings (and spin a little while the gun is firing)
+        const hm = P.player.userData.arms[1].userData.held;
+        if (hm) hm.traverse(o => {
+            if (o.userData.ringK == null) return;
+            const k = o.userData.ringK, want = (GUN.set[k] - 3) * (Math.PI / 3) + (o.userData.spin || 0);
+            if (GUN.queue.length || GUN.cool > 0) o.userData.spin = (o.userData.spin || 0) + dt * (k % 2 ? 6 : -6);
+            else o.userData.spin = (o.userData.spin || 0) * Math.max(0, 1 - dt * 3);
+            o.rotation.y += (want - o.rotation.y) * Math.min(1, dt * 8);
+        });
         const st = gunStats(), pl = P.player.position;
         // the aiming dot: where the laser stops
         if (!P.gunDot) { P.gunDot = new THREE.Mesh(new THREE.RingGeometry(0.35, 0.6, 24), new THREE.MeshBasicMaterial({ color: 0xff5050, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })); P.gunDot.rotation.x = -Math.PI / 2; P.scene.add(P.gunDot); }
