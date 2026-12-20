@@ -46,6 +46,65 @@
   }
   #play:hover { filter: brightness(1.08); }
   #play:active { transform: translateY(4px); box-shadow: 0 2px 0 #4e4a42, 0 4px 8px rgba(0,0,0,0.25); }
+  #choose {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 1.8s ease;
+  }
+  #choose.show { opacity: 1; }
+  #choose {
+    flex-direction: column;
+    gap: 4vh;
+    padding: 4vh 2vw;
+  }
+  #roster {
+    display: flex; gap: 2.2vw; align-items: stretch; justify-content: center;
+    opacity: 0; transform: translateY(14px);
+    transition: opacity 1.2s ease 0.9s, transform 1.2s ease 0.9s;
+  }
+  #choose.show #roster { opacity: 1; transform: none; }
+  .card {
+    width: clamp(190px, 21vw, 270px);
+    border-radius: 16px;
+    padding: 14px 14px 16px;
+    background: linear-gradient(180deg, #8f897c 0%, #6e695e 100%);
+    border: 3px solid #4e4a42;
+    box-shadow: 0 6px 0 #34312b, 0 14px 28px rgba(0,0,0,0.6);
+    font-family: Georgia, "Times New Roman", serif;
+    color: #fbf6ea;
+    pointer-events: auto;
+    cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.2s, border-color 0.2s;
+  }
+  .card:hover { transform: translateY(-4px); }
+  .card.selected { border-color: #e2c26a; box-shadow: 0 6px 0 #34312b, 0 0 0 3px rgba(226,194,106,0.45), 0 14px 32px rgba(226,194,106,0.35); }
+  .card canvas { display: block; width: 100%; height: auto; aspect-ratio: 260 / 300; border-radius: 10px;
+    background: radial-gradient(ellipse at 50% 35%, #5a8f9e 0%, #2f5a6b 70%, #23434f 100%); }
+  .card .name { font-size: clamp(20px, 2vw, 28px); font-weight: bold; text-align: center; margin: 10px 0 8px; text-shadow: 0 2px 0 #3a3730; letter-spacing: 0.04em; }
+  .stat { display: flex; align-items: center; gap: 8px; font-size: clamp(12px, 1.1vw, 15px); margin: 5px 2px; }
+  .stat .label { width: 6.2em; }
+  .stat .bar { flex: 1; height: 9px; border-radius: 5px; background: rgba(0,0,0,0.35); overflow: hidden; }
+  .stat .bar i { display: block; height: 100%; width: 10%; background: linear-gradient(90deg, #e9cf7c, #c99a2e); }
+  .stat .lvl { width: 3.2em; text-align: right; font-weight: bold; }
+  .card.locked { cursor: default; filter: saturate(0.4) brightness(0.55); }
+  .card.locked:hover { transform: none; }
+  .card.locked .art { aspect-ratio: 260 / 300; border-radius: 10px; background: #2b2925;
+    display: flex; align-items: center; justify-content: center; font-size: clamp(48px, 6vw, 80px); color: #8f897c; }
+  .card.locked .name { color: #cfc8b8; }
+  .card.locked .hint { text-align: center; font-size: clamp(12px, 1.1vw, 15px); opacity: 0.85; margin-top: 8px; }
+  #choose h2 {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: clamp(36px, 6.5vw, 88px);
+    font-weight: bold;
+    letter-spacing: 0.05em;
+    text-align: center;
+    background: linear-gradient(180deg, #d4cdbf 0%, #a49d8f 50%, #7c766a 100%);
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 3px 0 #3a3730) drop-shadow(0 8px 16px rgba(0,0,0,0.6));
+  }
 </style>
 </head>
 <body>
@@ -53,6 +112,21 @@
 <div id="home">
   <h1>Stone Quest</h1>
   <button id="play">Play</button>
+</div>
+<div id="choose">
+  <h2>Choose Your Character</h2>
+  <div id="roster">
+    <div class="card selected" id="heroCard">
+      <canvas id="heroArt" width="520" height="600"></canvas>
+      <div class="name">Kade</div>
+      <div class="stat"><span class="label">Health</span><span class="bar"><i></i></span><span class="lvl">Lvl 1</span></div>
+      <div class="stat"><span class="label">Strength</span><span class="bar"><i></i></span><span class="lvl">Lvl 1</span></div>
+      <div class="stat"><span class="label">Speed</span><span class="bar"><i></i></span><span class="lvl">Lvl 1</span></div>
+      <div class="stat"><span class="label">Defense</span><span class="bar"><i></i></span><span class="lvl">Lvl 1</span></div>
+    </div>
+    <div class="card locked"><div class="art">&#128274;</div><div class="name">???</div><div class="hint">Locked</div></div>
+    <div class="card locked"><div class="art">&#128274;</div><div class="name">???</div><div class="hint">Locked</div></div>
+  </div>
 </div>
 <script>
 const canvas = document.getElementById('c');
@@ -93,6 +167,7 @@ const clouds = [
 let state = 'home';
 let introStart = 0;
 let impactDone = false;
+let chooseShown = false;
 const particles = [];
 let shake = 0;
 
@@ -230,75 +305,6 @@ for (let i = 0; i < 260; i++) {
   glints.push({ ri, x, y, w: 2 + grand() * 7, a: 0.25 + grand() * 0.45 });
 }
 
-// broken chunks of ruins floating in the air
-const RUINS = [
-  { x: 250, y: 255, w: 95, h: 180, rot: -0.42, depth: 26, bob: 0.0, kind: 'block' },
-  { x: 1190, y: 300, w: 170, h: 110, rot: 0.08, depth: 18, bob: 1.9, kind: 'wedge' },
-  { x: 1480, y: 140, w: 48, h: 40, rot: 0.5, depth: 10, bob: 3.3, kind: 'block' },
-  { x: 560, y: 120, w: 34, h: 26, rot: -0.2, depth: 8, bob: 4.4, kind: 'block' }
-];
-function ruinShape(r) {
-  const w = r.w, h = r.h;
-  if (r.kind === 'wedge') {
-    // jagged broken top, tapering down to a rough point
-    return [[-w/2, -h/2], [-w*0.42, -h*0.62], [-w*0.3, -h*0.5], [-w*0.18, -h*0.58], [-w*0.02, -h*0.5],
-            [w*0.12, -h*0.6], [w*0.3, -h*0.52], [w*0.45, -h*0.58], [w/2, -h*0.46],
-            [w*0.42, -h*0.05], [w*0.2, h*0.32], [w*0.08, h/2], [-w*0.12, h*0.28], [-w*0.38, -h*0.05]];
-  }
-  return [[-w/2, -h/2], [w*0.1, -h*0.55], [w/2, -h/2], [w*0.52, h*0.1], [w/2, h/2], [-w*0.05, h*0.54], [-w/2, h/2], [-w*0.53, 0]];
-}
-function drawRuin(r, time) {
-  const bob = Math.sin(time * 0.45 + r.bob) * 7;
-  const rot = r.rot + Math.sin(time * 0.3 + r.bob) * 0.025;
-  ctx.save();
-  ctx.translate(r.x, r.y + bob);
-  ctx.rotate(rot);
-  const pts = ruinShape(r);
-  // side (thickness) – darker, offset to show depth
-  ctx.fillStyle = '#3e3a33';
-  ctx.beginPath();
-  pts.forEach(([x, y], i) => i ? ctx.lineTo(x - r.depth, y + r.depth * 0.25) : ctx.moveTo(x - r.depth, y + r.depth * 0.25));
-  ctx.closePath(); ctx.fill();
-  for (const [x, y] of pts) {               // join front and back outlines
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - r.depth, y + r.depth * 0.25);
-    ctx.strokeStyle = '#3e3a33'; ctx.lineWidth = 3; ctx.stroke();
-  }
-  // front face, lit from the right
-  ctx.beginPath();
-  pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-  ctx.closePath();
-  const g = ctx.createLinearGradient(-r.w / 2, 0, r.w / 2, 0);
-  g.addColorStop(0, '#7d766a'); g.addColorStop(1, '#b3aa98');
-  ctx.fillStyle = g;
-  ctx.fill();
-  ctx.save();
-  ctx.clip();
-  // brick courses
-  ctx.strokeStyle = 'rgba(50,44,36,0.55)';
-  ctx.lineWidth = 1.2;
-  const bh = Math.max(7, r.h / 12);
-  for (let y = -r.h, row = 0; y < r.h; y += bh, row++) {
-    ctx.beginPath(); ctx.moveTo(-r.w, y); ctx.lineTo(r.w, y); ctx.stroke();
-    for (let x = -r.w + (row % 2) * bh; x < r.w; x += bh * 2) {
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + bh); ctx.stroke();
-    }
-  }
-  // shadow on the lower part
-  const sg = ctx.createLinearGradient(0, -r.h / 2, 0, r.h / 2);
-  sg.addColorStop(0, 'rgba(255,240,210,0.12)');
-  sg.addColorStop(1, 'rgba(30,26,20,0.45)');
-  ctx.fillStyle = sg;
-  ctx.fillRect(-r.w, -r.h, r.w * 2, r.h * 2);
-  ctx.restore();
-  ctx.beginPath();
-  pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-  ctx.closePath();
-  ctx.strokeStyle = 'rgba(40,35,28,0.8)';
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  ctx.restore();
-}
-
 const motes = [];
 for (let i = 0; i < 45; i++) {
   const depth = Math.random();
@@ -365,8 +371,6 @@ function drawVoid(time) {
   });
   drawDust(hazeNear, time, 7, 430, 360, 0.45);
 
-  // floating ruins
-  for (const r of RUINS) drawRuin(r, time);
 
   // specks of dust catching the light
   for (const m of motes) {
@@ -590,18 +594,18 @@ function drawEngraving() {
   // Very lightly carved into the rock: always there, but shallow and close to the rock's own
   // colour, so from far away you can't make it out — only once the camera is up close.
   ctx.save();
-  ctx.font = 'bold 10px Georgia, "Times New Roman", serif';
+  ctx.font = 'bold 7px Georgia, "Times New Roman", serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const x = ENGRAVE.x, y = ENGRAVE.y;
   // lower-right inner edge of each cut catches the light
-  ctx.fillStyle = 'rgba(205,198,184,0.22)';
-  ctx.fillText('Stone Quest', x + 0.22, y + 0.28);
+  ctx.fillStyle = 'rgba(205,198,184,0.14)';
+  ctx.fillText('Stone Quest', x + 0.16, y + 0.2);
   // upper-left inner edge sits in shadow
-  ctx.fillStyle = 'rgba(55,50,43,0.24)';
-  ctx.fillText('Stone Quest', x - 0.18, y - 0.22);
+  ctx.fillStyle = 'rgba(55,50,43,0.15)';
+  ctx.fillText('Stone Quest', x - 0.12, y - 0.15);
   // the floor of the shallow groove, just a touch darker than the rock
-  ctx.fillStyle = 'rgba(112,106,95,0.32)';
+  ctx.fillStyle = 'rgba(112,106,95,0.2)';
   ctx.fillText('Stone Quest', x, y);
   ctx.restore();
 }
@@ -959,6 +963,11 @@ function frame(now) {
       ctx.fillStyle = `rgba(0,0,0,${f})`;
       ctx.fillRect(0, 0, W, H);
     }
+    // once the screen is black, "Choose Your Character" fades in
+    if (t >= T.fadeEnd + 0.3 && !chooseShown) {
+      chooseShown = true;
+      document.getElementById('choose').classList.add('show');
+    }
   }
 
   requestAnimationFrame(frame);
@@ -972,6 +981,147 @@ playBtn.addEventListener('click', () => {
   home.classList.add('hidden');
   playBtn.disabled = true;
 });
+
+// ---------- Kade, the starting character (drawn in a fighting stance) ----------
+const heroCanvas = document.getElementById('heroArt');
+const hctx = heroCanvas.getContext('2d');
+function hLimb(c, ax, ay, bx, by, w1, w2, color) {
+  const ang = Math.atan2(by - ay, bx - ax);
+  const px = -Math.sin(ang), py = Math.cos(ang);
+  c.fillStyle = color;
+  c.beginPath();
+  c.moveTo(ax + px * w1 / 2, ay + py * w1 / 2);
+  c.lineTo(bx + px * w2 / 2, by + py * w2 / 2);
+  c.arc(bx, by, w2 / 2, ang + Math.PI / 2, ang - Math.PI / 2, true);
+  c.lineTo(ax - px * w1 / 2, ay - py * w1 / 2);
+  c.arc(ax, ay, w1 / 2, ang - Math.PI / 2, ang + Math.PI / 2, true);
+  c.closePath();
+  c.fill();
+}
+function drawHero(c, time) {
+  const W = heroCanvas.width, H = heroCanvas.height;
+  c.clearRect(0, 0, W, H);
+  c.save();
+  c.translate(W / 2, H - 28);
+  c.scale(1.85, 1.85);
+  const breathe = Math.sin(time * 2.2) * 1.6;      // gentle bounce on his toes
+  const SKIN = '#c98d63', SKIN_D = '#a8714c', TOP = '#2b2d31', PANTS = '#3f4337', BOOT = '#4a3424';
+
+  // ground shadow
+  c.fillStyle = 'rgba(0,0,0,0.3)';
+  c.beginPath(); c.ellipse(0, 0, 70, 8, 0, 0, Math.PI * 2); c.fill();
+
+  // legs in a wide, bent-knee stance
+  const hipY = -128 + breathe * 0.4;
+  hLimb(c, -14, hipY, -34, -66, 34, 25, PANTS);
+  hLimb(c, -34, -66, -44, -18, 25, 20, PANTS);
+  hLimb(c, 14, hipY, 32, -68, 34, 25, '#464b3e');
+  hLimb(c, 32, -68, 42, -18, 25, 20, '#464b3e');
+  // boots
+  for (const [bx, dir, col] of [[-45, -1, BOOT], [43, 1, '#56402c']]) {
+    c.fillStyle = col;
+    c.beginPath();
+    c.moveTo(bx - 10, -30); c.lineTo(bx + 10, -30);
+    c.lineTo(bx + 11, -6); c.quadraticCurveTo(bx + 11 + dir * 12, -4, bx + dir * 22, 0);
+    c.lineTo(bx - dir * 12, 0); c.lineTo(bx - 11, -6);
+    c.closePath(); c.fill();
+    c.fillStyle = 'rgba(0,0,0,0.25)'; c.fillRect(bx - 11, -30, 22, 4);
+  }
+
+  const by = breathe;   // upper body bob
+  // torso skin (broad shoulders, narrow waist)
+  c.fillStyle = SKIN;
+  c.beginPath();
+  c.moveTo(-48, -214 + by); c.quadraticCurveTo(0, -226 + by, 48, -214 + by);
+  c.quadraticCurveTo(40, -168 + by, 24, hipY - 4);
+  c.lineTo(-24, hipY - 4);
+  c.quadraticCurveTo(-40, -168 + by, -48, -214 + by);
+  c.closePath(); c.fill();
+  // sleeveless top
+  const tg = c.createLinearGradient(-30, 0, 30, 0);
+  tg.addColorStop(0, '#222428'); tg.addColorStop(0.55, '#34373c'); tg.addColorStop(1, '#26282c');
+  c.fillStyle = tg;
+  c.beginPath();
+  c.moveTo(-24, -214 + by); c.lineTo(-14, -214 + by);
+  c.quadraticCurveTo(0, -196 + by, 14, -214 + by);
+  c.lineTo(24, -214 + by);
+  c.quadraticCurveTo(36, -175 + by, 25, hipY - 2);
+  c.lineTo(-25, hipY - 2);
+  c.quadraticCurveTo(-36, -175 + by, -24, -214 + by);
+  c.closePath(); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,0.08)'; c.lineWidth = 1.2;
+  c.beginPath(); c.moveTo(-10, -186 + by); c.quadraticCurveTo(0, -180 + by, 10, -186 + by); c.stroke();
+  // cloth sash belt with a knot
+  c.fillStyle = '#cdbb92';
+  c.beginPath();
+  c.moveTo(-27, hipY - 8); c.lineTo(27, hipY - 8); c.lineTo(28, hipY + 6); c.lineTo(-28, hipY + 6);
+  c.closePath(); c.fill();
+  c.fillStyle = '#b8a679';
+  c.beginPath(); c.ellipse(14, hipY - 1, 6, 7, 0, 0, Math.PI * 2); c.fill();
+  c.beginPath(); c.moveTo(12, hipY + 4); c.lineTo(20, hipY + 30); c.lineTo(13, hipY + 28); c.lineTo(9, hipY + 5); c.closePath(); c.fill();
+
+  // neck and head
+  c.fillStyle = SKIN_D;
+  c.fillRect(-10, -234 + by, 20, 22);
+  const hy = -252 + by;
+  c.fillStyle = SKIN;
+  c.beginPath(); c.ellipse(0, hy, 16, 20, 0, 0, Math.PI * 2); c.fill();
+  c.beginPath(); c.ellipse(-16, hy + 2, 3.5, 5.5, 0, 0, Math.PI * 2); c.fill();
+  c.beginPath(); c.ellipse(16, hy + 2, 3.5, 5.5, 0, 0, Math.PI * 2); c.fill();
+  // stubble along the jaw
+  c.fillStyle = 'rgba(60,40,30,0.28)';
+  c.beginPath(); c.ellipse(0, hy + 11, 13, 9, 0, 0, Math.PI); c.fill();
+  // short dark hair
+  c.fillStyle = '#2a1f17';
+  c.beginPath();
+  c.moveTo(-16, hy - 2);
+  c.quadraticCurveTo(-18, hy - 24, 0, hy - 23);
+  c.quadraticCurveTo(18, hy - 24, 16, hy - 2);
+  c.quadraticCurveTo(12, hy - 14, 0, hy - 13);
+  c.quadraticCurveTo(-12, hy - 14, -16, hy - 2);
+  c.closePath(); c.fill();
+  // determined face
+  c.strokeStyle = '#2a1f17'; c.lineWidth = 2.2; c.lineCap = 'round';
+  c.beginPath(); c.moveTo(-11, hy - 6); c.lineTo(-3, hy - 4); c.moveTo(11, hy - 6); c.lineTo(3, hy - 4); c.stroke();
+  c.fillStyle = '#1d1a18';
+  c.beginPath(); c.ellipse(-6.5, hy - 0.5, 1.8, 1.5, 0, 0, Math.PI * 2); c.fill();
+  c.beginPath(); c.ellipse(6.5, hy - 0.5, 1.8, 1.5, 0, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = SKIN_D; c.lineWidth = 1.6;
+  c.beginPath(); c.moveTo(0, hy); c.lineTo(-2, hy + 7); c.lineTo(1, hy + 8); c.stroke();
+  c.strokeStyle = '#7a4a35'; c.lineWidth = 1.6;
+  c.beginPath(); c.moveTo(-5, hy + 13); c.lineTo(5, hy + 13); c.stroke();
+
+  // arms up in a guard, fists ready
+  const arms = [
+    { s: [-44, -208], e: [-58, -166], f: [-22, -228] },   // rear hand guards the chin
+    { s: [44, -208], e: [60, -170], f: [32, -208] }       // lead hand out front
+  ];
+  for (const a of arms) {
+    const sy = a.s[1] + by, ey = a.e[1] + by, fy = a.f[1] + by;
+    hLimb(c, a.s[0], sy, a.e[0], ey, 27, 20, SKIN);       // upper arm
+    c.fillStyle = 'rgba(255,230,200,0.15)';
+    c.beginPath(); c.ellipse(a.s[0] + (a.e[0] - a.s[0]) * 0.35, sy + 12, 5, 9, 0, 0, Math.PI * 2); c.fill();
+    hLimb(c, a.e[0], ey, a.f[0], fy, 20, 16, SKIN);       // forearm
+    // cloth wraps on the wrists
+    const wx = a.e[0] + (a.f[0] - a.e[0]) * 0.68, wy = ey + (fy - ey) * 0.68;
+    hLimb(c, wx, wy, a.f[0] + (a.e[0] - a.f[0]) * 0.12, fy + (ey - fy) * 0.12, 18, 17, '#ddd0b4');
+    // fist
+    c.fillStyle = SKIN;
+    c.beginPath(); c.roundRect(a.f[0] - 11, fy - 11, 22, 19, 7); c.fill();
+    c.strokeStyle = SKIN_D; c.lineWidth = 1.2;
+    c.beginPath();
+    for (let k = -1; k <= 1; k++) { c.moveTo(a.f[0] + k * 4.5, fy - 9); c.lineTo(a.f[0] + k * 4.5, fy - 4); }
+    c.stroke();
+  }
+  c.restore();
+}
+function heroLoop(now) {
+  if (chooseShown) drawHero(hctx, now / 1000);
+  requestAnimationFrame(heroLoop);
+}
+drawHero(hctx, 0);
+requestAnimationFrame(heroLoop);
+document.getElementById('heroCard').addEventListener('click', e => e.currentTarget.classList.add('selected'));
 </script>
 </body>
 </html>

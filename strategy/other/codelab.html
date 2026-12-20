@@ -74,7 +74,7 @@ button { font-family:inherit; cursor:pointer; }
 #screenCard h3, #guide h3 { font-size:12px; font-weight:900; letter-spacing:.14em; color:var(--dim); padding:10px 14px; border-bottom:2px solid var(--line); display:flex; justify-content:space-between; }
 #screen { flex:1; overflow:auto; padding:14px 16px; font:17px/1.5 'Segoe UI', sans-serif; }
 #screen { --zoom:1; }
-#screen div { padding:2px 0; animation:pop .2s ease; line-height:1.3; overflow-wrap:anywhere; }
+#screen div { padding:2px 0; animation:pop .2s ease; line-height:1.3; white-space:pre-line; overflow-wrap:anywhere; }
 #screen .idle { color:var(--dim); font-style:italic; }
 @keyframes pop { from { opacity:0; transform:translateY(4px); } }
 #msg { padding:10px 14px; border-top:2px solid var(--line); font-weight:700; font-size:14px; }
@@ -180,8 +180,8 @@ body.presenting #splash.show { display:flex; position:absolute; inset:0; z-index
 //                                                          the variable NAME (or from, with no name)
 // pick.chooserandom "NAME"                                 picks again from the same things
 // of NAME:  /  <tab>NAME=add('THING')  or  remove('THING') edits a saved list
-// .fs(.math+5)                                            font size: the math is done on the size now
-//                                                          (+5 bigger, -5 smaller, *2 double, /2 half);
+// .fs(.math(fs+5))                                        font size: fs is the size now
+//                                                          (fs+5 bigger, fs-5 smaller, fs*2 double, fs/2 half, 30 sets it);
 //                                                          on its own line it changes everything written after,
 //                                                          on the end of a write line just that line
 // A variable can also go inside writing in parentheses: "Score: (score)".
@@ -189,6 +189,9 @@ body.presenting #splash.show { display:flex; position:absolute; inset:0; z-index
 class CodeError extends Error { constructor(msg, line) { super(msg); this.line = line; } }
 
 // ---------- reading the code ----------
+// a new line inside "words" (press Enter in the middle of the words)
+const NL = '\u0001';
+const odd = s => (s.match(/"/g) || []).length % 2 === 1;
 function stripComments(text, n) {
     const out = text.replace(/\/\/.*?\/\//g, '');
     if (out.includes('//')) throw new CodeError('A comment needs // at the start and // at the end.', n);
@@ -256,7 +259,7 @@ function parseOne(lines, i) {
         const [st] = parseOne([{ raw: m[1], n }], 0);
         return [{ ...st, fs: fsExpr(m[2], n) }, i + 1];
     }
-    if (/\.fs\b/.test(t)) throw new CodeError('Font size looks like this:  .fs(.math+5)   on its own line, or on the end of a write line', n);
+    if (/\.fs\b/.test(t)) throw new CodeError('Font size looks like this:  .fs(.math(fs+5))   on its own line, or on the end of a write line', n);
     if ((m = t.match(/^write on\s+([A-Za-z ]+?)\s*\((.*)\)$/))) {
         if (m[1].trim() !== 'screen') throw new CodeError(`CodeLab can only write on screen so far, not on "${m[1].trim()}".`, n);
         return [{ type: 'write', value: m[2], n }, i + 1];
@@ -281,10 +284,20 @@ function parseBlock(lines) {
 }
 function parse(code) {
     const lines = [];
+    let open = null;                         // a line whose "text has no closing quote yet
     code.split('\n').forEach((raw, k) => {
+        if (open) {                          // still inside the words: this line goes on a new row of the same text
+            open.raw += NL + raw.trim();
+            if (odd(raw)) open = null;
+            return;
+        }
         const text = stripComments(raw, k + 1);
-        if (text.trim()) lines.push({ raw: text.replace(/\s+$/, ''), n: k + 1 });
+        if (!text.trim()) return;
+        const line = { raw: text.replace(/\s+$/, ''), n: k + 1 };
+        lines.push(line);
+        if (odd(text)) open = line;
     });
+    if (open) throw new CodeError('These words never end: put a " at the end of them.', open.n);
     return parseBlock(lines);
 }
 
@@ -292,18 +305,16 @@ function parse(code) {
 let vars = {}, lists = {};
 const FONT_SIZE = 20;                   // the screen's starting font size
 let fontSize = FONT_SIZE;
-// .fs(.math+5) -> '+5'; the math is done on the font size
+// .fs(.math(fs+5)) -> 'fs+5'
 function fsExpr(src, n) {
-    let e = src.trim();
-    if (!/^\.math/.test(e)) throw new CodeError('Put .math in the font size, like  .fs(.math+5)  or  .fs(.math*2)', n);
-    e = e.replace(/^\.math\s*/, '');
-    if (/^\(.*\)$/.test(e)) e = e.slice(1, -1).trim();
-    if (!e) throw new CodeError('Say what math to do on the font size, like  .fs(.math+5)', n);
-    return e;
+    const e = src.trim(), m = e.match(/^\.math\s*\((.*)\)$/);
+    if (!m) throw new CodeError('Font size looks like this:  .fs(.math(fs+5))   (fs is the font size now)', n);
+    if (!m[1].trim()) throw new CodeError('Say what math to do on the font size, like  .fs(.math(fs+5))', n);
+    return m[1].trim();
 }
+// fs in the math is the font size right now:  fs+5 bigger,  fs*2 double,  30 just sets it
 function newFontSize(e, n) {
-    const v = /^[-+*/×÷x]/.test(e) ? doMath(fontSize + ' ' + e, n) : doMath(e, n);   // +5 changes it, 30 sets it
-    return Math.max(6, Math.min(200, v));
+    return Math.max(6, Math.min(200, doMath(e.replace(/\bfs\b/g, String(fontSize)), n)));
 }
 // 'one', 'two', 'three'  ->  ['one', 'two', 'three']
 function listItems(src, n) {
@@ -462,7 +473,7 @@ const MAX_SCREEN = 400;
 function write(text, size = FONT_SIZE) {
     const d = document.createElement('div');
     d.style.fontSize = `calc(${size}px * var(--zoom))`;
-    d.textContent = text === '' ? '\u00a0' : text;
+    d.textContent = text === '' ? '\u00a0' : String(text).split(NL).join('\n');
     screen.append(d);
     while (screen.children.length > MAX_SCREEN) screen.firstChild.remove();
     screen.scrollTop = screen.scrollHeight;
@@ -605,9 +616,15 @@ addEventListener('keydown', e => {
 // ================= Editor =================
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 // colors for one line of code
-function color(line) {
+function color(line, inWords = false) {
     const parts = [];
     let rest = line;
+    if (inWords) {                           // this line continues "words" from the line above
+        const q = rest.indexOf('"');
+        if (q < 0) return paintString(rest);
+        parts.push(paintString(rest.slice(0, q + 1)));
+        rest = rest.slice(q + 1);
+    }
     // comments first, then everything else
     const re = /\/\/.*?\/\/|\/\/.*$/;
     while (rest) {
@@ -665,7 +682,8 @@ function drawGutter() {
 function refresh() {
     const lines = code.value.split('\n');
     const cur = lineAt(), g = ghostFor();
-    hl.innerHTML = lines.map((l, i) => `<div class="ln">${color(l)}${g && i === cur.index ? `<span class="ghost">${esc(g)}</span>` : ''}</div>`).join('') + '<div style="height:200px"></div>';
+    let inWords = false;
+    hl.innerHTML = lines.map((l, i) => `<div class="ln">${color(l, inWords)}${(inWords = inWords !== odd(l), '')}${g && i === cur.index ? `<span class="ghost">${esc(g)}</span>` : ''}</div>`).join('') + '<div style="height:200px"></div>';
     drawGutter();
     syncScroll();
     if (current) { projects[current].code = code.value; projects[current].t = Date.now(); save(); }
@@ -682,7 +700,7 @@ const SNIPPETS = [
     { text: 'set var.name("|") to var.("")', tip: 'make a variable' },
     { text: 'set var.name("|") to var.(.math())', tip: 'save math in a variable' },
     { text: '.math(|)', tip: 'do math' },
-    { text: '.fs(.math+|)', tip: 'font size' },
+    { text: '.fs(.math(fs|))', tip: 'font size' },
     { text: 'pick.chooserandom "|" (\'\', \'\')', tip: 'pick one at random' },
     { text: 'of from:\n\tfrom=add(\'|\')', tip: 'add to a list' },
     { text: 'if (| /=), then', tip: 'only if it\'s true' },
@@ -806,11 +824,12 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && running) stop(); })
 // ---------- language guide ----------
 const GUIDE = [
     ['Write on the screen', 'write on screen("Hello!")', 'Puts text on the screen. A variable in parentheses gets filled in: "Score: (score)"'],
+    ['Many lines in one write', 'write on screen("Line one\nLine two\nLine three")', 'Press Enter in the middle of the words to start a new line. It all stays one write until the closing quote.'],
     ['Comment', '//this is a note//', 'A note for you. It doesn\'t run.'],
     ['Make a variable', 'set var.name("score") to var.("0")', 'Saves a number or words under a name.'],
     ['Math', 'set var.name("score") to var.(.math(score + 1))', '.math( ) does + - * / with numbers and variables. Nothing goes in front of it.'],
     ['Change a variable', 'number=(.math(number+1))', 'A quicker way to give a variable a new value. The new value goes in brackets.'],
-    ['Font size', 'write on screen("BIG!").fs(.math*2)\n.fs(.math+10)\nwrite on screen("Everything after is bigger")', 'Does math on the font size: +5 bigger, -5 smaller, *2 double, /2 half. On the end of a write line it changes just that line. On its own line it changes everything written after.'],
+    ['Font size', 'write on screen("BIG!").fs(.math(fs*2))\n.fs(.math(fs+10))\nwrite on screen("Everything after is bigger")', 'fs is the font size right now (it starts at 20). fs+5 bigger, fs-5 smaller, fs*2 double, fs/2 half, or just a number like 30. On the end of a write line it changes just that line. On its own line it changes everything written after.'],
     ['If', 'if (score /=10), then\nwrite on screen("You win!")', '/= means "is". What to do goes on the next line.'],
     ['If else', 'if (score /=10), then\nwrite on screen("You win!")\nif else\nwrite on screen("Keep trying!")', 'What to do when the if isn\'t true.'],
     ['Join', 'write on screen("Hello "(.j\'_join_\'); name(.j\'_join_\'); "!")', 'Joins parts together. The part after a join doesn\'t need brackets. Words in quotes first join words. A plain word first builds a variable\'s name: dino_(.j\'_join_\'); number makes dino_1'],
