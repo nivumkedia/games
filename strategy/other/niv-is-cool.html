@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Niv is Cool</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+    height: 100vh; display: flex; flex-direction: column; gap: 10px; padding: 12px;
+    font-family: ui-rounded, 'SF Pro Rounded', 'Arial Rounded MT Bold', 'Nunito', 'Segoe UI', sans-serif;
+    color: #23405c; background: linear-gradient(180deg, #d9f1ff, #fff6d8);
+    user-select: none; -webkit-user-select: none; overflow: hidden;
+}
+header { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+h1 { font-size: 30px; font-weight: 900; }
+h1 span { display: inline-block; animation: hop 2.4s infinite; }
+@keyframes hop { 0%, 20%, 100% { transform: none; } 10% { transform: translateY(-7px); } }
+@media (prefers-reduced-motion: reduce) { h1 span { animation: none; } }
+.row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+button {
+    font: inherit; font-size: 14px; font-weight: 700; color: inherit; cursor: pointer;
+    background: #fff; border: 2px solid #b9dcf0; border-radius: 12px; padding: 7px 11px;
+}
+button:hover { background: #eef9ff; }
+button:disabled { opacity: .4; cursor: default; }
+button.on { background: #ffd84d; border-color: #e0a800; }
+button:focus-visible, input:focus-visible { outline: 3px solid #1e88e5; outline-offset: 2px; }
+main { flex: 1; min-height: 0; display: flex; gap: 12px; }
+aside {
+    width: 212px; flex: none; overflow-y: auto; background: #ffffffcc; border-radius: 18px;
+    padding: 12px; display: flex; flex-direction: column; gap: 12px;
+}
+h2 { font-size: 13px; margin-bottom: 6px; color: #55738c; }
+#tools, #shapes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#tools button, #shapes button { padding: 7px 4px; }
+#stamps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+#stamps button { font-size: 20px; padding: 4px 0; }
+#stamps .wide { grid-column: 1 / -1; font-size: 14px; padding: 7px; }
+#colors { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+#colors button { padding: 0; aspect-ratio: 1; border-radius: 50%; border: 2px solid #0002; }
+#colors button.on { box-shadow: 0 0 0 2px #fff, 0 0 0 5px #23405c; }
+#custom { width: 100%; height: 32px; margin-top: 8px; border: 0; background: none; cursor: pointer; }
+#size { width: 100%; accent-color: #1e88e5; }
+#stage { flex: 1; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; }
+canvas { background: #fff; border-radius: 14px; box-shadow: 0 6px 24px #23405c33; touch-action: none; cursor: crosshair; }
+@media (max-width: 700px) {
+    main { flex-direction: column-reverse; }
+    aside { width: 100%; max-height: 42%; }
+    h1 { font-size: 22px; }
+}
+</style>
+</head>
+<body>
+<header>
+    <h1 id="title" aria-label="Niv is Cool"></h1>
+    <div class="row">
+        <button id="undo">↩️ Undo</button>
+        <button id="redo">↪️ Redo</button>
+        <button id="mirror" aria-pressed="false">🦋 Mirror</button>
+        <button id="clear">🗑️ Clear</button>
+        <button id="save">💾 Save picture</button>
+    </div>
+</header>
+<main>
+    <aside>
+        <section><h2>Brushes</h2><div id="tools"></div></section>
+        <section><h2>Colors</h2><div id="colors"></div>
+            <input type="color" id="custom" value="#1e88e5" aria-label="Pick any color" title="Pick any color"></section>
+        <section><h2>Size: <span id="sizeNum">14</span></h2>
+            <input type="range" id="size" min="2" max="90" value="14" aria-label="Brush size"></section>
+        <section><h2>Shapes</h2><div id="shapes"></div></section>
+        <section><h2>Stamps</h2><div id="stamps"></div></section>
+    </aside>
+    <div id="stage"><canvas id="c" width="1500" height="1000"></canvas></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d', { willReadFrequently: true });
+const W = cv.width, H = cv.height, KEY = 'niv-is-cool-drawing';
+const RAINBOW = ['#e53935', '#fb8c00', '#e6b800', '#43a047', '#1e88e5', '#8e24aa'];
+let tool = 'pen', color = '#1e88e5', size = 14, mirror = false;
+let active = null, start, last, before, hue = 0;
+const undoStack = [], redoStack = [], MAX = 20;
+
+[...'Niv is Cool'].forEach((ch, i) => {
+    const s = document.createElement('span');
+    s.textContent = ch === ' ' ? '\u00a0' : ch;
+    s.style.color = RAINBOW[i % RAINBOW.length];
+    s.style.animationDelay = i * 0.09 + 's';
+    $('title').append(s);
+});
+
+/* ---------- Buttons ---------- */
+function toolButton(box, id, label, cls) {
+    const b = document.createElement('button');
+    b.textContent = label; b.dataset.tool = id;
+    if (cls) b.className = cls;
+    b.onclick = () => setTool(id);
+    $(box).append(b);
+}
+function setTool(id) {
+    tool = id;
+    document.querySelectorAll('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === id));
+}
+[['pen', '✏️ Pen'], ['marker', '🖍️ Marker'], ['spray', '💨 Spray'], ['rainbow', '🌈 Rainbow'],
+ ['fill', '🪣 Fill'], ['eraser', '🧽 Eraser']].forEach(t => toolButton('tools', ...t));
+[['line', '➖ Line'], ['rect', '🟦 Box'], ['circle', '🔵 Circle'], ['star', '⭐ Star']]
+    .forEach(t => toolButton('shapes', ...t));
+['😎', '😂', '🐱', '🐶', '🦖', '🚀', '🌸', '🌳', '☀️', '❤️', '🔥', '🍕'].forEach(e => toolButton('stamps', 'stamp:' + e, e));
+toolButton('stamps', 'stamp:NIV IS COOL', 'NIV IS COOL', 'wide');
+
+function setColor(c) {
+    color = c; $('custom').value = c;
+    document.querySelectorAll('#colors button').forEach(b => b.classList.toggle('on', b.dataset.c === c));
+}
+[['#222222', 'Black'], ['#8a8a8a', 'Gray'], ['#ffffff', 'White'], ['#8d5a36', 'Brown'], ['#e53935', 'Red'], ['#fb8c00', 'Orange'],
+ ['#ffd600', 'Yellow'], ['#43a047', 'Green'], ['#26c6da', 'Aqua'], ['#1e88e5', 'Blue'], ['#8e24aa', 'Purple'], ['#ff6fae', 'Pink']]
+.forEach(([c, name]) => {
+    const b = document.createElement('button');
+    b.dataset.c = c; b.style.background = c; b.title = name; b.setAttribute('aria-label', name);
+    b.onclick = () => setColor(c);
+    $('colors').append(b);
+});
+$('custom').oninput = e => setColor(e.target.value);
+function setSize(n) { size = Math.max(2, Math.min(90, n)); $('size').value = size; $('sizeNum').textContent = size; }
+$('size').oninput = e => setSize(+e.target.value);
+$('mirror').onclick = () => {
+    mirror = !mirror;
+    $('mirror').classList.toggle('on', mirror);
+    $('mirror').setAttribute('aria-pressed', mirror);
+};
+
+/* ---------- Undo, saving ---------- */
+const snap = () => ctx.getImageData(0, 0, W, H);
+function pushUndo(img) {
+    undoStack.push(img);
+    if (undoStack.length > MAX) undoStack.shift();
+    redoStack.length = 0;
+}
+function changed() {
+    $('undo').disabled = !undoStack.length;
+    $('redo').disabled = !redoStack.length;
+    clearTimeout(changed.t);
+    changed.t = setTimeout(store, 400);
+}
+function store() { try { localStorage.setItem(KEY, cv.toDataURL()); } catch (e) { /* storage full or off */ } }
+function step(from, to) {
+    if (active !== null || !from.length) return;
+    to.push(snap());
+    ctx.putImageData(from.pop(), 0, 0);
+    changed();
+}
+$('undo').onclick = () => step(undoStack, redoStack);
+$('redo').onclick = () => step(redoStack, undoStack);
+function blank() { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); }
+$('clear').onclick = () => { if (active !== null) return; pushUndo(snap()); blank(); changed(); };
+$('save').onclick = () => cv.toBlob(blob => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'niv-is-cool.png';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+addEventListener('pagehide', store);
+
+/* ---------- Drawing ---------- */
+// Runs a drawing function, and again flipped if mirror is on
+function both(fn) {
+    fn(false);
+    if (mirror) { ctx.save(); ctx.translate(W, 0); ctx.scale(-1, 1); fn(true); ctx.restore(); }
+}
+function segment(a, b) {
+    const dist = Math.hypot(b.x - a.x, b.y - a.y);
+    if (tool === 'spray') {
+        const r = size * 1.6, steps = Math.max(1, Math.ceil(dist / (r / 2)));
+        ctx.fillStyle = color;
+        for (let s = 1; s <= steps; s++) for (let i = 0; i < 10 + size / 2; i++) {
+            const t = s / steps, ang = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * r;
+            const x = a.x + (b.x - a.x) * t + Math.cos(ang) * d, y = a.y + (b.y - a.y) * t + Math.sin(ang) * d;
+            both(() => ctx.fillRect(x, y, 2.5, 2.5));
+        }
+        return;
+    }
+    if (tool === 'rainbow') hue = (hue + dist * 0.6) % 360;
+    ctx.strokeStyle = tool === 'eraser' ? '#fff' : tool === 'rainbow' ? `hsl(${hue} 95% 55%)` : color;
+    ctx.lineWidth = tool === 'eraser' ? size * 2 : size;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    both(() => { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); });
+}
+// The marker is see-through, so the whole stroke is redrawn as one path
+let path = [];
+function markerStroke() {
+    ctx.putImageData(before, 0, 0);
+    ctx.save();
+    ctx.globalAlpha = 0.4; ctx.strokeStyle = color; ctx.lineWidth = size * 2.2;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    both(() => {
+        ctx.beginPath(); ctx.moveTo(path[0].x, path[0].y);
+        path.forEach(p => ctx.lineTo(p.x, p.y));
+        ctx.stroke();
+    });
+    ctx.restore();
+}
+const SHAPES = ['line', 'rect', 'circle', 'star'];
+function shape(a, b) {
+    ctx.putImageData(before, 0, 0);
+    ctx.strokeStyle = color; ctx.lineWidth = size; ctx.lineCap = ctx.lineJoin = 'round';
+    both(() => {
+        ctx.beginPath();
+        if (tool === 'line') { ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+        if (tool === 'rect') ctx.rect(a.x, a.y, b.x - a.x, b.y - a.y);
+        if (tool === 'circle') ctx.ellipse((a.x + b.x) / 2, (a.y + b.y) / 2, Math.abs(b.x - a.x) / 2, Math.abs(b.y - a.y) / 2, 0, 0, Math.PI * 2);
+        if (tool === 'star') {
+            const r = Math.hypot(b.x - a.x, b.y - a.y);
+            for (let i = 0; i < 10; i++) {
+                const q = i % 2 ? r * 0.45 : r, t = -Math.PI / 2 + i * Math.PI / 5;
+                ctx.lineTo(a.x + Math.cos(t) * q, a.y + Math.sin(t) * q);
+            }
+            ctx.closePath();
+        }
+        ctx.stroke();
+    });
+}
+function stamp(p) {
+    const text = tool.slice(6), words = text === 'NIV IS COOL';
+    ctx.font = `900 ${words ? 24 + size * 2 : 40 + size * 4}px ui-rounded, 'Arial Rounded MT Bold', sans-serif`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = color;
+    both(flipped => {
+        ctx.save(); ctx.translate(p.x, p.y);
+        if (flipped && words) ctx.scale(-1, 1); // keep the words readable
+        ctx.fillText(text, 0, 0); ctx.restore();
+    });
+}
+function fill(px, py) {
+    const img = snap(), d = img.data, x0 = Math.floor(px), y0 = Math.floor(py);
+    if (x0 < 0 || y0 < 0 || x0 >= W || y0 >= H) return;
+    const s = (y0 * W + x0) * 4, r = d[s], g = d[s + 1], b = d[s + 2];
+    const n = parseInt(color.slice(1), 16), R = n >> 16, G = n >> 8 & 255, B = n & 255;
+    const seen = new Uint8Array(W * H), stack = [y0 * W + x0];
+    const same = i => !seen[i] && Math.abs(d[i * 4] - r) + Math.abs(d[i * 4 + 1] - g) + Math.abs(d[i * 4 + 2] - b) < 90;
+    seen[stack[0]] = 1;
+    while (stack.length) {
+        const i = stack.pop(), x = i % W;
+        if (x > 0 && same(i - 1)) { seen[i - 1] = 1; stack.push(i - 1); }
+        if (x < W - 1 && same(i + 1)) { seen[i + 1] = 1; stack.push(i + 1); }
+        if (i >= W && same(i - W)) { seen[i - W] = 1; stack.push(i - W); }
+        if (i < W * (H - 1) && same(i + W)) { seen[i + W] = 1; stack.push(i + W); }
+    }
+    for (let i = 0; i < seen.length; i++) if (seen[i]) { d[i * 4] = R; d[i * 4 + 1] = G; d[i * 4 + 2] = B; }
+    ctx.putImageData(img, 0, 0);
+}
+
+/* ---------- Mouse, touch, pen ---------- */
+function pos(e) {
+    const r = cv.getBoundingClientRect();
+    return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+}
+cv.addEventListener('pointerdown', e => {
+    if (active !== null || e.button !== 0) return;
+    e.preventDefault();
+    const p = pos(e);
+    before = snap();
+    pushUndo(before);
+    if (tool === 'fill') { fill(p.x, p.y); if (mirror) fill(W - 1 - p.x, p.y); return changed(); }
+    if (tool.startsWith('stamp:')) { stamp(p); return changed(); }
+    active = e.pointerId;
+    try { cv.setPointerCapture(active); } catch (err) { /* pointer already gone */ }
+    start = last = p; path = [p];
+    if (tool === 'marker') markerStroke();
+    else if (!SHAPES.includes(tool)) segment(p, p);
+});
+cv.addEventListener('pointermove', e => {
+    if (e.pointerId !== active) return;
+    const p = pos(e);
+    if (SHAPES.includes(tool)) shape(start, p);
+    else if (tool === 'marker') { path.push(p); markerStroke(); }
+    else segment(last, p);
+    last = p;
+});
+function end(e) { if (e.pointerId === active) { active = null; changed(); } }
+cv.addEventListener('pointerup', end);
+cv.addEventListener('pointercancel', end);
+
+addEventListener('keydown', e => {
+    const k = e.key.toLowerCase();
+    if (e.metaKey || e.ctrlKey) {
+        if (k === 'z') { e.preventDefault(); $(e.shiftKey ? 'redo' : 'undo').click(); }
+        if (k === 'y') { e.preventDefault(); $('redo').click(); }
+        return;
+    }
+    if (active !== null) return;
+    if (k === '[') setSize(size - 4);
+    if (k === ']') setSize(size + 4);
+});
+
+/* ---------- Start ---------- */
+function fit() {
+    const s = $('stage'), k = Math.min(s.clientWidth / W, s.clientHeight / H);
+    cv.style.width = W * k + 'px'; cv.style.height = H * k + 'px';
+}
+addEventListener('resize', fit);
+fit(); blank(); setTool('pen'); setColor(color);
+$('undo').disabled = $('redo').disabled = true;
+try {
+    const old = localStorage.getItem(KEY);
+    if (old) { const im = new Image(); im.onload = () => { if (!undoStack.length && active === null) ctx.drawImage(im, 0, 0); }; im.src = old; }
+} catch (e) { /* storage off */ }
+</script>
+</body>
+</html>
