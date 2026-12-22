@@ -2813,6 +2813,7 @@ function planetKey(k) {
             return;
         }
         if (P.talk) { talkInput(k); return; }
+        if (P.locked) return;   // (your keys are off during a scene: T can't start another talk)
         if (inv.open) { invKey(k); return; }
         if (BO.open && buildOnKey(k)) return;
         if (k === 'b' && sim.laser && sim.laser.gift4) { const t = buildOnTarget(); if (t) { openBuildOn(t); return; } }
@@ -6686,6 +6687,7 @@ function beginLaserGun() {
 // loading a save: on Planet-M, next to Tigo's workshop
 async function startLaserGun(done) {
     await startTripM();
+    sim.toRoom = sim.giving4 = sim.givingBook = false;
     const mi = planetMIndex();
     enterKPlanet(mi);
     const P = sim.planet;
@@ -6914,10 +6916,12 @@ addEventListener('keydown', e => {   // while the book is open, keys only turn p
 // Tigo hands it over (right after he marks Planet C58 on your tablet)
 async function giveBook() {
     const P = sim.planet;
+    if (sim.givingBook || sim.laser.book) return; sim.givingBook = true;
     if (P) { P.locked = true; clearSimKeys(); }
     for (const t of ['Third... this. *he hands you a heavy old book*', 'The Weapons of the Masters: Using them, Learning About them, and Creating them.', 'It has the 8 best weapons ever made. Your laser gun is in there too!', 'Read it closely. A true crafter figures out the rest.']) await sceneSay('Tigo', t, 1300);
     hideDialog();
     if (P) P.locked = false;
+    sim.givingBook = false;
     sim.laser.book = 1;
     if (!invCount('masterbook')) invAdd('masterbook');
     saveGame('tigo-book');
@@ -7615,10 +7619,12 @@ function buildRoom(P) {
 // ============================================================
 async function giveGift4() {
     const P = sim.planet;
+    if (sim.giving4 || sim.laser.gift4) return; sim.giving4 = true;
     if (P) { P.locked = true; clearSimKeys(); }
     for (const t of ['And fourth... the very special thing I promised to teach you.', 'How to build onto things! Your ship, a rock, a wall... anything at all.', 'Here, I wrote it all down for you on this paper.', 'And to practice, here are 2 Ship Laser Cannons. I have plenty of those too!', 'Put them on your ship\'s wings. Then come back and talk to me...', '...and I will take you to my Materials Room for your next challenge!']) await sceneSay('Tigo', t, 1300);
     hideDialog();
     if (P) P.locked = false;
+    sim.giving4 = false;
     sim.laser.gift4 = 1;
     sim.gift4 = { mounted: false };
     if (!invCount('buildpaper')) invAdd('buildpaper');
@@ -7631,6 +7637,8 @@ async function giveGift4() {
 function shipCannonsOn() { return (sim.shipMounts || []).filter(s => s.item === 'shipcannon').length; }
 async function startBuildChallenge() {
     const P = sim.planet;
+    if (sim.toRoom) return; sim.toRoom = true;
+    endTalk(); closeInv(); closeBuildOn();
     P.locked = true; clearSimKeys();
     await sceneSay('Tigo', 'Now for your next challenge. Follow me, I want to show you my Materials Room!', 1200);
     hideDialog();
@@ -7642,7 +7650,7 @@ async function startBuildChallenge() {
     await wait(300); await fadeTo(0, 600); fade.style.zIndex = '';
     for (const t of ['Here it is! Every material you could ever need, and way more.', 'The giant ones give you lots at a time. Hit them again and again!', 'Your challenge: build ALL the weapons in the book. Every single one.', 'You already have the laser gun. Seven to go! Good luck, crafter.']) await sceneSay('Tigo', t, 1300);
     hideDialog();
-    P.locked = false;
+    P.locked = false; P.talk = null; sim.toRoom = false;
     beginBuildAll();
 }
 function beginBuildAll() {
@@ -9937,6 +9945,10 @@ let lgInv = null;
 const loadBtn = document.getElementById('loadBtn');
 const save = readSave();
 if (lgInv) setTimeout(() => goToSave({ stage: 'challenge-1.5.1' }), 300);
+{   // #go=<save point>: start right there (for testing)
+    const m = location.hash.match(/^#go=([\w.-]+)$/);
+    if (m && CHECKPOINT_NAMES[m[1]]) { history.replaceState(null, '', location.pathname + location.search); setTimeout(() => goToSave({ stage: m[1] }), 300); }
+}
 if (save) {
     const when = new Date(save.time).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
     document.getElementById('saveInfo').textContent = `Last save: ${CHECKPOINT_NAMES[save.stage]} · ${when}`;

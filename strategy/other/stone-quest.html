@@ -1496,7 +1496,7 @@ function buildWorld() {
     [656, 690],                    // raised platforms
     [800, 809],                    // one last hole on the wavy path
     // Level 6 (after gate 5 at 840 m): swinging bars over the holes
-    [865, 886], [908, 962]];   // the last bar needs a great or perfect release
+    [865, 880], [906, 947]];   // first bar: a Good jump is enough; the bar chain and the last bar need Great or Perfect
   // metres where the path runs perfectly straight (so platforms line up)
   const STRAIGHT = [[316, 530], [612, 750], [850, 1000]];
   function pathX(z) {
@@ -1738,12 +1738,13 @@ function buildWorld() {
   // Let go of B on the front of the swing: there's a 0.2 s window, and the closer to the middle
   // of it you let go, the better (and longer) the jump. Whether you make it depends on how far
   // away the next platform is.
-  const BAR_T = [870, 914, 928, 942], BAR_Y = 5.5;
+  const BAR_T = [870, 912, 923, 934], BAR_Y = 5.5;
   const SWING_L = 1.95;              // hands to feet
   const SWING_MAX = 1.55;            // biggest swing, in radians (almost level with the bar)
   const CATCH_WINDOW = 0.5;
   const RELEASE_PHI = 1.0, RELEASE_WINDOW = 0.2;   // the best moment to let go, out at the front of the swing
-  const LAUNCH_VZ = 15, LAUNCH_VY = 9;               // a perfect jump; worse timing gives less
+  const LAUNCH_VZ = 15.5, LAUNCH_VY = 8;             // a perfect jump flies ~16 m; worse timing gives less
+  // (while flying off a bar, W / Shift don't add any distance — only the release timing counts)
   const barMetal = new THREE.MeshStandardMaterial({ color: '#d8dde2', metalness: 0.7, roughness: 0.25, envMapIntensity: 1.3 });
   const bars = BAR_T.map(t => {
     const z = -t, x = pathX(z);
@@ -1766,7 +1767,7 @@ function buildWorld() {
     const fwd = -(player.lvz || 0) + (keys.KeyW || keys.ArrowUp ? player.speed : 0);
     const dz = b.z - player.z;
     player.swing = { b, phi: Math.atan2(dz, SWING_L) * 0.5, w: Math.max(1.2, Math.min(5, fwd / SWING_L)) };
-    player.vy = 0; player.lvz = 0; player.yaw = Math.PI;
+    player.vy = 0; player.lvz = 0; player.swingFlight = false; player.yaw = Math.PI;
     flashClimb('Hold B!', 700);
   }
   function updateSwing(dt) {
@@ -1795,6 +1796,7 @@ function buildWorld() {
       else { power = 0.4; text = sw.w <= 0 ? 'Wrong way!' : off < 0 ? 'Too early!' : 'Too late!'; }
       player.vy = LAUNCH_VY * power;
       player.lvz = -LAUNCH_VZ * power;
+      player.swingFlight = true;
       b.done = true;
       player.swing = null;
       flashClimb(text, 1100);
@@ -1804,7 +1806,7 @@ function buildWorld() {
     for (const b of bars) {
       if (b.done) continue;
       const hy = player.y + SWING_L;   // where his hands are
-      const near = Math.abs(player.z - b.z) < 1.3 && hy > b.y - 1.2 && hy < b.y + 2.6 && Math.abs(player.x - b.x) < HALF_W + 0.3;
+      const near = Math.abs(player.z - b.z) < 1.3 && hy > b.y - 1.8 && hy < b.y + 2.6 && Math.abs(player.x - b.x) < HALF_W + 0.3;
       if (b.window === 0 && near && player.y > 0.3) { b.window = CATCH_WINDOW; flashClimb('B!', 500); }
       if (b.window > 0) {
         if (keys.KeyB) { b.window = 0; startSwing(b); return; }
@@ -1948,7 +1950,9 @@ function buildWorld() {
     if (player.climb) updateClimb(dt);
     else if (player.swing) updateSwing(dt);
     else {
-    if (moving) {
+    if (player.swingFlight) {
+      player.x += mx * 5 * dt;   // flying off a bar: you can only steer a little
+    } else if (moving) {
       const len = Math.hypot(mx, mz);
       const ox = player.x, oz = player.z;
       const airborne = player.y > groundAt(ox, oz, player.y) + 0.01;
@@ -1987,7 +1991,7 @@ function buildWorld() {
       if (!player.falling && player.vy <= 0) {     // land on the path or a platform
         const g = groundAt(player.x, player.z, fromY);
         if (player.y <= g) {
-          player.y = g; player.vy = 0; player.lvz = 0;
+          player.y = g; player.vy = 0; player.lvz = 0; player.swingFlight = false;
           if (g >= 0) resetBars();
           if (g === 0 && inTowerZone(player.z) && fromY > 0.3) {   // fell down between the towers
             flashClimb('Fell! Try again', 1200);
@@ -2001,7 +2005,7 @@ function buildWorld() {
     }   // end of normal movement (not climbing)
     cPressed = false; vPressed = false;
     if (player.y < -45) {                            // back to the start of your level
-      player.y = 0; player.vy = 0; player.falling = false; player.climb = null; player.swing = null; player.lvz = 0; resetBars(); player.z = spawnZ(); player.x = pathX(player.z);
+      player.y = 0; player.vy = 0; player.falling = false; player.climb = null; player.swing = null; player.lvz = 0; player.swingFlight = false; resetBars(); player.z = spawnZ(); player.x = pathX(player.z);
       camPos.set(player.x, 3.4, player.z + 7); camLook.set(player.x, 1.4, player.z - 4);
     }
 
