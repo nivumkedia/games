@@ -1475,7 +1475,9 @@ function buildWorld() {
   // straight, then waves hard, and calms down a little around the jump gap so the jump stays fair.
   const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
   // Level 2 (between gate 1 at 120 m and gate 2 at 300 m) is full of holes to jump: [near, far] in metres
-  const GAPS = [[148, 155], [176, 184], [205, 215], [240, 248], [268, 277]];
+  // Level 3 (after gate 2 at 300 m): two long holes, each crossed by jumping diagonally onto a side
+  // platform and diagonally back onto the path, then a long hole crossed on raised platforms
+  const GAPS = [[148, 155], [176, 184], [205, 215], [240, 248], [268, 277], [322, 350], [356, 384], [390, 435]];
   function pathX(z) {
     const t = -z;
     let amp = smooth(20, 70, t);
@@ -1631,6 +1633,51 @@ function buildWorld() {
   const inGap = z => GAPS.some(([n, f]) => -z > n && -z < f);
   const onPath = (x, z) => !inGap(z) && Math.abs(x - pathX(z)) < HALF_W - 0.2;   // step past the edge and you fall
 
+  // ---------- Level 3: separate stone platforms over the long hole ----------
+  // t = distance along the path, off = sideways from the path's middle, top = height of the top, size = width/depth
+  // (w = width, d = length along the path)
+  const PLATFORM_LAYOUT = [
+    // 4 diagonal jumps on 2 platforms: path -> left platform -> path -> right platform -> path.
+    // The holes are 28 m long, too far to jump straight across even running.
+    // (made easier: big platforms, small 3 m gaps)
+    { t: 336, off: -6.5, top: 0, w: 5.5, d: 22 },
+    { t: 370, off: 6.5, top: 0, w: 5.5, d: 22 },
+    // raised platforms: jump up onto them, then back down (big tops, 2.5 m gaps, low steps)
+    { t: 395.5, off: 0, top: 1.5, w: 6, d: 6 },
+    { t: 404, off: 1.5, top: 3, w: 6, d: 6 },
+    { t: 412.5, off: -1, top: 1.5, w: 6, d: 6 },
+    { t: 421, off: 1, top: 3, w: 6, d: 6 },
+    { t: 429.5, off: 0, top: 1.5, w: 6, d: 6 },
+    // ...then back down onto the path at 435 m
+  ];
+  const PLAT_THICK = 2.4;
+  const platTopMat = new THREE.MeshLambertMaterial({ color: '#a89d8a', emissive: '#2e2820' });
+  const platSideMat = new THREE.MeshLambertMaterial({ color: '#7d7364', emissive: '#221d17' });
+  const platforms = PLATFORM_LAYOUT.map(p => {
+    const z = -p.t, x = pathX(z) + p.off;
+    const g = new THREE.Group();
+    const block = new THREE.Mesh(new THREE.BoxGeometry(p.w - 0.2, PLAT_THICK, p.d - 0.2), platSideMat);
+    block.position.y = -PLAT_THICK / 2 - 0.15; block.castShadow = block.receiveShadow = true; g.add(block);
+    // flagstones on top
+    const nx = Math.round(p.w / 1.4), nz = Math.round(p.d / 1.4), cx = p.w / nx, cz = p.d / nz;
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(cx - 0.08, 0.3, cz - 0.08), platTopMat);
+      slab.position.set(-p.w / 2 + cx * (i + 0.5), -0.15 + (rnd() - 0.5) * 0.03, -p.d / 2 + cz * (j + 0.5));
+      slab.receiveShadow = true; g.add(slab);
+    }
+    g.position.set(x, p.top, z);
+    scene.add(g);
+    return { x, z, top: p.top, hx: p.w / 2, hz: p.d / 2 };
+  });
+  const insidePlat = (p, x, z, pad = 0) => Math.abs(x - p.x) < p.hx + pad && Math.abs(z - p.z) < p.hz + pad;
+  // the highest thing to stand on under (x, z) that isn't above feet height `fromY`
+  function groundAt(x, z, fromY) {
+    let g = -Infinity;
+    if (onPath(x, z) && fromY >= -0.05) g = 0;
+    for (const p of platforms) if (p.top > g && p.top <= fromY + 0.05 && insidePlat(p, x, z, -0.1)) g = p.top;
+    return g;
+  }
+
 
   // ---------- controls ----------
   const keys = {};
@@ -1655,8 +1702,17 @@ function buildWorld() {
     player.speed += (target - player.speed) * Math.min(1, dt * 30);   // reacts almost instantly
     if (moving) {
       const len = Math.hypot(mx, mz);
+      const ox = player.x, oz = player.z;
       player.x += mx / len * player.speed * dt;
       player.z += mz / len * player.speed * dt;
+      // bump into the side of a raised platform instead of walking through it
+      for (const p of platforms) {
+        if (player.y < p.top - 0.05 && player.y > p.top - PLAT_THICK - 1.8 && insidePlat(p, player.x, player.z, 0.3)) {
+          if (!insidePlat(p, player.x, oz, 0.3)) player.z = oz;
+          else if (!insidePlat(p, ox, player.z, 0.3)) player.x = ox;
+          else { player.x = ox; player.z = oz; }
+        }
+      }
       const want = Math.atan2(mx, mz);
       let diff = want - player.yaw;
       diff = Math.atan2(Math.sin(diff), Math.cos(diff));
@@ -1664,13 +1720,23 @@ function buildWorld() {
     }
 
     // jump (Space) and gravity
-    const onGround = player.y <= 0.001 && onPath(player.x, player.z) && !player.falling;
-    if (onGround && keys.Space) player.vy = 16;   // a big leap: about 5 m high
+    const ground = player.falling ? -Infinity : groundAt(player.x, player.z, player.y);
+    const onGround = player.y <= ground + 0.001;
+    // a little grace: you can still jump for a moment after running off an edge
+    player.coyote = onGround ? 0.15 : Math.max(0, (player.coyote || 0) - dt);
+    if ((onGround || player.coyote > 0) && player.vy <= 0 && !player.falling && keys.Space) {
+      player.vy = 16;   // a big leap: about 5 m high
+      player.coyote = 0;
+    }
     if (!onGround || player.vy > 0) {
+      const fromY = player.y;
       player.vy -= 24 * dt;
       player.y += player.vy * dt;
-      if (player.y <= 0 && onPath(player.x, player.z) && !player.falling) { player.y = 0; player.vy = 0; }
-      if (player.y < -0.6) player.falling = true;   // went over the edge or down the gap — no saving him now
+      if (!player.falling && player.vy <= 0) {     // land on the path or a platform
+        const g = groundAt(player.x, player.z, fromY);
+        if (player.y <= g) { player.y = g; player.vy = 0; }
+      }
+      if (player.y < -0.6) player.falling = true;   // went over the edge or down a hole — no saving him now
     }
     if (player.y < -45) {                            // back to the start of your level
       player.y = 0; player.vy = 0; player.falling = false; player.z = spawnZ(); player.x = pathX(player.z);
@@ -1690,7 +1756,7 @@ function buildWorld() {
     arms[0].elbow.rotation.x = -0.35 - swing * 0.3;
     arms[1].elbow.rotation.x = -0.35 - swing * 0.3;
     body.position.y = Math.abs(Math.cos(player.phase)) * 0.05 * swing + Math.sin(now / 600) * 0.008;
-    if (player.y > 0.05 || player.falling) {
+    if (player.falling || player.y > groundAt(player.x, player.z, player.y) + 0.05) {   // in the air
       legs[0].hip.rotation.x = -0.7; legs[1].hip.rotation.x = 0.2;
       legs[0].knee.rotation.x = 1.1; legs[1].knee.rotation.x = 0.6;
       arms[0].shoulder.rotation.x = arms[1].shoulder.rotation.x = -1.1;
