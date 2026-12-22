@@ -239,6 +239,8 @@
       <button class="lvlBtn" data-level="1">Level 2</button>
       <button class="lvlBtn" data-level="2">Level 3</button>
       <button class="lvlBtn" data-level="3">Level 4</button>
+      <button class="lvlBtn" data-level="4">Level 5</button>
+      <button class="lvlBtn" data-level="5">Level 6</button>
     </div>
     <button id="lpBack">Back</button>
   </div>
@@ -261,7 +263,7 @@
   </div>
   <button id="startGame">Play</button>
 </div>
-<div id="hint">W / &uarr; walk &nbsp;&middot;&nbsp; A D / &larr; &rarr; steer (don't fall off!) &nbsp;&middot;&nbsp; S / &darr; back &nbsp;&middot;&nbsp; Shift run &nbsp;&middot;&nbsp; Space jump &nbsp;&middot;&nbsp; V roll &nbsp;&middot;&nbsp; C climb up</div>
+<div id="hint">W / &uarr; walk &nbsp;&middot;&nbsp; A D / &larr; &rarr; steer (don't fall off!) &nbsp;&middot;&nbsp; S / &darr; back &nbsp;&middot;&nbsp; Shift run &nbsp;&middot;&nbsp; Space jump &nbsp;&middot;&nbsp; V roll &nbsp;&middot;&nbsp; C climb up &nbsp;&middot;&nbsp; hold B swing</div>
 <div id="climbMsg"></div>
 <div id="checkpointMsg">Level 2!</div>
 <div id="fader"></div>
@@ -1487,8 +1489,16 @@ function buildWorld() {
   // Level 2 (between gate 1 at 120 m and gate 2 at 300 m) is full of holes to jump: [near, far] in metres
   // Level 3 (after gate 2 at 300 m): a long hole crossed on just 2 side platforms (diagonal jumps),
   // then a long hole crossed on raised platforms
-  const GAPS = [[148, 155], [176, 184], [205, 215], [240, 248], [268, 277], [322, 359], [365, 410]];
-  const STRAIGHT = [316, 530];   // metres where the path runs perfectly straight
+  const GAPS = [[148, 155], [176, 184], [205, 215], [240, 248], [268, 277], [322, 359], [365, 410],
+    // Level 5 (after gate 4 at 525 m): a mix of everything
+    [562, 569], [580, 588],        // holes on a wavy path
+    [620, 650],                    // diagonal side platforms
+    [656, 690],                    // raised platforms
+    [800, 809],                    // one last hole on the wavy path
+    // Level 6 (after gate 5 at 840 m): swinging bars over the holes
+    [865, 886], [908, 962]];   // the last bar needs a great or perfect release
+  // metres where the path runs perfectly straight (so platforms line up)
+  const STRAIGHT = [[316, 530], [612, 750], [850, 1000]];
   function pathX(z) {
     const t = -z;
     let amp = smooth(20, 70, t);
@@ -1497,7 +1507,7 @@ function buildWorld() {
       amp *= 1 - 0.85 * Math.exp(-(((t - c) / w) ** 2));
     }
     // Levels 3 and 4 (platforms) are on a dead-straight path so everything lines up
-    amp *= 1 - smooth(STRAIGHT[0] - 20, STRAIGHT[0], t) * (1 - smooth(STRAIGHT[1], STRAIGHT[1] + 20, t));
+    for (const [a, b] of STRAIGHT) amp *= 1 - smooth(a - 20, a, t) * (1 - smooth(b, b + 20, t));
     return amp * (7 * Math.sin(t / 19) + 4 * Math.sin(t / 9.5 + 1.3) + 2 * Math.sin(t / 5.3 + 0.4));
   }
   const PATH_GLSL = `
@@ -1505,7 +1515,7 @@ function buildWorld() {
       float t = -z;
       float a = clamp((t - 20.0) / 50.0, 0.0, 1.0); a = a * a * (3.0 - 2.0 * a);
       ${GAPS.map(([n, f]) => `{ float g = (t - ${((n + f) / 2).toFixed(1)}) / ${((f - n) / 2 + 6).toFixed(1)}; a *= 1.0 - 0.85 * exp(-g * g); }`).join('\n      ')}
-      a *= 1.0 - smoothstep(${STRAIGHT[0] - 20}.0, ${STRAIGHT[0]}.0, t) * (1.0 - smoothstep(${STRAIGHT[1]}.0, ${STRAIGHT[1] + 20}.0, t));
+      ${STRAIGHT.map(([a, b]) => `a *= 1.0 - smoothstep(${a - 20}.0, ${a}.0, t) * (1.0 - smoothstep(${b}.0, ${b + 20}.0, t));`).join('\n      ')}
       return a * (7.0 * sin(t / 19.0) + 4.0 * sin(t / 9.5 + 1.3) + 2.0 * sin(t / 5.3 + 0.4));
     }
   `;
@@ -1600,7 +1610,7 @@ function buildWorld() {
   scene.add(kade);
 
   // ---------- checkpoints: stone archways along the path ----------
-  const CHECKPOINTS = [-120, -300, -425, -525];   // gate 3 starts Level 4 (climb-ups); gate 4 ends it
+  const CHECKPOINTS = [-120, -300, -425, -525, -840, -985];   // gate 3 starts Level 4 (climb-ups), gate 4 starts Level 5 (a mix of everything), gate 5 ends it
   const STONE = new THREE.MeshLambertMaterial({ color: '#c4b8a4', emissive: '#3a3226' });
   const archList = CHECKPOINTS.map(z => {
     const arch = new THREE.Group();
@@ -1678,6 +1688,17 @@ function buildWorld() {
     { t: 491, off: 0, top: 21.5, w: 7.2, d: 6, thick: 21.5, tower: true },  // the biggest climb-up (+6.5)
     { t: 500, off: 0, top: 18.5, w: 7.2, d: 6, thick: 18.5, tower: true },  // drop down
     // ...then jump down onto the path after the last tower
+
+    // Level 5: a mix of everything
+    { t: 628, off: -4.5, top: 0, w: 5.5, d: 10 },     // diagonal: left...
+    { t: 641, off: 4.5, top: 0, w: 5.5, d: 10 },      // ...then right
+    { t: 662, off: 0, top: 1.5, w: 6, d: 6 },         // raised platforms
+    { t: 671, off: 1.5, top: 3, w: 6, d: 6 },
+    { t: 683, off: -1, top: 1.5, w: 6, d: 6 },
+    { t: 705, off: 0, top: 6.5, w: 7.2, d: 6, thick: 6.5, tower: true },   // climb-up
+    { t: 714, off: 0, top: 9.5, w: 7.2, d: 6, thick: 9.5, tower: true },   // normal jump
+    { t: 723, off: 0, top: 16, w: 7.2, d: 6, thick: 16, tower: true },     // climb-up
+    { t: 732, off: 0, top: 12, w: 7.2, d: 6, thick: 12, tower: true },     // drop, then jump down to the path
   ];
   const PLAT_THICK = 2.4;
   const platTopMat = new THREE.MeshLambertMaterial({ color: '#a89d8a', emissive: '#2e2820' });
@@ -1702,8 +1723,97 @@ function buildWorld() {
   });
   // the stretch of path between the first and last tower: landing on it means you fell
   const towers = platforms.filter(p => p.tower);
-  const TOWER_ZONE = [Math.max(...towers.map(p => p.z + p.hz)), Math.min(...towers.map(p => p.z - p.hz))];
-  const inTowerZone = z => z < TOWER_ZONE[0] && z > TOWER_ZONE[1];
+  // group towers that stand close together; each group's stretch is a "fell between towers" zone
+  const towerZones = [];
+  for (const p of towers.slice().sort((a, b) => b.z - a.z)) {
+    const last = towerZones[towerZones.length - 1];
+    if (last && last[1] - (p.z + p.hz) < 6) last[1] = p.z - p.hz;
+    else towerZones.push([p.z + p.hz, p.z - p.hz]);
+  }
+  const inTowerZone = z => towerZones.some(([near, far]) => z < near && z > far);
+
+  // ---------- Level 6: swinging bars ----------
+  // Jump forward at a bar: once your hands are close, you have 0.5 s to grab it with B.
+  // Hold B to keep swinging: every swing gets bigger, getting you ready to let go.
+  // Let go of B on the front of the swing: there's a 0.2 s window, and the closer to the middle
+  // of it you let go, the better (and longer) the jump. Whether you make it depends on how far
+  // away the next platform is.
+  const BAR_T = [870, 914, 928, 942], BAR_Y = 5.5;
+  const SWING_L = 1.95;              // hands to feet
+  const SWING_MAX = 1.55;            // biggest swing, in radians (almost level with the bar)
+  const CATCH_WINDOW = 0.5;
+  const RELEASE_PHI = 1.0, RELEASE_WINDOW = 0.2;   // the best moment to let go, out at the front of the swing
+  const LAUNCH_VZ = 15, LAUNCH_VY = 9;               // a perfect jump; worse timing gives less
+  const barMetal = new THREE.MeshStandardMaterial({ color: '#d8dde2', metalness: 0.7, roughness: 0.25, envMapIntensity: 1.3 });
+  const bars = BAR_T.map(t => {
+    const z = -t, x = pathX(z);
+    const g = new THREE.Group();
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, HALF_W * 2 + 0.4, 14), barMetal);
+    bar.rotation.z = Math.PI / 2; bar.castShadow = true; g.add(bar);
+    for (const sx of [-1, 1]) {   // tall stone posts rising out of the haze
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.6, 40, 0.6), STONE);
+      post.position.set(sx * (HALF_W + 0.5), -20 + 0.6, 0); post.castShadow = true; g.add(post);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.25, 0.8), STONE);
+      cap.position.set(sx * (HALF_W + 0.5), 0.72, 0); g.add(cap);
+    }
+    g.position.set(x, BAR_Y, z);
+    scene.add(g);
+    return { x, z, y: BAR_Y, window: 0, done: false };
+  });
+  let bHeldAtStart = false;
+  function startSwing(b) {
+    // swing speed comes from how fast he was moving forward when he grabbed it
+    const fwd = -(player.lvz || 0) + (keys.KeyW || keys.ArrowUp ? player.speed : 0);
+    const dz = b.z - player.z;
+    player.swing = { b, phi: Math.atan2(dz, SWING_L) * 0.5, w: Math.max(1.2, Math.min(5, fwd / SWING_L)) };
+    player.vy = 0; player.lvz = 0; player.yaw = Math.PI;
+    flashClimb('Hold B!', 700);
+  }
+  function updateSwing(dt) {
+    const sw = player.swing, g = 24;
+    // pendulum, with a little push every swing so it keeps getting bigger
+    sw.w *= 1 + 0.9 * dt;
+    const eMax = g * SWING_L * (1 - Math.cos(SWING_MAX));
+    const e = 0.5 * (sw.w * SWING_L) ** 2 + g * SWING_L * (1 - Math.cos(sw.phi));
+    if (e > eMax) {   // cap the swing size
+      const ke = Math.max(0, eMax - g * SWING_L * (1 - Math.cos(sw.phi)));
+      sw.w = Math.sign(sw.w) * Math.sqrt(2 * ke) / SWING_L;
+    }
+    sw.w += -(g / SWING_L) * Math.sin(sw.phi) * dt;   // gravity after the cap, so it always swings back
+    sw.phi = Math.max(-SWING_MAX - 0.05, Math.min(SWING_MAX + 0.05, sw.phi + sw.w * dt));
+    const b = sw.b;
+    player.x = b.x + Math.max(-HALF_W + 0.5, Math.min(HALF_W - 0.5, player.x - b.x));
+    player.y = b.y - SWING_L * Math.cos(sw.phi);
+    player.z = b.z - SWING_L * Math.sin(sw.phi);
+    if (!(keys.KeyB)) {   // let go: how good the jump is depends on the timing
+      // how far from the middle of the 0.2 s window (0 = dead centre, 1 = edge of the window)
+      const off = sw.w > 0 ? (sw.phi - RELEASE_PHI) / (Math.abs(sw.w) * RELEASE_WINDOW / 2) : 9;
+      let power, text;
+      if (Math.abs(off) <= 0.3) { power = 1; text = 'Perfect jump!'; }
+      else if (Math.abs(off) <= 0.65) { power = 0.85; text = 'Great jump!'; }
+      else if (Math.abs(off) <= 1) { power = 0.7; text = 'Good jump'; }
+      else { power = 0.4; text = sw.w <= 0 ? 'Wrong way!' : off < 0 ? 'Too early!' : 'Too late!'; }
+      player.vy = LAUNCH_VY * power;
+      player.lvz = -LAUNCH_VZ * power;
+      b.done = true;
+      player.swing = null;
+      flashClimb(text, 1100);
+    }
+  }
+  function checkBars(dt) {
+    for (const b of bars) {
+      if (b.done) continue;
+      const hy = player.y + SWING_L;   // where his hands are
+      const near = Math.abs(player.z - b.z) < 1.3 && hy > b.y - 1.2 && hy < b.y + 2.6 && Math.abs(player.x - b.x) < HALF_W + 0.3;
+      if (b.window === 0 && near && player.y > 0.3) { b.window = CATCH_WINDOW; flashClimb('B!', 500); }
+      if (b.window > 0) {
+        if (keys.KeyB) { b.window = 0; startSwing(b); return; }
+        b.window -= dt;
+        if (b.window <= 0) { b.window = 0; b.done = true; }   // too slow: missed this bar
+      }
+    }
+  }
+  const resetBars = () => { for (const b of bars) { b.window = 0; b.done = false; } };
   // ---------- diving, rolling, hanging and climbing up ----------
   const DIVE = 0.32, SLIP = 0.22, HANG = 0.25, CLIMB = 0.5, ROLL = 0.4;
   const ROLL_EARLY = 0.07, ROLL_LATE = 0.03;   // the roll only works in a tiny window as he reaches the edge
@@ -1836,6 +1946,7 @@ function buildWorld() {
     player.speed += (target - player.speed) * Math.min(1, dt * 30);   // reacts almost instantly
     player.noGrab = Math.max(0, (player.noGrab || 0) - dt);
     if (player.climb) updateClimb(dt);
+    else if (player.swing) updateSwing(dt);
     else {
     if (moving) {
       const len = Math.hypot(mx, mz);
@@ -1872,10 +1983,12 @@ function buildWorld() {
       const fromY = player.y;
       player.vy -= 24 * dt;
       player.y += player.vy * dt;
+      player.z += (player.lvz || 0) * dt;   // flying off a swing
       if (!player.falling && player.vy <= 0) {     // land on the path or a platform
         const g = groundAt(player.x, player.z, fromY);
         if (player.y <= g) {
-          player.y = g; player.vy = 0;
+          player.y = g; player.vy = 0; player.lvz = 0;
+          if (g >= 0) resetBars();
           if (g === 0 && inTowerZone(player.z) && fromY > 0.3) {   // fell down between the towers
             flashClimb('Fell! Try again', 1200);
             player.y = -100;   // send him back to the start of the level
@@ -1884,10 +1997,11 @@ function buildWorld() {
       }
       if (player.y < -0.6) player.falling = true;   // went over the edge or down a hole — no saving him now
     }
+    if (!player.falling) checkBars(dt);
     }   // end of normal movement (not climbing)
     cPressed = false; vPressed = false;
     if (player.y < -45) {                            // back to the start of your level
-      player.y = 0; player.vy = 0; player.falling = false; player.climb = null; player.z = spawnZ(); player.x = pathX(player.z);
+      player.y = 0; player.vy = 0; player.falling = false; player.climb = null; player.swing = null; player.lvz = 0; resetBars(); player.z = spawnZ(); player.x = pathX(player.z);
       camPos.set(player.x, 3.4, player.z + 7); camLook.set(player.x, 1.4, player.z - 4);
     }
 
@@ -1912,6 +2026,16 @@ function buildWorld() {
     body.rotation.x = run && moving ? 0.1 : 0.02 * swing;
     body.position.z = 0;
     if (player.climb) climbPose();
+    kade.rotation.x = 0;
+    if (player.swing) {   // hanging from the bar by his hands, swinging round it
+      kade.rotation.x = player.swing.phi;
+      body.rotation.x = 0; body.position.y = 0;
+      arms[0].shoulder.rotation.x = arms[1].shoulder.rotation.x = -3.05;
+      arms[0].elbow.rotation.x = arms[1].elbow.rotation.x = 0;
+      const k = Math.sin(player.swing.phi) * 0.5;   // legs swing a little behind
+      legs[0].hip.rotation.x = legs[1].hip.rotation.x = -k;
+      legs[0].knee.rotation.x = legs[1].knee.rotation.x = 0.1;
+    }
     kade.position.set(player.x, player.y, player.z);
     kade.rotation.y = player.yaw;   // model faces +z; yaw π turns him to walk along -z
 

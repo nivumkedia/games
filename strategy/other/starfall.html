@@ -548,6 +548,24 @@ body {
 .lg-steps { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px 14px; margin-top: 10px; }
 .lg-step b { color: #ffcf4a; font-size: 14px; }
 .lg-step p { margin: 2px 0 0; font-size: 12.5px; line-height: 1.35; font-family: sans-serif; }
+#buildPaper { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; background: rgba(8, 10, 24, 0.7); }
+#buildPaper.show { display: flex; animation: tutPop 0.3s ease-out; }
+.bp-paper { width: min(620px, 94vw); padding: 18px 26px 12px; border-radius: 6px; background: #f4e8c8; color: #3a2414; border: 2px solid #8a6a3a; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); font-family: Georgia, serif; transform: rotate(-0.6deg); }
+.bp-paper .lg-close { color: #8a6a3a; }
+.bp-title { font-size: 22px; font-weight: bold; margin-bottom: 8px; } .bp-title span { font-size: 13px; color: #8a5a2a; font-style: italic; }
+.bp-step { margin: 6px 0; } .bp-step b { color: #6a2a1a; } .bp-step p { margin: 2px 0 0; font-size: 14px; line-height: 1.4; }
+.bp-ps { font-style: italic; font-size: 14px; margin-top: 10px; color: #6a4a2a; }
+#buildOn { position: fixed; left: 18px; top: 84px; z-index: 30; display: none; width: 330px; padding: 10px 12px; border-radius: 12px; background: rgba(14, 18, 34, 0.92); border: 2px solid #7fff9a; color: #fff; font: 13px sans-serif; }
+#buildOn.show { display: block; }
+.bo-title { font-weight: 900; letter-spacing: 0.1em; font-size: 12px; color: #9dffb0; margin-bottom: 6px; }
+.bo-row { padding: 3px 0; } .bo-k { display: inline-block; width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: 5px; background: #2a3a4a; color: #ffcf4a; font-weight: 900; margin-right: 4px; }
+.bo-tip { margin-top: 6px; font-size: 11.5px; color: #b8c8d8; line-height: 1.4; }
+#buildList { position: fixed; left: 18px; top: 84px; z-index: 25; display: none; width: 300px; padding: 8px 10px; border-radius: 12px; background: rgba(14, 18, 34, 0.85); border: 2px solid #c88a4a; color: #fff; font: 12px sans-serif; pointer-events: none; }
+#buildList.show { display: block; }
+#buildOn.show ~ #buildList { display: none; }
+.bl-title { font-weight: 900; letter-spacing: 0.08em; font-size: 11px; color: #ffcf8a; margin-bottom: 4px; }
+.bl-row { display: flex; align-items: center; gap: 6px; padding: 1px 0; color: #b8c0d0; } .bl-row.done { color: #9dffb0; font-weight: bold; }
+.bl-i svg { width: 20px; height: 20px; display: block; }
 .bk-x { position: absolute; top: 8px; right: 10px; background: none; border: none; color: #8a5a3a; font-size: 20px; cursor: pointer; }
 #masterBook { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; background: rgba(8, 10, 24, 0.75); }
 #masterBook.show { display: flex; animation: tutPop 0.3s ease-out; }
@@ -2295,6 +2313,7 @@ function stepSim(dt, t) {
     voidCheck(dt);
     storyPlanetCheck(dt);
     stepLaser(dt);
+    stepMasters(dt);
     if (sim.challenge && chal.dying && chal.boom) { stepDeath(dt, t); return; }
     if (sim.world === 'planet' && (sim.planet.onFoot || sim.planet.state !== 'fly')) { stepPlanet(dt, t); return; }
     const { ship, model, vel, spin, camera } = sim;
@@ -2769,7 +2788,7 @@ function updatePlanetPrompt() {
         if (P.talk || inv.open) setPrompt('');
         else if (npc) setPrompt(`Press <b>T</b> to talk to ${npc.name}`);
         else if (item || nearestTarget()) setPrompt([item && `Press <b>C</b> to collect: ${ITEMS[item.id].name}`, nearestTarget() && targetPrompt(nearestTarget())].filter(Boolean).join('<br>'));
-        else if (nearShip()) setPrompt('Press <b>E</b> to get in · <b>R</b> to get in and take off');
+        else if (nearShip()) setPrompt('Press <b>E</b> to get in · <b>R</b> to get in and take off' + (sim.laser && sim.laser.gift4 ? ' · <b>B</b> to build onto it' : ''));
         else if (inv.equip === 'lasergun') setPrompt('Laser gun: <b>S</b> to shoot (it breaks rocks, crystals and junk!)<br>The circles turn by themselves to suit what you aim at<br>Click a circle on the gun panel, then turn it with the arrow keys');
         else setPrompt('');
         return;
@@ -2795,6 +2814,8 @@ function planetKey(k) {
         }
         if (P.talk) { talkInput(k); return; }
         if (inv.open) { invKey(k); return; }
+        if (BO.open && buildOnKey(k)) return;
+        if (k === 'b' && sim.laser && sim.laser.gift4) { const t = buildOnTarget(); if (t) { openBuildOn(t); return; } }
         if (P.items) {   // you have an inventory here
             if (k === 'i') { openInv(); return; }
             if (k === 'c') { collectItem(); return; }
@@ -3679,6 +3700,8 @@ function workResult(sel, act, tool, tool2) {
     if (!tool && tool2) { tool = tool2; tool2 = null; }
     const T = tool && nm(tool), S = nm(sel), has = id => tool === id || tool2 === id;
     const need = what => ({ msg: `Drag ${what} into the box first, then ${act}`, fail: true });
+    const mw = masterWork(sel, act, tool, tool2);
+    if (mw) return mw;
     const lw = laserWork(sel, act, tool, tool2);
     if (lw) return lw;
     switch (act) {
@@ -3749,7 +3772,7 @@ function workResult(sel, act, tool, tool2) {
     }
 }
 
-const INV_SLOTS = 32;
+const INV_SLOTS = 40;
 const inv = { slots: [], pick: {}, cur: 0, open: false, work: null, fresh: null, equip: null };
 function invReset(list) { inv.slots = list.map(([id, count]) => ({ id, count })); inv.pick = {}; inv.cur = 0; inv.work = null; setEquip(null); }
 // equip: the item you hold, as a real 3D model sized to fit your glove.
@@ -3796,7 +3819,9 @@ function heldMesh(id) {
     const flag = (y) => { const f = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.28, 6, 1), PAPER); f.geometry.translate(0.2, 0, 0); f.position.set(0.03, y, 0); g.add(f); };
     const tool = true;   // most things are held by a handle
     let kind = tool;
-    if (laserHeld(id, put, M, QZ, GLOW)) kind = id === 'lasergun' || /^gf\d$|^gunbody$|^gbtrig$|^gunf\d$/.test(id) ? 'gun' : false;
+    const mk = masterHeld(id, put, M, handle, GLOW);
+    if (mk) kind = mk === 'tool' ? tool : mk;
+    else if (laserHeld(id, put, M, QZ, GLOW)) kind = id === 'lasergun' || /^gf\d$|^gunbody$|^gbtrig$|^gunf\d$/.test(id) ? 'gun' : false;
     else switch (id) {
         case 'stick': handle(0.9); put(new THREE.CylinderGeometry(0.02, 0.025, 0.22, 5), WOOD, 0.06, 0.45, 0, 0, 0, -0.7); break;
         case 'longstick': handle(1.5); break;
@@ -3980,6 +4005,7 @@ function drawSide() {
             + (s.id === 'kingmap' ? '<button class="wb-done" data-act="readmap">📜 <b>R</b> Read the map</button>' : '')
             + (s.id === 'lgdiagram' ? '<button class="wb-done" data-act="readdiagram">📐 <b>R</b> Read the diagram</button>' : '')
             + (s.id === 'masterbook' ? '<button class="wb-done" data-act="readbook">📖 <b>R</b> Read the book</button>' : '')
+            + (s.id === 'buildpaper' ? '<button class="wb-done" data-act="readpaper">📄 <b>R</b> Read the paper</button>' : '')
         : '<div class="side-empty">Click an item to see what it is</div>';
 }
 // picking: one more of the item each time (back to none after all of them), one less with a right-click
@@ -4034,6 +4060,7 @@ invSide.addEventListener('click', e => {
     else if (b.dataset.act === 'readmap') showKingMap();
     else if (b.dataset.act === 'readdiagram') showLaserDiagram();
     else if (b.dataset.act === 'readbook') showBook();
+    else if (b.dataset.act === 'readpaper') showPaper();
     else if (b.dataset.act === 'untool2') { inv.work.tool2 = null; drawSide(); }
     else if (b.dataset.act === 'done') { inv.work = null; invMsg(''); drawInv(); }
 });
@@ -4051,6 +4078,7 @@ function invKey(k) {
     else if (k === 'r' && !inv.work && inv.slots[inv.cur] && inv.slots[inv.cur].id === 'kingmap') showKingMap();
     else if (k === 'r' && !inv.work && inv.slots[inv.cur] && inv.slots[inv.cur].id === 'lgdiagram') showLaserDiagram();
     else if (k === 'r' && !inv.work && inv.slots[inv.cur] && inv.slots[inv.cur].id === 'masterbook') showBook();
+    else if (k === 'r' && !inv.work && inv.slots[inv.cur] && inv.slots[inv.cur].id === 'buildpaper') showPaper();
 }
 function invAction(a) {
     const pl = pickedList();
@@ -4079,6 +4107,7 @@ function doWork(act) {
     if (act === 'activate' && w.id === 'kingmap') { showKingMap(); return; }
     if (act === 'activate' && w.id === 'lgdiagram') { showLaserDiagram(); return; }
     if (act === 'activate' && w.id === 'masterbook') { showBook(); return; }
+    if (act === 'activate' && w.id === 'buildpaper') { showPaper(); return; }
     if (act === 'activate' && w.id === 'tablet') { closeInv(); openTablet(); return; }
     const r = workResult(w.id, act, w.tool, w.tool2);
     if (r.fail) { invMsg(r.msg, true); return; }
@@ -4167,7 +4196,8 @@ function worldAction(k) {
     P.swing = 0.42;
     debris(o, DEBRIS[o.kind] || 0x9a96a8, act === 'hit' ? 7 : 3);
     let drops = [], msg;
-    if (o.kind === 'rock') {
+    if (GIANTS[o.kind]) { const r = giantAction(o, tool); drops = r.drops; msg = r.msg; }
+    else if (o.kind === 'rock') {
         if (act === 'hit') {
             o.hp = (o.hp ?? 3) - (POWER[tool] || 1);
             if (o.hp <= 0) {
@@ -4494,7 +4524,7 @@ function enterKPlanet(i) {
         kp.P.meadow = !!kp.voidHome;
         kp.P.kingdomPlanet = kp.flat;
     }
-    if (['explore', 'voidplanet', 'tripm', 'lasergun'].includes(chal.kind) && !kp.P.items) { kp.P.items = []; kp.P.itemGroup = new THREE.Group(); kp.P.scene.add(kp.P.itemGroup); }
+    if (['explore', 'voidplanet', 'tripm', 'lasergun', 'buildall'].includes(chal.kind) && !kp.P.items) { kp.P.items = []; kp.P.itemGroup = new THREE.Group(); kp.P.scene.add(kp.P.itemGroup); }
     const P = kp.P;
     if (kp.planetM && !P.junk) { const prev = TER; TER = P.ter; buildJunkPlanet(P); TER = prev; }
     kp.enterDir = sim.ship.position.clone().sub(kp.pos).normalize();   // you'll come back out this side
@@ -5032,9 +5062,9 @@ function kingTalk() {
     ];
 }
 
-function stageCode() { return chal.kind === 'lasergun' ? '.1.5.1' : chal.kind === 'voidplanet' ? '.1.4.1' : chal.kind === 'robothand' ? '.1.3.1' : chal.kind === 'kingdom' ? '.1.2.1' : '.1.1.' + chal.stage; }
-function stageName() { return chal.kind === 'lasergun' ? 'The Laser Gun: Stage 1' : chal.kind === 'voidplanet' ? 'Save the Planet: Stage 1' : chal.kind === 'robothand' ? 'The Robot Hand: Stage 1' : chal.kind === 'kingdom' ? 'The Kingdom: Stage 1' : 'Asteroid Field: Stage ' + chal.stage; }
-function stageKey() { return chal.kind === 'lasergun' ? 'challenge-1.5.1' : chal.kind === 'voidplanet' ? 'challenge-1.4.1' : chal.kind === 'robothand' ? 'challenge-1.3.1' : chal.kind === 'kingdom' ? 'challenge-1.2.1' : 'challenge-1.1.' + chal.stage; }
+function stageCode() { return chal.kind === 'buildall' ? '.1.6.1' : chal.kind === 'lasergun' ? '.1.5.1' : chal.kind === 'voidplanet' ? '.1.4.1' : chal.kind === 'robothand' ? '.1.3.1' : chal.kind === 'kingdom' ? '.1.2.1' : '.1.1.' + chal.stage; }
+function stageName() { return chal.kind === 'buildall' ? 'The Weapons of the Masters: Stage 1' : chal.kind === 'lasergun' ? 'The Laser Gun: Stage 1' : chal.kind === 'voidplanet' ? 'Save the Planet: Stage 1' : chal.kind === 'robothand' ? 'The Robot Hand: Stage 1' : chal.kind === 'kingdom' ? 'The Kingdom: Stage 1' : 'Asteroid Field: Stage ' + chal.stage; }
+function stageKey() { return chal.kind === 'buildall' ? 'challenge-1.6.1' : chal.kind === 'lasergun' ? 'challenge-1.5.1' : chal.kind === 'voidplanet' ? 'challenge-1.4.1' : chal.kind === 'robothand' ? 'challenge-1.3.1' : chal.kind === 'kingdom' ? 'challenge-1.2.1' : 'challenge-1.1.' + chal.stage; }
 
 // take everything planet-related off the screen
 function clearPlanetHud() {
@@ -6302,7 +6332,7 @@ function buildJunkPlanet(P) {
 }
 // on the story planets after Save the Planet: the village is still there, and Planet-M is full of parts
 function storyPlanetCheck(dt) {
-    if (!sim || sim.world !== 'planet' || !sim.system || !['tripm', 'lasergun'].includes(chal.kind)) return;
+    if (!sim || sim.world !== 'planet' || !sim.system || !['tripm', 'lasergun', 'buildall'].includes(chal.kind)) return;
     const P = sim.planet, kp = sim.system.planets[P.index];
     if (!kp || kp.P !== P) return;
     if (kp.voidHome) { if (!P.village) buildVillage(P, kp); if (!P.locked) stepVillage(P, dt); }
@@ -6565,6 +6595,11 @@ function stepWorkshop(P, dt) {
 // ----- what Tigo says -----
 function tigoTalk() {
     const L = sim.laser = sim.laser || {};
+    if (L.allDone) return [{ who: 'Tigo', text: ['All eight weapons of the Masters... I still can\'t believe it!', 'You can build onto anything now. Try it!', 'Planet C58 is waiting for you. The trainers will be amazed.'][(tigoTalk.n = ((tigoTalk.n ?? -1) + 1)) % 3] }];
+    if (L.room) return [{ who: 'Tigo', text: ['Read the book closely! The Common Items pages come first for a reason.', 'The giant rocks give you lots at a time. Keep hitting them!', 'Stuck? Polish a crystal on something rough and hard. A Sharpened Crystal cuts almost anything!', 'Steel needs a strong hammer. Fold it three times!', 'Hardwood merged with hardwood is very thick. Carve it with something very sharp.'][(tigoTalk.h = ((tigoTalk.h ?? -1) + 1)) % 5] }];
+    if (L.gift4) return shipCannonsOn() >= 2 ? [{ who: 'Tigo', text: 'Look at that! Two laser cannons on your ship, and bolted on tight.' }, { who: 'Tigo', text: 'You are a natural at building onto things.' }, { act: () => { endTalk(); startBuildChallenge(); } }]
+        : [{ who: 'Tigo', text: ['Put both cannons on your ship\'s wings first, then I will take you to my Materials Room. Read my paper (I, click it, R)!', 'First make Mount Plates: thick metal, flattened with a strong hammer, with bolt holes drilled in it.', 'Walk up to your ship and press B. Then a hammer in hand, and the numbers!'][(tigoTalk.h = ((tigoTalk.h ?? -1) + 1)) % 3] }];
+    if (L.book) return [{ who: 'Tigo', text: 'Oh! One more thing...' }, { act: () => { endTalk(); giveGift4(); } }];
     if (L.done && L.gift && !L.book) return [{ who: 'Tigo', text: 'Ah, I almost forgot!' }, { act: () => { endTalk(); giveBook(); } }];
     if (L.done && L.gift) return [{ who: 'Tigo', text: ['Read the book! Start with the Common Items pages.', 'Planet C58 is marked on your Star Tablet. Press M to see it.', 'The trainers on Planet C58 are tough. But so are you!', 'That gun is yours now. Take good care of it!'][(tigoTalk.n = ((tigoTalk.n ?? -1) + 1)) % 4] }];
     // Tigo's gift: 1) you keep the laser gun, 2) he marks Planet C58 (the home of the trainers) on your tablet
@@ -6738,7 +6773,7 @@ addEventListener('keydown', e => {   // while the diagram is open, keys only clo
 //  Intro, then a Common Items page for each section (anything used in more than one design
 //  there, and how to make it), then each weapon: using it, learning about it, creating it.
 // ============================================================
-const BKC = { core: 'Energy Core', tube: 'Metal Tube', sc: 'Sharpened Crystal', thick: 'Thick Metal', steel: 'Steel', mp: 'Metal Piece', handle: 'Handle', hilt: 'Hilt', trig: 'Trigger', btn: 'Button', barrel: 'Barrel', lens: 'Lens', gear: 'Gear', wire: 'Wire' };
+const BKC = { core: 'Energy Core', tube: 'Metal Cylinder', sc: 'Sharpened Crystal', thick: 'Thick Metal', steel: 'Steel', mp: 'Metal Piece', handle: 'Handle', hilt: 'Hilt', trig: 'Trigger', btn: 'Button', barrel: 'Metal Tube', lens: 'Lens', gear: 'Gear', wire: 'Wire' };
 const cm = k => `<span class="bk-c">${BKC[k]}</span>`;   // a common item (see the Common Items page)
 const BOOK_COMMON = {
     core:  ['Crystals, merged into one. Then it needs to be activated.'],
@@ -6746,14 +6781,14 @@ const BOOK_COMMON = {
     btn:   [`Three ${cm('mp')}s, merged.`],
     trig:  [`A ${cm('btn')}, and flint shaped into a thin rod with something that can grip it tight. Build the button and the rod together.`],
     tube:  ['Metal, shaped round with a hammer.'],
-    barrel:[`A ${cm('tube')}, with a hole drilled through it with something harder than metal.`],
+    barrel:[`A ${cm('tube')}, with a hole drilled through it with something harder than metal. It is a barrel, and it can hold things inside.`],
     sc:    ['A crystal, polished on something rough and hard until it comes to a sharp point. It is harder than metal.'],
     thick: ['Metal, merged with metal.'],
-    gear:  [`A ${cm('mp')}, shaped round. Then teeth are cut around it with the ${cm('sc')}.`],
+    gear:  [`A ${cm('mp')}, shaped round with a hammer. Then teeth are cut around it with the ${cm('sc')}.`],
     wire:  [`A ${cm('mp')}, hammered thin. Then it is bent (or coiled) with something that can grip it tight.`],
     lens:  ['A quartzite piece (scraped off a quartzite rock), polished with something very hard until it is clear.'],
     handle:[`Hardwood, merged with hardwood. Then carved into a round handle with the ${cm('sc')}.`],
-    hilt:  [`Hardwood, merged with hardwood. Then carved into a cross-guard with the ${cm('sc')}, with a hole cut in the middle for the blade.`],
+    hilt:  [`Hardwood, merged with hardwood. Then cut into a cross-guard with the ${cm('sc')}, and a hole drilled in the middle for the blade.`],
     steel: [`${cm('thick')}, merged with a flint piece. Then hit 3 times with a strong hammer to fold it. The flint makes it much harder.`]
 };
 const COMPRESSOR = ['Compressor', 'Squeezes the energy so tight that it bursts when it strikes: the EOS part.', `Merge metal with metal, and shape it flat with a strong hammer into a Metal Plate. Make 2. Shape each plate into a cone with a hammer. Build the 2 cones together, narrow ends facing each other, with a coiled ${cm('wire')} between them.`];
@@ -6765,12 +6800,12 @@ const BOOK_GUNS = [
       ['8-Hole Barrel', 'The 8 bullets come out of its 8 holes.', `A ${cm('tube')}, drilled 8 times in an octagon with the ${cm('sc')}.`],
       ['Trigger', 'Fires it.', `A ${cm('trig')}.`],
       ['5 Mode Chips', 'Each chip holds one mode.', `Each starts as a crystal flattened with a hammer: a Crystal Plate. <b>Normal:</b> just the plate. <b>Spinning:</b> the plate + a ${cm('gear')}. <b>Focus:</b> the plate + a ${cm('lens')}. <b>Wave:</b> the plate + a ${cm('wire')} bent wavy. <b>Split:</b> the plate cut in half with the ${cm('sc')}, then merged back together with a crystal piece.`],
-      ['Switcher', 'Picks which mode chip the bullets go through.', `Metal shaped round with a hammer, with 5 slots cut in it by the ${cm('sc')}. A ${cm('btn')} on top makes it click.`]],
+      ['Switcher', 'Picks which mode chip the bullets go through.', `A ${cm('tube')}, with 5 slots cut in it by the ${cm('sc')}. A ${cm('btn')} on top makes it click.`]],
      'Build the 2 Energy Cores together: the Twin Core. Build the button and the flint rod: the Trigger. Make the Switcher and the 5 Mode Chips. Build the Twin Core and the Trigger together. Build the Mode Chips and the Switcher together with the 8-Hole Barrel. Then put the two parts together.'],
     ['Plasma Core EOS Machine Gun',
      'A machine gun. Hold the trigger and it fires shot after shot, really fast. <b>EOS</b> means <b>Explode On Strike</b>: every shot blows up when it hits something.',
      [['3 Energy Cores', 'Most of the power for the Plasma Core.', `Three ${cm('core')}s.`],
-      ['Speed Chamber', 'Makes it a machine gun: it feeds the shots out one after another, really fast.', `A ${cm('tube')} with 3 ${cm('gear')}s attached inside it, so they spin. A coiled ${cm('wire')} wrapped around the outside keeps them spinning fast.`],
+      ['Speed Chamber', 'Makes it a machine gun: it feeds the shots out one after another, really fast.', `A ${cm('barrel')} with 3 ${cm('gear')}s built inside it, so they spin. A coiled ${cm('wire')} wrapped around the outside keeps them spinning fast.`],
       ['Trigger', 'Fires it.', `A ${cm('trig')}.`],
       ['1 more Energy Core', 'Activated separately. It turns the 3 cores into plasma.', `One ${cm('core')}, activated on its own.`],
       COMPRESSOR,
@@ -6778,7 +6813,7 @@ const BOOK_GUNS = [
      'Build the 3 Energy Cores and the separate Energy Core together: the Plasma Core. Build it with the Speed Chamber. Then build that with the Trigger. Build the Compressor and the Barrel together. Then put the two parts together.'],
     ['2PS 12-Projectile Octagon Shooter with SMB2',
      'It shoots <b>12 stone bullets</b> at once. <b>2PS</b> means <b>2 per side</b>: 2 bullets on each straight side of the octagon (top, bottom, left and right, not the diagonals), and a 2×2 square in the middle. <b>SMB2</b> means <b>Stone Master Bullet 2</b>: little stone bullets, sharpened on each end.',
-     [['12 Stone Master Bullets (SMB2)', 'What it shoots.', 'A stone, cut into a little bullet with a crystal. Then both ends are sharpened with a crystal. Make 12.'],
+     [['12 Stone Master Bullets (SMB2)', 'What it shoots.', 'A stone, cut into little bullets with a crystal (3 from each stone). Then both ends are scraped sharp with a crystal. Make 12.'],
       ['Trigger', 'Fires it.', `A ${cm('trig')}.`],
       ['12-Hole Barrel', 'Holds the 12 bullets in the 2PS pattern.', `A ${cm('tube')}, with 12 holes drilled in it by the ${cm('sc')}: 2 on each straight side of the octagon and a 2×2 in the middle.`],
       ['Metal Energy Core', 'Its energy pushes the stone bullets out hard.', `${cm('thick')} (metal merged with metal). Then it needs to be activated.`]],
@@ -6812,7 +6847,7 @@ const BOOK_BLADES = [
      'A round shield made of <b>2 layers of Fuserock</b> fused together. Fuserock is quartzite, metal and flint melted into one, so it is hard like quartzite, tough like metal and sharp-edged like flint. The Energy Core on the back makes a glowing barrier across the front, so it blocks lasers, bullets and blasts, even EOS explosions. If it cracks, the energy slowly fuses it back together.',
      [['2 Fuserock', 'The 2 layers of the shield.', 'A quartzite chunk, metal and flint, merged. Make 2.'],
       ['Shield Face', 'Blocks.', 'The 2 Fuserock, built together into a double layer. Then shaped round with a strong hammer.'],
-      ['Steel Rim', 'Keeps the edge from chipping.', `${cm('steel')}, shaped into a ring with a hammer.`],
+      ['Steel Rim', 'Keeps the edge from chipping.', `${cm('steel')}, shaped into a ring with something that can grip it tight.`],
       ['Grip', 'What you hold.', `A ${cm('handle')}.`],
       ['Energy Core', 'Makes the barrier, and fuses cracks back together.', `A ${cm('core')}.`]],
      'Build the Shield Face and the Steel Rim together. Build the Grip and the Energy Core together. Then put the two parts together.']
@@ -6888,6 +6923,7 @@ async function giveBook() {
     saveGame('tigo-book');
     sfx('ding');
     toast('masterbook', 'Tigo gave you The Weapons of the Masters! Open your inventory (I), click the book and press R to read it.');
+    if (!sim.laser.gift4) { await wait(2200); if (sim.running) giveGift4(); }
 }
 
 // ----- using the laser gun -----
@@ -7024,7 +7060,7 @@ function laserDamage(o, b, dmg) {
         redrock: ['ironrock', 'ironrock', 'stone'],
         junk: o.big ? ['metal', 'metal', 'metal'] : ['metal', 'metal'],
         giantcrystal: Array(8).fill('crystal')
-    }[o.kind] || [];
+    }[o.kind] || (GIANTS[o.kind] ? Array(8).fill(GIANTS[o.kind].drop) : []);
     if (o.kind === 'junk' && o.left != null && o.left <= 0) drops.length = 0;   // (already picked clean)
     breakTarget(o);
     drops.forEach((id, i) => dropItem(id, o, i, drops.length));
@@ -7097,6 +7133,622 @@ function stepLaser(dt) {
         return true;
     });
 }
+const ITEM_INFO_BEFORE_MASTERS = Object.assign({}, ITEMS);
+// ============================================================
+//  Challenge .1.6.1: The Weapons of the Masters
+//  Tigo's gift, part 4: he teaches you to build onto things (and gives you a paper with how to),
+//  plus 2 Ship Laser Cannons for your ship. Then he takes you to his big Materials Room
+//  (open ground with poles holding up a roof), full of way more than you need, and you
+//  build all 8 weapons from the book.
+// ============================================================
+const MW = {   // little icon helpers
+    met: (x, y, w, h, r = 2, c = '#a8b4c8') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${c}" stroke="#3c4458" stroke-width="2"/>`,
+    core: (cx, cy, r) => `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#0c2a3a" stroke="#7ff8ff" stroke-width="1.6"/><circle cx="${cx}" cy="${cy}" r="${r * 0.55}" fill="#7fe8ff"/>`,
+    wood: (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="#5a3418" stroke="#2a160a" stroke-width="2"/>`,
+    steel: (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="1.5" fill="#cfd8e6" stroke="#4a5468" stroke-width="2"/><path d="M${x + 3} ${y + 3} L${x + w - 3} ${y + h - 3}" stroke="#ffffff" stroke-width="1"/>`,
+    bullet: (x, y) => `<path d="M${x - 5} ${y} L${x - 2} ${y - 2.5} L${x + 2} ${y - 2.5} L${x + 5} ${y} L${x + 2} ${y + 2.5} L${x - 2} ${y + 2.5} Z" fill="#9a96a8" stroke="#3c3948" stroke-width="1.2"/>`,
+    chip: (c, extra = '') => `<rect x="8" y="10" width="24" height="20" rx="2" fill="#bff4ff" fill-opacity="0.85" stroke="#1a6f8a" stroke-width="2"/><path d="M11 13 L16 13" stroke="#fff" stroke-width="1.4"/><circle cx="20" cy="20" r="4" fill="${c}"/>` + extra,
+    holes: (n) => { let s = '<rect x="5" y="9" width="30" height="22" rx="4" fill="#a8b4c8" stroke="#3c4458" stroke-width="2"/>';
+        const p = [[13, 13], [27, 13], [13, 27], [27, 27], [9, 20], [31, 20], [20, 13], [20, 27], [17, 18], [23, 18], [17, 23], [23, 23]];
+        for (let k = 0; k < n; k++) s += `<circle cx="${p[k][0]}" cy="${p[k][1]}" r="1.8" fill="#1e2230"/>`; return s; }
+};
+Object.assign(ITEMS, {
+    sharpcrystal: { name: 'Sharpened Crystal', svg: '<path d="M20 2 L27 16 L23 37 L17 37 L13 16 Z" fill="#7fe8ff" stroke="#1a6f8a" stroke-width="2" stroke-linejoin="round"/><path d="M20 2 L20 30" stroke="#fff" stroke-width="1.2"/><path d="M17 6 L23 6" stroke="#ffcf4a" stroke-width="1.4"/>' },
+    thickmetal:   { name: 'Thick Metal', svg: MW.met(5, 10, 30, 20, 3) + '<path d="M5 20 H35" stroke="#3c4458" stroke-width="1.2"/>' },
+    mcore:        { name: 'Metal Energy Core', svg: MW.met(6, 9, 28, 22, 4) + MW.core(20, 20, 7) },
+    mplate:       { name: 'Metal Plate', svg: '<path d="M4 26 L14 14 L36 14 L26 26 Z" fill="#a8b4c8" stroke="#3c4458" stroke-width="2" stroke-linejoin="round"/>' },
+    cone:         { name: 'Metal Cone', svg: '<path d="M6 12 L34 20 L6 28 Z" fill="#a8b4c8" stroke="#3c4458" stroke-width="2" stroke-linejoin="round"/>' },
+    mount:        { name: 'Mount Plate', svg: '<path d="M4 26 L14 14 L36 14 L26 26 Z" fill="#7a8498" stroke="#2a3040" stroke-width="2" stroke-linejoin="round"/>' + [[13, 22], [27, 22], [18, 16.5], [30, 16.5]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.7" fill="#1e2230"/>`).join('') },
+    compressor:   { name: 'Compressor', svg: '<path d="M3 12 L18 20 L3 28 Z M37 12 L22 20 L37 28 Z" fill="#a8b4c8" stroke="#3c4458" stroke-width="2" stroke-linejoin="round"/><path d="M17 20 q1 -4 2 0 q1 4 2 0" stroke="#ffcf4a" stroke-width="2" fill="none"/>' },
+    strip:        { name: 'Thin Metal Strip', svg: '<path d="M5 30 L33 10" stroke="#3c4458" stroke-width="5" stroke-linecap="round"/><path d="M5 30 L33 10" stroke="#c8d0dc" stroke-width="2.5" stroke-linecap="round"/>' },
+    wire:         { name: 'Wire', svg: '<path d="M4 20 q4 -10 8 0 t8 0 t8 0 t8 0" stroke="#3c4458" stroke-width="4" fill="none"/><path d="M4 20 q4 -10 8 0 t8 0 t8 0 t8 0" stroke="#e8c070" stroke-width="2" fill="none"/>' },
+    mdisc:        { name: 'Metal Disc', svg: '<circle cx="20" cy="20" r="12" fill="#a8b4c8" stroke="#3c4458" stroke-width="2"/>' },
+    gear:         { name: 'Gear', svg: '<circle cx="20" cy="20" r="10" fill="#a8b4c8" stroke="#3c4458" stroke-width="2"/>' + Array.from({ length: 8 }, (_, k) => { const a = k / 8 * Math.PI * 2; return `<rect x="${20 + Math.cos(a) * 12 - 2.5}" y="${20 + Math.sin(a) * 12 - 2.5}" width="5" height="5" fill="#a8b4c8" stroke="#3c4458" stroke-width="1.4" transform="rotate(${k * 45} ${20 + Math.cos(a) * 12} ${20 + Math.sin(a) * 12})"/>`; }).join('') + '<circle cx="20" cy="20" r="3" fill="#1e2230"/>' },
+    cplate:       { name: 'Crystal Plate (Normal Chip)', svg: MW.chip('#ffffff') },
+    cplatehalf:   { name: 'Half Crystal Plate', svg: '<rect x="12" y="10" width="14" height="20" rx="2" fill="#bff4ff" fill-opacity="0.85" stroke="#1a6f8a" stroke-width="2"/>' },
+    chipspin:     { name: 'Spinning Mode Chip', svg: MW.chip('#c88aff', '<path d="M14 20 A6 6 0 1 1 20 26" stroke="#5a2a8a" stroke-width="1.6" fill="none"/>') },
+    chipfocus:    { name: 'Focus Mode Chip', svg: MW.chip('#ffcf4a', '<path d="M10 14 L20 20 L10 26 M30 14 L20 20 L30 26" stroke="#8a6a10" stroke-width="1.3" fill="none"/>') },
+    chipwave:     { name: 'Wave Mode Chip', svg: MW.chip('#6ae07a', '<path d="M10 24 q3 -6 6 0 t6 0 t6 0" stroke="#2a7a3a" stroke-width="1.6" fill="none"/>') },
+    chipsplit:    { name: 'Split Mode Chip', svg: MW.chip('#ff6a5a', '<path d="M20 10 V30" stroke="#8a2a2a" stroke-width="1.4"/>') },
+    dial:         { name: 'Switcher Dial', svg: '<circle cx="20" cy="20" r="14" fill="#a8b4c8" stroke="#3c4458" stroke-width="2"/>' + [0, 1, 2, 3, 4].map(k => { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; return `<rect x="${20 + Math.cos(a) * 9 - 2}" y="${20 + Math.sin(a) * 9 - 2}" width="4" height="4" fill="#1e2230"/>`; }).join('') },
+    switcher:     { name: 'Switcher', svg: '<circle cx="20" cy="22" r="14" fill="#a8b4c8" stroke="#3c4458" stroke-width="2"/>' + [0, 1, 2, 3, 4].map(k => { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; return `<rect x="${20 + Math.cos(a) * 9 - 2}" y="${22 + Math.sin(a) * 9 - 2}" width="4" height="4" fill="#1e2230"/>`; }).join('') + '<ellipse cx="20" cy="22" rx="5" ry="3.5" fill="#d8e0ec" stroke="#3c4458" stroke-width="1.6"/>' },
+    barrel8:      { name: '8-Hole Barrel', svg: MW.holes(8) },
+    barrel12:     { name: '12-Hole Barrel', svg: MW.holes(12) },
+    twincore:     { name: 'Twin Core', svg: MW.core(13, 20, 8) + MW.core(27, 20, 8) },
+    triplecore:   { name: 'Triple Energy Core', svg: MW.core(12, 25, 7) + MW.core(28, 25, 7) + MW.core(20, 12, 7) },
+    plasmacore:   { name: 'Plasma Core', svg: '<circle cx="20" cy="20" r="16" fill="#3a0c4a" stroke="#ff7af0" stroke-width="2"/>' + MW.core(13, 24, 5) + MW.core(27, 24, 5) + MW.core(20, 12, 5) + '<circle cx="20" cy="21" r="3.5" fill="#ff9af0"/>' },
+    tubegears:    { name: 'Metal Tube + 3 Gears', svg: ITEMS.tube.svg + '<circle cx="14" cy="20" r="3" fill="#ffcf4a"/><circle cx="20" cy="20" r="3" fill="#ffcf4a"/><circle cx="26" cy="20" r="3" fill="#ffcf4a"/>' },
+    speedch:      { name: 'Speed Chamber', svg: ITEMS.tube.svg + '<path d="M9 12 V28 M14 12 V28 M19 12 V28 M24 12 V28 M29 12 V28" stroke="#e8c070" stroke-width="1.6"/>' },
+    swa:          { name: 'Twin Core + Trigger', svg: MW.core(13, 16, 7) + MW.core(27, 16, 7) + '<path d="M16 26 L13 37" stroke="#2a2a38" stroke-width="3.5" stroke-linecap="round"/><circle cx="20" cy="28" r="2.6" fill="#e8433a"/>' },
+    swfull:       { name: 'Switcher + 5 Chips', svg: '<circle cx="20" cy="20" r="14" fill="#a8b4c8" stroke="#3c4458" stroke-width="2"/>' + ['#ffffff', '#c88aff', '#ffcf4a', '#6ae07a', '#ff6a5a'].map((c, k) => { const a = -Math.PI / 2 + k * Math.PI * 2 / 5; return `<rect x="${20 + Math.cos(a) * 9 - 2.5}" y="${20 + Math.sin(a) * 9 - 2.5}" width="5" height="5" fill="${c}" stroke="#1e2230" stroke-width="0.8"/>`; }).join('') },
+    swbar:        { name: 'Switcher + Barrel', svg: MW.holes(8) + '<circle cx="34" cy="8" r="6" fill="#a8b4c8" stroke="#3c4458" stroke-width="1.6"/>' },
+    switchgun:    { name: 'Energy Bullet Modulation Switcher Gun', svg: '<rect x="3" y="14" width="18" height="12" rx="3" fill="#3a4a6a" stroke="#1e2230" stroke-width="2"/>' + MW.core(9, 20, 4) + '<rect x="20" y="13" width="16" height="14" rx="3" fill="#a8b4c8" stroke="#1e2230" stroke-width="2"/>' + [0, 1, 2, 3, 4, 5, 6, 7].map(k => { const a = k / 8 * Math.PI * 2; return `<circle cx="${30 + Math.cos(a) * 4}" cy="${20 + Math.sin(a) * 4}" r="1.1" fill="#7fe8ff"/>`; }).join('') + '<circle cx="16" cy="11" r="4" fill="#ffcf4a" stroke="#1e2230" stroke-width="1.4"/><path d="M8 26 L6 36" stroke="#2a2a38" stroke-width="3.5" stroke-linecap="round"/>' },
+    mga:          { name: 'Plasma Core + Speed Chamber + Trigger', svg: '<circle cx="12" cy="18" r="9" fill="#3a0c4a" stroke="#ff7af0" stroke-width="2"/><rect x="18" y="13" width="18" height="10" rx="2" fill="#a8b4c8" stroke="#3c4458" stroke-width="2"/><path d="M12 27 L10 37" stroke="#2a2a38" stroke-width="3.5" stroke-linecap="round"/>' },
+    mgcore:       { name: 'Plasma Core + Speed Chamber', svg: '<circle cx="12" cy="20" r="9" fill="#3a0c4a" stroke="#ff7af0" stroke-width="2"/><rect x="18" y="15" width="18" height="10" rx="2" fill="#a8b4c8" stroke="#3c4458" stroke-width="2"/>' },
+    mgb:          { name: 'Compressor + Barrel', svg: '<path d="M3 13 L13 20 L3 27 Z M22 13 L12 20 L22 27 Z" fill="#a8b4c8" stroke="#3c4458" stroke-width="1.6"/><rect x="21" y="16" width="16" height="8" rx="2" fill="#a8b4c8" stroke="#3c4458" stroke-width="2"/>' },
+    eosmg:        { name: 'Plasma Core EOS Machine Gun', svg: '<circle cx="10" cy="19" r="8" fill="#3a0c4a" stroke="#ff7af0" stroke-width="2"/><circle cx="10" cy="19" r="3" fill="#ff9af0"/><rect x="17" y="14" width="13" height="10" rx="2" fill="#a8b4c8" stroke="#1e2230" stroke-width="2"/><rect x="29" y="16" width="9" height="6" rx="1" fill="#7a8498" stroke="#1e2230" stroke-width="1.6"/><path d="M36 13 l3 -3 M37 19 h3 M36 25 l3 3" stroke="#ff8a3d" stroke-width="1.6"/><path d="M11 27 L9 37" stroke="#2a2a38" stroke-width="3.5" stroke-linecap="round"/>' },
+    sbullet3:     { name: '3 Stone Bullets (blunt)', svg: '<rect x="8" y="9" width="10" height="6" rx="3" fill="#9a96a8" stroke="#3c3948" stroke-width="1.4"/><rect x="20" y="17" width="10" height="6" rx="3" fill="#9a96a8" stroke="#3c3948" stroke-width="1.4"/><rect x="10" y="25" width="10" height="6" rx="3" fill="#9a96a8" stroke="#3c3948" stroke-width="1.4"/>' },
+    sbullet3h:    { name: '3 Stone Bullets (one end sharp)', svg: '<path d="M8 9 h8 l4 3 -4 3 h-8 Z M20 17 h8 l4 3 -4 3 h-8 Z M10 25 h8 l4 3 -4 3 h-8 Z" fill="#9a96a8" stroke="#3c3948" stroke-width="1.4"/>' },
+    smb2:         { name: 'Stone Master Bullet (SMB2)', svg: MW.bullet(14, 14) + MW.bullet(26, 26) },
+    osa:          { name: 'Trigger + Metal Energy Core', svg: MW.met(8, 6, 24, 18, 4) + MW.core(20, 15, 5) + '<path d="M16 24 L13 36" stroke="#2a2a38" stroke-width="3.5" stroke-linecap="round"/>' },
+    osb:          { name: 'Loaded 12-Hole Barrel', svg: MW.holes(12).replace(/#1e2230/g, '#9a96a8') },
+    octoshooter:  { name: '2PS 12-Projectile Octagon Shooter', svg: MW.met(3, 12, 14, 14, 3) + MW.core(10, 19, 4) + '<path d="M19 9 L27 6 L35 9 L38 17 L38 25 L35 32 L27 35 L19 32 L16 25 L16 17 Z" fill="#a8b4c8" stroke="#1e2230" stroke-width="2"/>' + [[23, 12], [31, 12], [23, 30], [31, 30], [19, 18], [19, 24], [35, 18], [35, 24], [25, 19], [29, 19], [25, 23], [29, 23]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.4" fill="#5a5668"/>`).join('') + '<path d="M9 26 L7 37" stroke="#2a2a38" stroke-width="3.5" stroke-linecap="round"/>' },
+    thickwood:    { name: 'Thick Hardwood', svg: MW.wood(4, 10, 32, 20) + '<path d="M4 20 H36" stroke="#2a160a" stroke-width="1.2"/>' },
+    whandle:      { name: 'Handle', svg: '<path d="M10 32 L30 8" stroke="#2a160a" stroke-width="9" stroke-linecap="round"/><path d="M10 32 L30 8" stroke="#5a3418" stroke-width="6" stroke-linecap="round"/><path d="M14 27 l3 2 M18 22 l3 2 M22 17 l3 2" stroke="#2a160a" stroke-width="1.2"/>' },
+    crossguard:   { name: 'Cross-Guard', svg: MW.wood(4, 16, 32, 8) },
+    hilt:         { name: 'Hilt', svg: MW.wood(4, 16, 32, 8) + '<rect x="17" y="17.5" width="6" height="5" fill="#1a0c04"/>' },
+    hh:           { name: 'Handle + Hilt', svg: MW.wood(6, 8, 28, 7) + '<path d="M20 15 L20 36" stroke="#2a160a" stroke-width="8" stroke-linecap="round"/><path d="M20 15 L20 36" stroke="#5a3418" stroke-width="5" stroke-linecap="round"/>' },
+    steel0:       { name: 'Unfolded Steel', svg: MW.met(5, 10, 30, 20, 3, '#8a94a8') + '<path d="M10 16 l4 3 -3 4 M24 14 l3 5 -2 4" stroke="#3a3a4a" stroke-width="1.6" fill="none"/>' },
+    steel1:       { name: 'Steel (folded once)', svg: MW.met(6, 11, 28, 18, 3, '#a4aec0') + '<path d="M6 20 H34" stroke="#4a5468" stroke-width="1.4"/>' },
+    steel2:       { name: 'Steel (folded twice)', svg: MW.met(7, 12, 26, 16, 3, '#bcc6d6') + '<path d="M7 17 H33 M7 23 H33" stroke="#4a5468" stroke-width="1.2"/>' },
+    steel:        { name: 'Steel', svg: MW.steel(6, 12, 28, 16) },
+    bladeraw:     { name: 'Rough Steel Blade', svg: '<path d="M6 34 L30 6 L35 6 L35 11 L10 36 Z" fill="#a4aec0" stroke="#4a5468" stroke-width="2" stroke-linejoin="round"/>' },
+    steelblade:   { name: 'Steel Blade', svg: '<path d="M6 34 L31 5 L36 4 L35 9 L10 36 Z" fill="#dfe8f4" stroke="#4a5468" stroke-width="2" stroke-linejoin="round"/><path d="M9 33 L33 7" stroke="#fff" stroke-width="1.2"/>' },
+    psb:          { name: 'Steel Blade + Triple Core', svg: '<path d="M12 28 L31 5 L36 4 L35 9 L16 31 Z" fill="#dfe8f4" stroke="#4a5468" stroke-width="2" stroke-linejoin="round"/>' + MW.core(9, 31, 6) },
+    plasmasword:  { name: 'Plasma Sword', svg: '<path d="M14 26 L32 4 L37 3 L36 8 L18 29 Z" fill="#ff8af0" fill-opacity="0.5" stroke="#ff4ae0" stroke-width="3" stroke-linejoin="round"/><path d="M15 26 L33 5" stroke="#fff" stroke-width="1.6"/><path d="M9 21 L21 33" stroke="#5a3418" stroke-width="4.5" stroke-linecap="round"/><path d="M12 30 L5 37" stroke="#5a3418" stroke-width="5" stroke-linecap="round"/>' + MW.core(15, 27, 3) },
+    dsteel0:      { name: 'Unfolded Small Steel', svg: MW.met(10, 13, 20, 14, 3, '#8a94a8') },
+    dsteel1:      { name: 'Small Steel (folded once)', svg: MW.met(11, 14, 18, 12, 3, '#a4aec0') },
+    dsteel2:      { name: 'Small Steel (folded twice)', svg: MW.met(11, 14, 18, 12, 3, '#bcc6d6') },
+    dsteel:       { name: 'Small Steel', svg: MW.steel(11, 14, 18, 12) },
+    daggerraw:    { name: 'Rough Dagger Blade', svg: '<path d="M10 30 L26 12 L31 12 L31 17 L14 33 Z" fill="#a4aec0" stroke="#4a5468" stroke-width="2" stroke-linejoin="round"/>' },
+    daggerblade:  { name: 'Dagger Blade', svg: '<path d="M10 30 L27 11 L32 10 L31 15 L14 33 Z" fill="#dfe8f4" stroke="#4a5468" stroke-width="2" stroke-linejoin="round"/><path d="M12 30 L29 12" stroke="#fff" stroke-width="1.1"/>' },
+    dga:          { name: 'Handle + Hilt + Core', svg: ITEMS.hh ? '' : '' },
+    dgb:          { name: 'Dagger Blade + Core', svg: '<path d="M14 26 L28 11 L33 10 L32 15 L18 30 Z" fill="#dfe8f4" stroke="#4a5468" stroke-width="2" stroke-linejoin="round"/>' + MW.core(11, 30, 6) },
+    wavedagger:   { name: 'Wavelength Energy Dagger', svg: '<path d="M17 23 L29 10 L34 9 L33 14 L21 26 Z" fill="#dfe8f4" stroke="#4a5468" stroke-width="2" stroke-linejoin="round"/><path d="M19 18 q3 -2 4 -5 M24 24 q3 -1 5 -4" stroke="#7fe8ff" stroke-width="1.6" fill="none"/><path d="M12 19 L22 29" stroke="#5a3418" stroke-width="4" stroke-linecap="round"/><path d="M15 26 L7 34" stroke="#5a3418" stroke-width="5" stroke-linecap="round"/>' + MW.core(20, 22, 2.6) + MW.core(6, 35, 3) },
+    steelhead:    { name: 'Steel Hammer Head', svg: MW.steel(5, 12, 30, 16) + '<rect x="17" y="12" width="6" height="16" fill="#1e2230" opacity="0.4"/>' },
+    eha:          { name: 'Handle + Compressor', svg: '<path d="M20 14 L20 37" stroke="#2a160a" stroke-width="8" stroke-linecap="round"/><path d="M20 14 L20 37" stroke="#5a3418" stroke-width="5" stroke-linecap="round"/><path d="M10 4 L20 10 L10 16 Z M30 4 L20 10 L30 16 Z" fill="#a8b4c8" stroke="#3c4458" stroke-width="1.6"/>' },
+    ehb:          { name: 'Hammer Head + Core', svg: MW.steel(5, 12, 30, 16) + MW.core(20, 20, 5) },
+    eoshammer:    { name: 'EOS Hammer', svg: MW.steel(4, 4, 32, 15) + MW.core(20, 11.5, 4.5) + '<path d="M2 6 l-1 -3 M38 6 l1 -3 M2 17 l-1 3 M38 17 l1 3" stroke="#ff8a3d" stroke-width="1.6"/><path d="M20 19 L20 37" stroke="#2a160a" stroke-width="7" stroke-linecap="round"/><path d="M20 19 L20 37" stroke="#5a3418" stroke-width="4.5" stroke-linecap="round"/>' },
+    fuserock:     { name: 'Fuserock', svg: '<path d="M6 27 L10 12 L22 7 L33 13 L34 27 L22 33 Z" fill="#c8a0a8" stroke="#4a3448" stroke-width="2" stroke-linejoin="round"/><path d="M12 15 L18 22 L14 29 M24 12 L28 22" stroke="#a8b4c8" stroke-width="2"/><path d="M20 24 L26 28" stroke="#2a2a38" stroke-width="2.2"/>' },
+    fuse2:        { name: 'Double Fuserock', svg: '<path d="M4 22 L9 10 L22 6 L34 10 L36 22 L22 26 Z" fill="#c8a0a8" stroke="#4a3448" stroke-width="2"/><path d="M4 28 L9 18 L22 14 L34 18 L36 28 L22 34 Z" fill="#b08890" stroke="#4a3448" stroke-width="2"/>' },
+    shieldface:   { name: 'Shield Face', svg: '<circle cx="20" cy="20" r="15" fill="#c8a0a8" stroke="#4a3448" stroke-width="2"/><circle cx="20" cy="20" r="10" fill="none" stroke="#b08890" stroke-width="2"/>' },
+    steelrim:     { name: 'Steel Rim', svg: '<circle cx="20" cy="20" r="14" fill="none" stroke="#4a5468" stroke-width="7"/><circle cx="20" cy="20" r="14" fill="none" stroke="#dfe8f4" stroke-width="4"/>' },
+    fsa:          { name: 'Shield Face + Rim', svg: '<circle cx="20" cy="20" r="15" fill="#c8a0a8" stroke="#dfe8f4" stroke-width="4"/><circle cx="20" cy="20" r="15" fill="none" stroke="#4a5468" stroke-width="1.2"/>' },
+    fsb:          { name: 'Grip + Core', svg: '<path d="M10 30 L28 12" stroke="#2a160a" stroke-width="8" stroke-linecap="round"/><path d="M10 30 L28 12" stroke="#5a3418" stroke-width="5" stroke-linecap="round"/>' + MW.core(30, 10, 6) },
+    fuseshield:   { name: 'Fuserock 2 Shield', svg: '<circle cx="20" cy="20" r="17" fill="#7fe8ff" fill-opacity="0.35"/><circle cx="20" cy="20" r="14" fill="#c8a0a8" stroke="#dfe8f4" stroke-width="4"/><circle cx="20" cy="20" r="14" fill="none" stroke="#4a5468" stroke-width="1.2"/><path d="M13 14 L20 20 L16 27 M24 12 L27 21" stroke="#a8b4c8" stroke-width="1.8"/>' + MW.core(20, 20, 3.5) },
+    buildpaper:   { name: 'Tigo\'s Paper: Building Onto Things', svg: '<rect x="9" y="5" width="22" height="30" rx="1.5" fill="#f4e8c8" stroke="#8a6a3a" stroke-width="2"/><path d="M13 11 H27 M13 15 H25 M13 19 H27" stroke="#6a4a2a" stroke-width="1.4"/><rect x="14" y="24" width="12" height="6" fill="#7a8498" stroke="#2a3040" stroke-width="1.2"/><circle cx="16.5" cy="27" r="1" fill="#1e2230"/><circle cx="23.5" cy="27" r="1" fill="#1e2230"/>' },
+    shipcannon:   { name: 'Ship Laser Cannon', svg: '<rect x="4" y="15" width="26" height="10" rx="3" fill="#5a6478" stroke="#1e2230" stroke-width="2"/><rect x="28" y="17" width="9" height="6" fill="#a8b4c8" stroke="#1e2230" stroke-width="1.6"/><circle cx="12" cy="20" r="3" fill="#ff5050"/><rect x="8" y="25" width="12" height="5" fill="#7a8498" stroke="#1e2230" stroke-width="1.4"/>' }
+});
+ITEMS.dga.svg = ITEMS.hh.svg + MW.core(20, 30, 5);
+// the 5 mode chips go into the Switcher in any order ('swm<mask>' remembers which are in)
+const SW_CHIPS = ['cplate', 'chipspin', 'chipfocus', 'chipwave', 'chipsplit'], SW_NAMES = ['Normal', 'Spinning', 'Focus', 'Wave', 'Split'];
+const SWM = m => m === 0 ? 'switcher' : m === 31 ? 'swfull' : 'swm' + m;
+for (let m = 1; m < 31; m++) {
+    const on = SW_NAMES.filter((_, i) => m & (1 << i));
+    ITEMS['swm' + m] = { name: `Switcher + ${on.length} Chip${on.length > 1 ? 's' : ''}`, svg: ITEMS.switcher.svg };
+}
+// the 12 bullets load into the barrel a few at a time ('bl<n>')
+for (let n = 1; n < 12; n++) ITEMS['bl' + n] = { name: `12-Hole Barrel (${n} of 12 loaded)`, svg: MW.holes(12) };
+// drilling the holes, one at a time ('cylh<n>')
+for (let n = 1; n < 12; n++) if (n !== 8) ITEMS['cylh' + n] = { name: `Metal Cylinder (${n} hole${n > 1 ? 's' : ''})`, svg: MW.holes(n) };
+const MASTER_WEAPONS = ['switchgun', 'eosmg', 'octoshooter', 'lasergun', 'plasmasword', 'wavedagger', 'eoshammer', 'fuseshield'];
+Object.assign(ITEM_INFO, {
+    sharpcrystal: 'A crystal polished to a sharp point. It\'s harder than metal: it can drill, cut, carve and scrape metal, wood and crystal. Put it in the tool box.',
+    thickmetal: 'Metal merged with metal. Activate it for a Metal Energy Core. Shape it flat with a strong hammer for a Metal Plate. Merge it with flint to start making Steel.',
+    mcore: 'A Metal Energy Core. Its energy pushes stone bullets out hard (for the Octagon Shooter).',
+    mplate: 'A flat Metal Plate. Shape it with a hammer into a cone, or drill bolt holes in it for a Mount Plate.',
+    cone: 'A Metal Cone. Two of them with a coiled wire in between make a Compressor.',
+    mount: 'A Mount Plate with bolt holes. Use it to build onto things (read Tigo\'s paper)!',
+    compressor: 'Squeezes energy so tight that it bursts when it strikes: the EOS part. (EOS Machine Gun and EOS Hammer)',
+    strip: 'A thin strip of metal. Shape it with something that can grip it tight to make a Wire.',
+    wire: 'A Wire. It can be bent wavy (Wave Mode Chip) or coiled (Speed Chamber, Compressor).',
+    mdisc: 'A round Metal Disc. Cut teeth around it with the Sharpened Crystal for a Gear.',
+    gear: 'A tiny Gear (Spinning Mode Chip, and 3 go in the Speed Chamber).',
+    cplate: 'A crystal flattened with a hammer. It is also the Normal Mode Chip. Build it with a gear, a lens or a wire for the other chips, or cut it in half for the Split chip.',
+    cplatehalf: 'Half a Crystal Plate. Merge 2 halves with a crystal piece for the Split Mode Chip.',
+    chipspin: 'Spinning mode: the octagon spins, so the bullets come out at weird angles.', chipfocus: 'Focus mode: all 8 bullets hit the same spot.',
+    chipwave: 'Wave mode: the bullets wiggle like a snake.', chipsplit: 'Split mode: every bullet splits in 2 halfway there.',
+    dial: 'A dial with 5 slots. Build it with a button so it clicks: the Switcher.',
+    switcher: 'The Switcher. Build the 5 Mode Chips into it (any order), then with the 8-Hole Barrel.',
+    barrel8: 'A barrel with 8 holes in an octagon. Drill it 4 more times for the 12-Hole Barrel.',
+    barrel12: 'A barrel with 12 holes in the 2PS pattern. Build it with the 12 Stone Master Bullets to load it.',
+    twincore: '2 Energy Cores built together (Switcher Gun).', triplecore: '3 Energy Cores built together. Build it with one more for the Plasma Core, or with a Steel Blade for the Plasma Sword.',
+    plasmacore: 'The Plasma Core: 3 Energy Cores and one separate one, built together.',
+    tubegears: 'A Metal Tube with 3 gears inside. Build it with a Wire to finish the Speed Chamber.', speedch: 'The Speed Chamber: it makes it a machine gun!',
+    sbullet3: 'Three blunt stone bullets. Scrape them with a crystal to sharpen the ends.', sbullet3h: 'One end is sharp. Scrape them with a crystal again for the other end.',
+    smb2: 'Stone Master Bullets (SMB2): little stone bullets, sharp on each end. The Octagon Shooter needs 12.',
+    thickwood: 'Hardwood merged with hardwood. Carve it (Shape) with the Sharpened Crystal for a Handle, or Cut it for a Cross-Guard.',
+    whandle: 'A Handle (Plasma Sword, Dagger, EOS Hammer, and the grip of the Shield).', crossguard: 'Drill a hole in the middle with the Sharpened Crystal for the Hilt.',
+    hilt: 'A Hilt. It keeps your hand safe.', hh: 'A Handle and a Hilt, built together.',
+    steel0: 'Thick Metal and flint, merged. Hit it 3 times with a strong hammer to fold it into Steel.', steel1: 'Hit it again with a strong hammer!', steel2: 'One more hit with a strong hammer!',
+    steel: 'Steel! Shape it with the Sharpened Crystal for a blade, with a hammer for a hammer head, or with something that grips tight for a rim.',
+    bladeraw: 'Scrape the edges with the Sharpened Crystal to sharpen it.', steelblade: 'A sharp Steel Blade.',
+    dsteel0: 'A metal piece and flint, merged. Hit it 3 times with a strong hammer to fold it.', dsteel1: 'Hit it again with a strong hammer!', dsteel2: 'One more hit with a strong hammer!',
+    dsteel: 'Small Steel. Shape it with the Sharpened Crystal into a short blade.', daggerraw: 'Scrape the edges with the Sharpened Crystal to sharpen it.', daggerblade: 'A short, sharp Dagger Blade.',
+    steelhead: 'A Steel Hammer Head.', fuserock: 'Quartzite, metal and flint, merged into one.', fuse2: 'Two Fuserock built together. Shape it round with a strong hammer.',
+    shieldface: 'The Shield Face.', steelrim: 'A Steel Rim, to keep the shield\'s edge from chipping.',
+    switchgun: 'A master gun: 8 energy bullets at once in an octagon, with 5 modes.', eosmg: 'A master gun: a machine gun whose shots Explode On Strike.',
+    octoshooter: 'A master gun: 12 stone bullets at once, 2 per side of the octagon and a 2×2 in the middle.', plasmasword: 'A blade: steel wrapped in glowing plasma.',
+    wavedagger: 'A blade: a quick dagger with an energy wave between its 2 cores.', eoshammer: 'A close range weapon: a steel hammer that explodes on strike.',
+    fuseshield: 'A shield: 2 layers of Fuserock with an energy barrier.',
+    buildpaper: 'Tigo\'s paper on how to build onto things. Press R (or Activate it) to read it.',
+    shipcannon: 'A Ship Laser Cannon from Tigo. Put it on a mount on your ship (read Tigo\'s paper). Fly and press F to fire!'
+});
+for (const id of ['mga', 'mgcore', 'mgb', 'swa', 'swfull', 'swbar', 'osa', 'osb', 'dga', 'dgb', 'eha', 'ehb', 'psb', 'fsa', 'fsb']) ITEM_INFO[id] = 'Part of a weapon in the book, coming together! Check "Putting it together" on its page.';
+for (let m = 1; m < 31; m++) ITEM_INFO['swm' + m] = `The Switcher with ${SW_NAMES.filter((_, i) => m & (1 << i)).join(', ')} in it. Still to go: ${SW_NAMES.filter((_, i) => !(m & (1 << i))).join(', ')}.`;
+for (let n = 1; n < 12; n++) ITEM_INFO['bl' + n] = `${n} of the 12 Stone Master Bullets are loaded. Build it with ${12 - n} more.`;
+for (let n = 1; n < 12; n++) if (n !== 8) ITEM_INFO['cylh' + n] = `Keep drilling with the Sharpened Crystal! (${n < 8 ? 8 - n + ' more for the 8-Hole Barrel' : 12 - n + ' more for the 12-Hole Barrel'})`;
+Object.assign(MERGES, sortKeys({
+    'metal+metal': 'thickmetal', 'flint+thickmetal': 'steel0', 'flint+mpiece': 'dsteel0', 'hardwood+hardwood': 'thickwood',
+    'cpiece+cplatehalf+cplatehalf': 'chipsplit', 'flint+metal+qchunk': 'fuserock'
+}));
+Object.assign(BUILDS, sortKeys({
+    'cone+cone+wire': 'compressor', 'cplate+gear': 'chipspin', 'cplate+lens': 'chipfocus', 'cplate+wire': 'chipwave', 'button+dial': 'switcher',
+    'lcore+lcore': 'twincore', 'lcore+lcore+lcore': 'triplecore', 'lcore+lcore+lcore+lcore': 'plasmacore', 'lcore+triplecore': 'plasmacore',
+    'gear+gear+gear+tube': 'tubegears', 'tubegears+wire': 'speedch', 'gear+gear+gear+tube+wire': 'speedch',
+    'twincore+trigger': 'swa', 'barrel8+swfull': 'swbar', 'swa+swbar': 'switchgun',
+    'plasmacore+speedch': 'mgcore', 'mgcore+trigger': 'mga', 'compressor+tube': 'mgb', 'mga+mgb': 'eosmg',
+    'mcore+trigger': 'osa', 'osa+osb': 'octoshooter',
+    'hilt+whandle': 'hh', 'steelblade+triplecore': 'psb', 'hh+psb': 'plasmasword',
+    'hh+lcore': 'dga', 'daggerblade+lcore': 'dgb', 'dga+dgb': 'wavedagger',
+    'compressor+whandle': 'eha', 'lcore+steelhead': 'ehb', 'eha+ehb': 'eoshammer',
+    'fuserock+fuserock': 'fuse2', 'shieldface+steelrim': 'fsa', 'lcore+whandle': 'fsb', 'fsa+fsb': 'fuseshield'
+}));
+for (let m = 0; m < 31; m++) for (let add = 1; add < 32; add++) if (!(add & m)) {
+    const chips = SW_CHIPS.filter((_, i) => add & (1 << i));
+    BUILDS[recipeKey([SWM(m), ...chips])] = SWM(m | add);
+    if ((m | add) === 31) BUILDS[recipeKey([SWM(m), ...chips, 'barrel8'])] = 'swbar';   // (all at once, with the barrel)
+}
+for (let have = 0; have < 12; have++) for (let n = 1; have + n <= 12; n++) BUILDS[recipeKey([have ? 'bl' + have : 'barrel12', ...Array(n).fill('smb2')])] = have + n === 12 ? 'osb' : 'bl' + (have + n);
+SHARP.push('sharpcrystal'); HARD.push('sharpcrystal', 'thickmetal', 'steel', 'mplate', 'steelhead', 'thickwood', 'whandle', 'shipcannon');
+// the Work actions for the weapons in the book (checked before everything else)
+function masterWork(sel, act, tool, tool2) {
+    const has = id => tool === id || tool2 === id, SC = has('sharpcrystal'), anyHammer = has('hammer') || has('smithhammer');
+    const strong = what => ({ msg: `It's too tough for that. ${what}`, fail: true });
+    if (act === 'polish' && sel === 'crystal' && (has('qchunk') || has('qblock') || has('flint') || has('stone') || has('bigstone')))
+        return { out: ['sharpcrystal'], msg: 'Scritch, scritch... You polish the crystal on the rough stone until it comes to a sharp point: Sharpened Crystal!' };
+    if (act === 'activate' && sel === 'thickmetal') return { out: ['mcore'], msg: 'Vrrrmmm... The thick metal starts to glow and hum: Metal Energy Core!' };
+    if (act === 'shape') {
+        if (sel === 'thickmetal') return has('smithhammer') ? { out: ['mplate'], msg: 'CLANG! CLANG! You hammer it flat: Metal Plate!' } : strong('Shape it with a strong hammer.');
+        if (sel === 'mplate') return anyHammer ? { out: ['cone'], msg: 'Bonk, bonk, bonk... You hammer it around into a Metal Cone!' } : strong('Shape it with a hammer.');
+        if (sel === 'mpiece' && anyHammer) return { out: ['mdisc'], msg: 'Tap, tap, tap... You hammer the piece round: Metal Disc!' };
+        if (sel === 'strip') return has('tongs') ? { out: ['wire'], msg: 'You bend and coil the strip with the tongs: Wire!' } : { msg: 'It needs something that can grip it tight to bend it.', fail: true };
+        if (sel === 'crystal' && anyHammer) return { out: ['cplate'], msg: 'Tink, tink, tink... You tap the crystal flat: Crystal Plate! (It\'s also the Normal Mode Chip.)' };
+        if (sel === 'thickwood') return SC ? { out: ['whandle'], msg: 'You carve the hardwood round with the Sharpened Crystal: Handle!' } : strong('Carve it with something harder and sharper.');
+        if (sel === 'steel') {
+            if (has('tongs')) return { out: ['steelrim'], msg: 'You bend the steel around with the tongs into a ring: Steel Rim!' };
+            if (SC) return { out: ['bladeraw'], msg: 'Zzzrrt! You carve the steel into the shape of a blade: Rough Steel Blade!' };
+            if (anyHammer) return { out: ['steelhead'], msg: 'CLANG! You chip the steel into a block: Steel Hammer Head!' };
+            return strong('Shape it with the Sharpened Crystal, a hammer, or something that can grip it.');
+        }
+        if (sel === 'dsteel') return SC ? { out: ['daggerraw'], msg: 'You carve the small steel into a short blade: Rough Dagger Blade!' } : strong('Shape it with the Sharpened Crystal.');
+        if (sel === 'fuse2') return has('smithhammer') ? { out: ['shieldface'], msg: 'CLANG! CLANG! CLANG! You hammer the double Fuserock round: Shield Face!' } : strong('Shape it with a strong hammer.');
+    }
+    if (act === 'hit') {
+        if (sel === 'mpiece' && anyHammer) return { out: ['strip'], msg: 'Bang, bang! You hammer the piece thin: Thin Metal Strip!' };
+        const fold = { steel0: 'steel1', steel1: 'steel2', steel2: 'steel', dsteel0: 'dsteel1', dsteel1: 'dsteel2', dsteel2: 'dsteel' }[sel];
+        if (fold) {
+            if (!has('smithhammer')) return strong('It needs a strong hammer.');
+            const done = fold === 'steel' || fold === 'dsteel';
+            return { out: [fold], msg: done ? `CLANG! The last fold: ${nm(fold)}!` : 'CLANG! You fold the hot metal over. Hit it again!' };
+        }
+    }
+    if (act === 'scrape' && SC) {
+        if (sel === 'bladeraw') return { out: ['steelblade'], msg: 'Shhhing! You scrape the edges sharp: Steel Blade!' };
+        if (sel === 'daggerraw') return { out: ['daggerblade'], msg: 'Shhhing! You scrape the edges sharp: Dagger Blade!' };
+    }
+    if (act === 'scrape' && (has('crystal') || SC)) {
+        if (sel === 'sbullet3') return { out: ['sbullet3h'], msg: 'Scrape, scrape, scrape: one end of each bullet is sharp now!' };
+        if (sel === 'sbullet3h') return { out: ['smb2', 'smb2', 'smb2'], msg: 'Scrape, scrape, scrape: 3 Stone Master Bullets (SMB2), sharp on each end!' };
+    }
+    if (act === 'cut') {
+        if (sel === 'stone' && (has('crystal') || SC)) return { out: ['sbullet3'], msg: 'Zzt, zzt! The crystal cuts the stone into 3 little bullets!' };
+        if (sel === 'mdisc') return SC ? { out: ['gear'], msg: 'Zzt, zzt, zzt! You cut teeth all around the disc: Gear!' } : strong('Cut the teeth with something harder than metal and very sharp.');
+        if (sel === 'cplate') return SC ? { out: ['cplatehalf', 'cplatehalf'], msg: 'Tssk! The Sharpened Crystal cuts the plate in half!' } : strong('Cut it with the Sharpened Crystal.');
+        if (sel === 'cylinder' && SC) return { out: ['dial'], msg: 'Zzt x5! You cut 5 slots in the metal: Switcher Dial!' };
+        if (sel === 'thickwood') return SC ? { out: ['crossguard'], msg: 'You carve the hardwood into a cross shape: Cross-Guard!' } : strong('Carve it with the Sharpened Crystal.');
+    }
+    if (act === 'drill') {
+        if (sel === 'crossguard') return SC ? { out: ['hilt'], msg: 'Zzzrrr! A hole through the middle, for the blade: Hilt!' } : strong('Drill it with the Sharpened Crystal.');
+        if (sel === 'mplate' && (SC || has('crystal'))) return { out: ['mount'], msg: 'Zzzrrr x4! Bolt holes in every corner: Mount Plate!' };
+        const hn = sel === 'cylinder' ? 0 : sel === 'barrel8' ? 8 : /^cylh\d+$/.test(sel) ? +sel.slice(4) : -1;
+        if (hn >= 0 && SC) {
+            const n = hn + 1, out = n === 8 ? 'barrel8' : n === 12 ? 'barrel12' : 'cylh' + n;
+            return { out: [out], msg: n === 8 ? 'Zzzrrr! The 8th hole: 8-Hole Barrel! (Drill it 4 more times for the 12-Hole Barrel.)' : n === 12 ? 'Zzzrrr! The 12th hole: 12-Hole Barrel!' : `Zzzrrr! Hole ${n}. Keep going!` };
+        }
+    }
+    return null;
+}
+// ----- reading Tigo's paper -----
+const PAPER_STEPS = [
+    ['Make a mount', 'Merge metal with metal (Thick Metal). Shape it flat with a strong hammer (Metal Plate). Then drill bolt holes in it with a crystal: a <b>Mount Plate</b>.'],
+    ['Find a spot', 'Walk up to something you want to build onto: your ship, a rock, anything! Press <b>B</b>. Glowing spots show where things can go.'],
+    ['Attach the mount', 'Have a Mount Plate with you and a hammer in your hand. Press the spot\'s number 3 times to hit the mount on.'],
+    ['Put something on it', 'Hold the thing you want to put on (equip it, <b>E</b>), and press the mount\'s number.'],
+    ['Take it off', 'Hammer in hand, press the number again: you get your thing back (then the mount, if you press it again).']
+];
+function showPaper() {
+    let el = document.getElementById('buildPaper');
+    if (!el) {
+        el = document.createElement('div'); el.id = 'buildPaper';
+        el.innerHTML = `<div class="bp-paper"><div class="bp-title">How to Build Onto Things <span>· by Tigo</span></div>`
+            + PAPER_STEPS.map(([a, b], i) => `<div class="bp-step"><b>${i + 1}. ${a}</b><p>${b}</p></div>`).join('')
+            + '<p class="bp-ps">P.S. Put the 2 Ship Laser Cannons on your ship\'s wings. Then fly and press <b>F</b> to fire them!</p><div class="lg-close">Press <b>Esc</b> or click to close</div></div>';
+        el.addEventListener('click', () => el.classList.remove('show'));
+        document.body.appendChild(el);
+    }
+    el.classList.add('show');
+}
+addEventListener('keydown', e => {
+    const el = document.getElementById('buildPaper');
+    if (!el || !el.classList.contains('show')) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (['Escape', 'r', 'R', 'Enter', ' '].includes(e.key)) el.classList.remove('show');
+}, true);
+
+// ============================================================
+//  Building onto things: mounts on your ship (5 spots) or on top of anything you can hit
+// ============================================================
+const SHIP_SPOTS = [['Nose', 0, 0.32, -2.25], ['Left Wing', -1.55, 0.16, 0.35], ['Right Wing', 1.55, 0.16, 0.35], ['Top', 0, 0.46, 0.75], ['Back', 0, 0.22, 1.75]];
+const BO = { open: false, target: null };
+function buildOnTarget() {
+    const P = sim.planet;
+    if (nearShip()) return { kind: 'ship', name: 'your ship' };
+    const o = nearestTarget();
+    if (o) return { kind: 'thing', o, name: 'the ' + TARGETS[o.kind].name.toLowerCase() };
+    return null;
+}
+function boSpots(t) {
+    if (t.kind === 'ship') { sim.shipMounts = sim.shipMounts || SHIP_SPOTS.map(() => ({ hits: 0, mount: false, item: null, mesh: null })); return sim.shipMounts; }
+    t.o.mounts = t.o.mounts || [{ hits: 0, mount: false, item: null, mesh: null }];
+    return t.o.mounts;
+}
+function boSpotPos(t, i) { return t.kind === 'ship' ? SHIP_SPOTS[i].slice(1) : [0, (t.o.r || 1) * 0.9 + 0.2, 0]; }
+function boParent(t) { return t.kind === 'ship' ? sim.model : t.o.obj; }
+function openBuildOn(t) {
+    BO.open = true; BO.target = t;
+    // glowing markers
+    const spots = boSpots(t), par = boParent(t);
+    BO.marks = spots.map((s, i) => {
+        const m = new THREE.Mesh(new THREE.SphereGeometry(t.kind === 'ship' ? 0.22 : 0.4, 12, 10), new THREE.MeshBasicMaterial({ color: 0x7fff9a, transparent: true, opacity: 0.6, depthTest: false }));
+        const p = boSpotPos(t, i); m.position.set(p[0], p[1] + 0.15, p[2]); m.renderOrder = 5;
+        if (t.kind === 'thing') m.scale.setScalar(1 / (par.scale.x || 1));
+        par.add(m); return m;
+    });
+    drawBuildOn();
+    sfx('click');
+}
+function closeBuildOn() {
+    if (!BO.open) return;
+    BO.open = false;
+    for (const m of BO.marks || []) m.parent && m.parent.remove(m);
+    BO.marks = null;
+    const el = document.getElementById('buildOn'); if (el) el.classList.remove('show');
+    updatePlanetPrompt();
+}
+function drawBuildOn() {
+    let el = document.getElementById('buildOn');
+    if (!el) { el = document.createElement('div'); el.id = 'buildOn'; document.body.appendChild(el); }
+    const t = BO.target, spots = boSpots(t), held = inv.equip;
+    el.innerHTML = `<div class="bo-title">🔩 BUILD ONTO ${t.name.toUpperCase()}</div>` + spots.map((s, i) => {
+        const name = t.kind === 'ship' ? SHIP_SPOTS[i][0] : 'Top';
+        const st = s.item ? `<b>${nm(s.item)}</b>` : s.mount ? 'Mount (empty)' : s.hits ? `Mount going on... ${s.hits}/3 hits` : 'empty';
+        return `<div class="bo-row"><span class="bo-k">${i + 1}</span> ${name}: ${st}</div>`;
+    }).join('') + `<div class="bo-tip">In your hand: <b>${held ? nm(held) : 'nothing'}</b> · Mount Plates: ${invCount('mount')}<br>Press a number to use that spot · <b>B</b> or <b>Esc</b> to close · Tigo's paper explains it</div>`;
+    el.classList.add('show');
+}
+function buildOnKey(k) {
+    if (k === 'b' || k === 'Escape') { closeBuildOn(); return true; }
+    if (!/^[1-9]$/.test(k)) return k !== 'i';   // (other keys do nothing while it's open, except I)
+    const t = BO.target, spots = boSpots(t), i = +k - 1, s = spots[i];
+    if (!s) return true;
+    const held = inv.equip, hammer = held === 'hammer' || held === 'smithhammer', msg = (m, bad) => { toast(null, m); if (bad) sfx('bump'); };
+    if (s.item) {
+        if (!hammer) msg(`There's a ${nm(s.item)} on it. To take it off, hold a hammer and press ${k} again.`, true);
+        else { invAdd(s.item); msg(`Clank! You took the ${nm(s.item)} off.`); s.item = null; boMesh(t, i); sfx('clash'); }
+    } else if (s.mount) {
+        if (hammer) { s.mount = false; s.hits = 0; invAdd('mount'); boMesh(t, i); msg('Clank! You took the mount off.'); sfx('clash'); }
+        else if (!held) msg('Hold the thing you want to put on (I, click it, E), then press the number.', true);
+        else { invTake(held, 1); s.item = held; boMesh(t, i); sfx('ding'); msg(`You put the ${nm(held)} on the mount!` + (held === 'shipcannon' && t.kind === 'ship' ? ' Fly and press F to fire it.' : '')); }
+    } else {
+        if (!s.hits && !invCount('mount')) msg('You need a Mount Plate first. (Read Tigo\'s paper for how to make one.)', true);
+        else if (!hammer) msg('Hold a hammer to hit the mount on (I, click a hammer, E).', true);
+        else {
+            if (!s.hits) invTake('mount', 1);
+            s.hits++; P_swing(); sfx('clash');
+            if (s.hits >= 3) { s.mount = true; boMesh(t, i); msg('CLANG! The mount is on tight. Now put something on it!'); sfx('ding'); }
+            else { boMesh(t, i); msg(`Clang! (${s.hits}/3) Hit it again!`); }
+        }
+    }
+    drawBuildOn();
+    boCheckCannons();
+    return true;
+}
+function P_swing() { if (sim.planet) sim.planet.swing = 0.42; }
+// what's on a spot, in 3D: the mount plate and whatever is on it
+function boMesh(t, i) {
+    const s = boSpots(t)[i], par = boParent(t), p = boSpotPos(t, i);
+    if (s.mesh) { s.mesh.parent && s.mesh.parent.remove(s.mesh); s.mesh = null; }
+    if (!s.hits && !s.mount && !s.item) return;
+    const g = new THREE.Group(), sc = t.kind === 'ship' ? 1 : 2.2 / (par.scale.x || 1);
+    g.position.set(p[0], p[1], p[2]); g.scale.setScalar(sc);
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.4), stdMat(0x7a8498, { metalness: 0.8, roughness: 0.35 }));
+    plate.position.y = s.mount ? 0 : 0.12 - s.hits * 0.04; g.add(plate);
+    if (s.item === 'shipcannon') g.add(shipCannonMesh());
+    else if (s.item) { const m = itemMesh(s.item); m.scale.multiplyScalar(0.6); m.position.y = 0.04; g.add(m); }
+    par.add(g); s.mesh = g;
+}
+function shipCannonMesh() {
+    const g = new THREE.Group(), dark = stdMat(0x3a4458, { metalness: 0.7, roughness: 0.35 }), met = stdMat(0xa8b4c8, { metalness: 0.85, roughness: 0.3 });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.2, 0.7), dark); body.position.y = 0.14; g.add(body);
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.8, 10).rotateX(Math.PI / 2), met); bar.position.set(0, 0.16, -0.65); g.add(bar);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff4040 })); tip.position.set(0, 0.16, -1.06); g.add(tip);
+    g.userData.cannon = true;
+    return g;
+}
+function boCheckCannons() {
+    if (!sim.gift4 || sim.gift4.mounted) return;
+    const n = (sim.shipMounts || []).filter(s => s.item === 'shipcannon').length;
+    if (n >= 2) { sim.gift4.mounted = true; setTimeout(() => toast('shipcannon', 'Both Ship Laser Cannons are on your ship! Now go talk to Tigo (T).'), 600); }
+}
+// put saved mounts back on the ship (after loading)
+function boRestore(list) {
+    sim.shipMounts = null;
+    const t = { kind: 'ship' }, spots = boSpots(t);
+    (list || []).forEach((s, i) => { if (spots[i] && s) { Object.assign(spots[i], { hits: s.mount ? 3 : 0, mount: !!s.mount, item: s.item || null }); boMesh(t, i); } });
+}
+const boSave = () => (sim.shipMounts || []).map(s => ({ mount: s.mount, item: s.item }));
+// ----- the ship's laser cannons: F while flying -----
+const SHIPGUN = { bolts: [], cool: 0 };
+function stepShipGuns(dt) {
+    SHIPGUN.cool -= dt;
+    const flying = sim.world !== 'planet' || (!sim.planet.onFoot && sim.planet.state === 'fly');
+    const guns = (sim.shipMounts || []).map((s, i) => s.item === 'shipcannon' ? i : -1).filter(i => i >= 0);
+    if (flying && simKeys.f && guns.length && SHIPGUN.cool <= 0 && !sim.cut) {
+        SHIPGUN.cool = 0.22;
+        let root = sim.model; while (root.parent) root = root.parent;
+        const q = new THREE.Quaternion(); sim.model.getWorldQuaternion(q);
+        const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+        for (const i of guns) {
+            const p = SHIP_SPOTS[i], pos = new THREE.Vector3(p[1], p[2] + 0.16, p[3] - 1.1);
+            sim.model.localToWorld(pos);
+            const b = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.4, 6).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff3030 }));
+            b.position.copy(pos); b.quaternion.copy(q); root.add(b);
+            SHIPGUN.bolts.push({ b, dir: dir.clone(), life: 1.4, root });
+        }
+        sfx('zap');
+    }
+    SHIPGUN.bolts = SHIPGUN.bolts.filter(x => {
+        x.life -= dt; x.b.position.addScaledVector(x.dir, 240 * dt);
+        if (x.life <= 0) { x.root.remove(x.b); return false; }
+        return true;
+    });
+}
+
+// ============================================================
+//  The Materials Room on Planet-M: open ground, poles holding up a big roof,
+//  and way more materials than you need (plus giant ones that give a lot)
+// ============================================================
+const ROOM = { x: 0, z: -82, w: 64, d: 48 };
+const GIANTS = {
+    giantredrock:  { name: 'Giant Red Rock', drop: 'ironrock', hp: 6, color: 0x8e2c1c, mesh: () => oreRockMesh(3.3), r: 3.6 },
+    giantflint:    { name: 'Giant Flint Rock', drop: 'flint', hp: 6, color: 0x3a3a4a, mesh: () => flintRockMesh(3.2), r: 3.5 },
+    giantquartz:   { name: 'Giant Quartzite Rock', drop: 'qchunk', hp: 6, color: 0xecd6d4, mesh: () => quartziteMesh(3.3), r: 3.6, needs: 'smithhammer' },
+    giantjunk:     { name: 'Giant Junk Pile', drop: 'metal', hp: 6, color: 0x9aa4b0, mesh: () => giantJunkMesh(), r: 4.2 },
+    gianthardwood: { name: 'Giant Hardwood Tree', drop: 'hardwood', hp: 6, color: 0x4a2a16, mesh: () => { const t = hardwoodTreeMesh(); t.g.scale.setScalar(2); return t.g; }, r: 2 },
+    giantrock:     { name: 'Giant Stone', drop: 'stone', hp: 6, color: 0x9a96a8, mesh: () => { const m = new THREE.Mesh(rockGeometry(3.2, 300 + Math.floor(Math.random() * 400)), new THREE.MeshStandardMaterial({ color: 0x8e8a9c, roughness: 0.95, flatShading: true })); m.castShadow = true; return m; }, r: 3.5 }
+};
+for (const k in GIANTS) { TARGETS[k] = { name: GIANTS[k].name, acts: ['hit'] }; DEBRIS[k] = GIANTS[k].color; LASER_HP[k] = 16; }
+function giantJunkMesh() {
+    const g = new THREE.Group(), mats = [0x9aa4b0, 0x7a8498, 0xa8553c, 0x5a6478].map(c => stdMat(c, { metalness: 0.7, roughness: 0.45, flatShading: true }));
+    for (let k = 0; k < 22; k++) {
+        const t = k % 3, m = mats[k % 4];
+        const o = t === 0 ? new THREE.Mesh(new THREE.BoxGeometry(rand(1.2, 2.6), rand(1, 2.2), rand(1.2, 2.6)), m) : t === 1 ? new THREE.Mesh(new THREE.CylinderGeometry(rand(0.3, 0.6), rand(0.3, 0.6), rand(2.5, 5), 10), m) : new THREE.Mesh(new THREE.TorusGeometry(rand(0.7, 1.2), 0.25, 8, 16), m);
+        const a = rand(0, 6.28), r = rand(0, 2.8); o.position.set(Math.cos(a) * r, rand(0.4, 3.8 - r * 0.7), Math.sin(a) * r); o.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3)); o.castShadow = true; g.add(o);
+    }
+    return g;
+}
+// hitting a giant: lots every time, then it breaks apart
+function giantAction(o, tool) {
+    const G = GIANTS[o.kind];
+    if (G.needs && tool !== G.needs) { wobble(o); return { drops: [], msg: `Ping! The ${nm(tool)} bounces right off. It needs a ${nm(G.needs)}!` }; }
+    o.hp = (o.hp ?? G.hp) - 1;
+    const drops = [G.drop, G.drop, G.drop];
+    if (o.hp <= 0) { breakTarget(o); drops.push(G.drop, G.drop, G.drop); return { drops, msg: `CRASH! The ${G.name.toLowerCase()} breaks apart: 6 × ${nm(G.drop)}!` }; }
+    wobble(o); o.obj.scale.multiplyScalar(0.94);
+    return { drops, msg: `Crack! You got 3 × ${nm(G.drop)}! (${o.hp} more hit${o.hp === 1 ? '' : 's'} and it breaks)` };
+}
+const inRoom = (x, z, pad = 0) => Math.abs(x - ROOM.x) < ROOM.w / 2 + pad && Math.abs(z - ROOM.z) < ROOM.d / 2 + pad;
+function buildRoom(P) {
+    if (P.room) return;
+    const g = new THREE.Group(); P.room = { g }; P.scene.add(g);
+    // clear the junk out of the way
+    for (const o of P.obstacles.slice()) if (inRoom(o.x, o.z, 6)) { if (o.obj) o.obj.parent && o.obj.parent.remove(o.obj); P.obstacles.splice(P.obstacles.indexOf(o), 1); if (P.wobblers) { const j = P.wobblers.indexOf(o); if (j >= 0) P.wobblers.splice(j, 1); } }
+    const pole = stdMat(0x6a4428, { roughness: 0.8 }), roofM = new THREE.MeshStandardMaterial({ color: 0x8a5a34, roughness: 0.9, side: THREE.BackSide });
+    const H = 11, y0 = terrainH(ROOM.x, ROOM.z);
+    for (let i = 0; i <= 4; i++) for (const s of [-1, 1]) {   // poles all around (with a way in at the front)
+        if (i === 2 && s === 1) continue;
+        const x = ROOM.x - ROOM.w / 2 + i * ROOM.w / 4, z = ROOM.z + s * ROOM.d / 2;
+        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, H + 1, 10), pole); p.position.set(x, terrainH(x, z) + H / 2, z); p.castShadow = true; g.add(p);
+        P.obstacles.push({ x, z, r: 0.6, noTarget: true });
+    }
+    for (const s of [-1, 1]) for (const zf of [-1 / 6, 1 / 6]) { const x = ROOM.x + s * ROOM.w / 2, z = ROOM.z + zf * ROOM.d * 2; const p = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.45, H + 1, 10), pole); p.position.set(x, terrainH(x, z) + H / 2, z); g.add(p); P.obstacles.push({ x, z, r: 0.6, noTarget: true }); }
+    const roof = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w + 4, ROOM.d + 4), roofM); roof.rotation.x = -Math.PI / 2; roof.position.set(ROOM.x, y0 + H, ROOM.z); g.add(roof);
+    for (const s of [-1, 1]) { const beam = new THREE.Mesh(new THREE.BoxGeometry(ROOM.w + 2, 0.5, 0.5), pole); beam.position.set(ROOM.x, y0 + H - 0.2, ROOM.z + s * ROOM.d / 2); g.add(beam); }
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM.w, ROOM.d), new THREE.MeshStandardMaterial({ color: 0x6a6258, roughness: 1 })); floor.rotation.x = -Math.PI / 2; floor.position.set(ROOM.x, y0 + 0.03, ROOM.z); floor.receiveShadow = true; g.add(floor);
+    const lamp = new THREE.PointLight(0xffd8a0, 1.2, 70, 1.5); lamp.position.set(ROOM.x, y0 + H - 1.5, ROOM.z); g.add(lamp);
+    // a sign over the way in
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(10, 1.6, 0.3), stdMat(0x3a2414)); sign.position.set(ROOM.x, y0 + H - 1.6, ROOM.z + ROOM.d / 2 + 0.3); g.add(sign);
+    // the materials, all close together
+    P.wobblers = P.wobblers || [];
+    const spot = (r) => { for (let t = 0; t < 400; t++) { const x = ROOM.x + rand(-ROOM.w / 2 + 3 + r, ROOM.w / 2 - 3 - r), z = ROOM.z + rand(-ROOM.d / 2 + 3 + r, ROOM.d / 2 - 6 - r); if (Math.hypot(x - ROOM.x, z - (ROOM.z + ROOM.d / 2 - 5)) > 6 && !P.obstacles.some(o => Math.hypot(o.x - x, o.z - z) < o.r + r + 1.2)) return [x, z]; } return null; };
+    const add = (kind, n, make) => { for (let i = 0; i < n; i++) {
+        const m = make(), xz = spot(m.r); if (!xz) return; const [x, z] = xz;
+        m.obj.position.set(x, terrainH(x, z) + (m.lift || 0), z); m.obj.rotation.y = rand(0, 6);
+        g.add(m.obj);
+        const o = Object.assign({ x, z, kind }, m);
+        P.obstacles.push(o); P.wobblers.push(o);
+    } };
+    for (const k in GIANTS) add(k, 2, () => ({ r: GIANTS[k].r, obj: GIANTS[k].mesh(), lift: k === 'giantjunk' || k === 'gianthardwood' ? 0 : 1 }));
+    add('giantcrystal', 2, () => ({ r: 3.6, obj: giantCrystalMesh() }));
+    add('redrock', 12, () => { const r = rand(1.3, 1.6); return { r, lift: r * 0.35, obj: oreRockMesh(r) }; });
+    add('crystals', 10, () => ({ r: 1.3, obj: crystalClusterMesh() }));
+    add('flintrock', 8, () => { const r = rand(1.4, 1.6); return { r, lift: r * 0.35, obj: flintRockMesh(r) }; });
+    add('quartzite', 8, () => { const r = rand(1.5, 1.7); return { r, lift: r * 0.35, obj: quartziteMesh(r) }; });
+    add('hardwood', 6, () => { const t = hardwoodTreeMesh(); return { r: 0.9, obj: t.g, branches: t.branches }; });
+    add('rock', 10, () => { const r = rand(1.1, 1.5); const m = new THREE.Mesh(rockGeometry(r, 300 + Math.floor(Math.random() * 400)), new THREE.MeshStandardMaterial({ color: 0x8e8a9c, roughness: 0.95, flatShading: true })); m.castShadow = true; return { r, lift: r * 0.4, obj: m }; });
+    add('junk', 6, () => { const j = giantJunkMesh(); j.scale.setScalar(0.5); return { r: 2.4, obj: j }; });
+}
+
+// ============================================================
+//  Tigo's gift, part 4, and then the challenge
+// ============================================================
+async function giveGift4() {
+    const P = sim.planet;
+    if (P) { P.locked = true; clearSimKeys(); }
+    for (const t of ['And fourth... the very special thing I promised to teach you.', 'How to build onto things! Your ship, a rock, a wall... anything at all.', 'Here, I wrote it all down for you on this paper.', 'And to practice, here are 2 Ship Laser Cannons. I have plenty of those too!', 'Put them on your ship\'s wings. Then come back and talk to me...', '...and I will take you to my Materials Room for your next challenge!']) await sceneSay('Tigo', t, 1300);
+    hideDialog();
+    if (P) P.locked = false;
+    sim.laser.gift4 = 1;
+    sim.gift4 = { mounted: false };
+    if (!invCount('buildpaper')) invAdd('buildpaper');
+    invAdd('shipcannon', 2);
+    for (const id of ['metal', 'metal', 'metal', 'metal']) invAdd(id);   // (enough for 2 mounts to start)
+    saveGame('tigo-lesson');
+    sfx('ding');
+    toast('buildpaper', 'Tigo gave you his paper and 2 Ship Laser Cannons! Read the paper (I, click it, R), then put the cannons on your ship.');
+}
+function shipCannonsOn() { return (sim.shipMounts || []).filter(s => s.item === 'shipcannon').length; }
+async function startBuildChallenge() {
+    const P = sim.planet;
+    P.locked = true; clearSimKeys();
+    await sceneSay('Tigo', 'Now for your next challenge. Follow me, I want to show you my Materials Room!', 1200);
+    hideDialog();
+    fade.style.zIndex = '70'; await fadeTo(1, 600);
+    buildRoom(P);
+    const ex = ROOM.x, ez = ROOM.z + ROOM.d / 2 - 4;
+    P.player.position.set(ex, terrainH(ex, ez), ez); P.heading = 0; P.camPos = null;
+    if (P.tigo) { P.tigo.position.set(ex + 3, terrainH(ex + 3, ez - 2), ez - 2); P.tigo.rotation.y = Math.PI; }
+    await wait(300); await fadeTo(0, 600); fade.style.zIndex = '';
+    for (const t of ['Here it is! Every material you could ever need, and way more.', 'The giant ones give you lots at a time. Hit them again and again!', 'Your challenge: build ALL the weapons in the book. Every single one.', 'You already have the laser gun. Seven to go! Good luck, crafter.']) await sceneSay('Tigo', t, 1300);
+    hideDialog();
+    P.locked = false;
+    beginBuildAll();
+}
+function beginBuildAll() {
+    chal.kind = 'buildall'; chal.active = true;
+    sim.laser.room = 1;
+    giveRobotHandTools();
+    if (!invCount('masterbook')) invAdd('masterbook');
+    saveGame('challenge-1.6.1');
+    document.getElementById('stageTag').style.visibility = '';
+    showStageTag();
+    sfx('ding');
+    drawBuildList();
+    toast('masterbook', 'Build all 8 weapons in the book! The list on the left shows which ones you have. Open the book (I, click it, R) to see how.');
+}
+// the list of weapons, and which ones you've made
+function drawBuildList() {
+    let el = document.getElementById('buildList');
+    if (!el) { el = document.createElement('div'); el.id = 'buildList'; document.body.appendChild(el); }
+    const have = MASTER_WEAPONS.filter(id => invCount(id)).length;
+    el.innerHTML = `<div class="bl-title">📖 THE WEAPONS OF THE MASTERS · ${have}/8</div>` + MASTER_WEAPONS.map(id => `<div class="bl-row${invCount(id) ? ' done' : ''}"><span class="bl-i">${icon(id)}</span>${nm(id)}${invCount(id) ? ' ✓' : ''}</div>`).join('');
+    BL.last = have;
+}
+const BL = { last: -1, t: 0 };
+function stepBuildAll(dt) {
+    const el = document.getElementById('buildList'), on = chal.kind === 'buildall' && sim && sim.running && sim.world === 'planet';
+    if (el) el.classList.toggle('show', on && !inv.open && !bookIsOpen());
+    if (chal.kind !== 'buildall' || !chal.active) return;
+    if ((BL.t -= dt) > 0) return; BL.t = 0.4;
+    const have = MASTER_WEAPONS.filter(id => invCount(id)).length;
+    if (have !== BL.last) { const before = BL.last; drawBuildList(); if (before >= 0 && have > before) { sfx('ding'); toast(null, `A master weapon! ${have} of 8 done.`); } }
+    if (have === 8 && !inv.open) winBuildAll();
+}
+async function winBuildAll() {
+    if (!chal.active) return;
+    chal.active = false;
+    sim.laser.allDone = true;
+    saveGame('challenge-1.6-clear');
+    const P = sim.planet;
+    P.locked = true; clearSimKeys(); closeInv();
+    sfx('fanfare'); sfx('cheer');
+    for (const t of ['All eight! Every weapon of the Masters!', 'In three hundred years, I have only seen that once before... and that was me.', 'You are a true crafter now, Star Guardian.']) await sceneSay('Tigo', t, 1300);
+    hideDialog();
+    await bigMessage('CHALLENGE CLEAR', 'The Weapons of the Masters complete', 'To be continued...', true);
+    document.getElementById('gameOver').classList.remove('show');
+    P.locked = false;
+    chal.kind = 'tripm'; chal.active = true;
+    document.getElementById('stageTag').style.visibility = 'hidden';
+}
+// loading a save in this part
+async function startMasters(which) {
+    await startLaserGun('book');
+    const P = sim.planet;
+    sim.laser.gift4 = 1; sim.gift4 = { mounted: true };
+    if (!invCount('buildpaper')) invAdd('buildpaper');
+    if (which === 'lesson') { sim.gift4.mounted = false; invAdd('shipcannon', 2); for (let k = 0; k < 4; k++) invAdd('metal'); boRestore([]); return; }
+    boRestore([null, { mount: true, item: 'shipcannon' }, { mount: true, item: 'shipcannon' }]);
+    buildRoom(P);
+    const ex = ROOM.x, ez = ROOM.z + ROOM.d / 2 - 4;
+    P.player.position.set(ex, terrainH(ex, ez), ez); P.heading = 0; P.camPos = null;
+    if (P.tigo) { P.tigo.position.set(ex + 3, terrainH(ex + 3, ez - 2), ez - 2); P.tigo.rotation.y = Math.PI; }
+    if (which === 'done') { sim.laser.room = 1; sim.laser.allDone = true; for (const id of MASTER_WEAPONS) if (!invCount(id)) invAdd(id); chal.kind = 'tripm'; chal.active = true; }
+    else beginBuildAll();
+}
+
+function stepMasters(dt) {
+    stepShipGuns(dt);
+    stepBuildAll(dt);
+    if (BO.open && sim.world === 'planet' && !buildOnTarget()) closeBuildOn();
+    if (BO.open && document.getElementById('buildList')) document.getElementById('buildList').classList.remove('show');
+}
+// the weapons in your hand
+const MASTER_PARTS = new Set(Object.keys(ITEMS).filter(id => !(id in ITEM_INFO_BEFORE_MASTERS)));
+function masterHeld(id, put, M, handle, GLOW) {
+    const STEEL = M(0xdfe8f4, { metalness: 0.9, roughness: 0.18 }), DARKW = M(0x5a3418), MET = M(0xa8b4c8, { metalness: 0.85, roughness: 0.3 }), DK = M(0x3a4458, { metalness: 0.7, roughness: 0.4 });
+    const CORE = M(0x7fe8ff, { emissive: 0x2ac8e8, emissiveIntensity: 1.2 }), PL = M(0xff8af0, { emissive: 0xff40e0, emissiveIntensity: 1.1, transparent: true, opacity: 0.7 });
+    switch (id) {
+        case 'plasmasword': handle(0.3, 0.045, DARKW); put(new THREE.BoxGeometry(0.34, 0.06, 0.08), DARKW, 0, 0.18, 0); put(new THREE.SphereGeometry(0.05, 10, 8), CORE, 0, 0.24, 0);
+            put(new THREE.BoxGeometry(0.075, 1.0, 0.02), STEEL, 0, 0.75, 0); put(new THREE.BoxGeometry(0.12, 1.05, 0.05), PL, 0, 0.76, 0); return 'tool';
+        case 'wavedagger': handle(0.26, 0.04, DARKW); put(new THREE.BoxGeometry(0.22, 0.05, 0.07), DARKW, 0, 0.15, 0); put(new THREE.SphereGeometry(0.04, 8, 6), CORE, 0, -0.12, 0);
+            put(new THREE.BoxGeometry(0.06, 0.42, 0.02), STEEL, 0, 0.38, 0); put(new THREE.SphereGeometry(0.035, 8, 6), CORE, 0, 0.2, 0);
+            for (let k = 0; k < 3; k++) put(new THREE.TorusGeometry(0.06 + k * 0.012, 0.006, 4, 14), CORE, 0, 0.3 + k * 0.1, 0, Math.PI / 2); return 'tool';
+        case 'eoshammer': handle(0.8, 0.045, DARKW); put(new THREE.BoxGeometry(0.38, 0.18, 0.18), STEEL, 0, 0.7, 0); put(new THREE.SphereGeometry(0.06, 10, 8), CORE, 0, 0.7, -0.1);
+            put(new THREE.ConeGeometry(0.05, 0.08, 8), MET, 0.21, 0.7, 0, 0, 0, -Math.PI / 2); put(new THREE.ConeGeometry(0.05, 0.08, 8), MET, -0.21, 0.7, 0, 0, 0, Math.PI / 2); return 'tool';
+        case 'fuseshield': put(new THREE.CylinderGeometry(0.34, 0.34, 0.05, 20), M(0xc8a0a8, { flatShading: true }), 0, 0.2, 0, Math.PI / 2);
+            put(new THREE.TorusGeometry(0.34, 0.025, 6, 24), STEEL, 0, 0.2, 0); put(new THREE.SphereGeometry(0.05, 10, 8), CORE, 0, 0.2, -0.03);
+            put(new THREE.CircleGeometry(0.38, 24), M(0x7fe8ff, { emissive: 0x2ac8e8, emissiveIntensity: 0.6, transparent: true, opacity: 0.3, side: THREE.DoubleSide }), 0, 0.2, -0.05); return 'palm';
+        case 'switchgun': case 'eosmg': case 'octoshooter': {   // built along y like the laser gun (it gets turned to point ahead)
+            put(new THREE.BoxGeometry(0.06, 0.2, 0.08), DK, 0, 0, 0.02);
+            put(new THREE.BoxGeometry(0.15, 0.18, 0.2), id === 'eosmg' ? M(0x3a0c4a) : DK, 0, 0.17, 0);
+            put(new THREE.SphereGeometry(0.05, 10, 8), id === 'eosmg' ? PL : CORE, 0, 0.17, -0.1);
+            if (id === 'octoshooter') { put(new THREE.CylinderGeometry(0.11, 0.11, 0.4, 8), MET, 0, 0.45, 0); }
+            else if (id === 'switchgun') { put(new THREE.CylinderGeometry(0.08, 0.08, 0.42, 8), MET, 0, 0.47, 0); put(new THREE.CylinderGeometry(0.06, 0.06, 0.03, 12), M(0xffcf4a), 0.09, 0.2, 0, 0, 0, Math.PI / 2); }
+            else { put(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 10), MET, 0, 0.4, 0); put(new THREE.ConeGeometry(0.07, 0.12, 10), MET, 0, 0.6, 0); put(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 8), MET, 0, 0.75, 0); }
+            put(new THREE.SphereGeometry(0.025, 8, 6), M(0xe8433a), 0, 0.06, -0.06);
+            return 'gun';
+        }
+        case 'shipcannon': put(new THREE.BoxGeometry(0.16, 0.14, 0.4), DK, 0, 0.1, 0); put(new THREE.CylinderGeometry(0.04, 0.04, 0.4, 8), MET, 0, 0.1, -0.35, Math.PI / 2); return 'palm';
+        case 'sharpcrystal': { const c = put(new THREE.OctahedronGeometry(0.09), GLOW, 0, 0.18, 0); c.scale.y = 2.4; return 'palm'; }
+        case 'whandle': handle(0.6, 0.05, DARKW); return 'tool';
+    }
+    if (!MASTER_PARTS.has(id)) return false;
+    const look = /core/.test(id) ? CORE : /wood|handle|hilt|guard|hh|dga|fsb|eha/.test(id) ? DARKW : /steel|blade|dagger|rim|head/.test(id) ? STEEL : /fuse|shield/.test(id) ? M(0xc8a0a8, { flatShading: true }) : /chip|cplate/.test(id) ? M(0xbff4ff, { transparent: true, opacity: 0.85 }) : /smb2|sbullet/.test(id) ? M(0x9a96a8, { flatShading: true }) : MET;
+    put(new THREE.BoxGeometry(0.22, 0.1, 0.16), look, 0, 0.09, 0);
+    return 'palm';
+}
+
 // ============================================================
 //  After the Inventory tutorial: the Battle of Veloria
 //  You're back at Veloria. Suddenly a big alien ship lands. The king runs to you and tells you to
@@ -8526,6 +9178,8 @@ function stageLineText(code) {
 const EXPLANATIONS = {
     gameplay: { title: 'Gameplay button', text: 'This is your Gameplay button. Open it any time for the tutorials if you forget how to do something, the explanations, and your saves!' },
     savebtn: { title: 'Save button', text: 'Press 💾 Save next to the Gameplay button to keep this exact spot: the stage you are on, where you are standing, and everything in your inventory. Your saves show at the top of Saves (and Load Game), together with the milestones. The ✕ deletes one.' },
+    buildon: { title: 'Building onto things', text: 'Walk up to your ship (or a rock, or anything you can hit) and press B. Glowing spots show where things can go. Make a Mount Plate first (Thick Metal, flattened with a strong hammer, with bolt holes drilled in it). Then, with a hammer in your hand, press a spot\'s number 3 times to hit the mount on. Hold what you want to put on it and press the number again. A hammer takes it back off. Ship Laser Cannons on your ship fire when you fly and press F.' },
+    buildlist: { title: 'The weapons list', text: 'In the Materials Room, the list on the left shows the 8 weapons of the Masters. A green check means you have it. Build all 8 to clear the challenge! The giant rocks, junk piles and trees give 3 things every hit.' },
     stage: { title: 'Stage line', text: stageLineText('.1.1.2') },
     hearts: { title: 'Hearts', text: 'These are your hearts. You start with 3. Getting hit takes some away, so a heart can be 1/4, 1/2, 3/4 or full. A direct hit does full damage, a small hit does 1/4 heart less, and a graze does 1/2 heart less. Hearts slowly heal by themselves, 0.009 of a heart every second. Lose them all and you restart the challenge. Later you will learn how to make them stronger!' }
 };
@@ -8773,7 +9427,7 @@ function pauseChallenge() {
 function restoreChallenge() {
     const p = chal.paused, el = document.getElementById('sim');
     resetShip();
-    setChallengeWorld(['kingdom', 'robothand', 'explore', 'voidplanet', 'tripm', 'lasergun'].includes(chal.kind) ? 'kingdom' : 'field');
+    setChallengeWorld(['kingdom', 'robothand', 'explore', 'voidplanet', 'tripm', 'lasergun', 'buildall'].includes(chal.kind) ? 'kingdom' : 'field');
     sim.ship.position.copy(p.pos); sim.ship.quaternion.copy(p.quat); sim.lastPos = null;
     sim.cv.copy(p.cv); sim.vel.copy(p.vel);
     setMode(p.mode);
@@ -9109,7 +9763,7 @@ const SAVE_KEY = 'starfall-save';
 const CHECKPOINT_NAMES = { 'tutorial': 'Flight Controls', 'after-tutorial': 'Challenge 1.1.1', 'challenge-1.1.1': 'Challenge 1.1.1', 'challenge-1.1.2': 'Challenge 1.1.2', 'challenge-1.1.3': 'Challenge 1.1.3', 'challenge-1.1-clear': 'Asteroid Field cleared', 'planet-tutorial': 'Landing, Walking & Talking', 'after-planet-tutorial': 'After Landing, Walking & Talking',
     'challenge-1.2.1': 'Challenge 1.2.1', 'challenge-1.2-clear': 'The Kingdom cleared', 'inventory-tutorial': 'Inventory', 'after-inventory-tutorial': 'After Inventory',
     'challenge-1.3.1': 'Challenge 1.3.1', 'challenge-1.3-clear': 'The Robot Hand cleared', 'sword-tutorial': 'Sword Fighting', 'after-sword-tutorial': 'After Sword Fighting',
-    'tablet-tutorial': 'Star Tablet', 'after-tablet-tutorial': 'After Star Tablet', 'challenge-1.4.1': 'Challenge 1.4.1', 'challenge-1.4-clear': 'Save the Planet cleared', 'planet-m': 'Planet-M', 'challenge-1.5.1': 'Challenge 1.5.1', 'challenge-1.5-clear': 'The Laser Gun cleared', 'tigo-gift': 'Tigo\'s Gift', 'tigo-book': 'The Weapons of the Masters' };
+    'tablet-tutorial': 'Star Tablet', 'after-tablet-tutorial': 'After Star Tablet', 'challenge-1.4.1': 'Challenge 1.4.1', 'challenge-1.4-clear': 'Save the Planet cleared', 'planet-m': 'Planet-M', 'challenge-1.5.1': 'Challenge 1.5.1', 'challenge-1.5-clear': 'The Laser Gun cleared', 'tigo-gift': 'Tigo\'s Gift', 'tigo-book': 'The Weapons of the Masters', 'tigo-lesson': 'Tigo\'s Lesson', 'challenge-1.6.1': 'Challenge 1.6.1', 'challenge-1.6-clear': 'The Weapons of the Masters cleared' };
 
 // Milestones you've reached (tutorial, each stage, each challenge). Reaching one unlocks it and
 // everything before it. Loading an old one never takes away the newer ones.
@@ -9154,7 +9808,13 @@ const MILESTONES = [
     { key: 'tigo-gift', group: 'Stages', ico: '🎁', title: 'Tigo\'s Gift',
       where: 'Tigo\'s workshop on Planet-M', what: 'Tigo let you keep the laser gun (he has plenty!) and marked Planet C58, the home of the trainers, on your Star Tablet.', todo: 'Close your tablet: Tigo has more for you.' },
     { key: 'tigo-book', group: 'Stages', ico: '📖', title: 'The Weapons of the Masters',
-      where: 'Tigo\'s workshop on Planet-M', what: 'Tigo gave you a book: The Weapons of the Masters. It has the 8 best weapons ever made, and how to make them.', todo: 'Read the book (I, click it, R). To be continued: the rest of Tigo\'s gift...' }
+      where: 'Tigo\'s workshop on Planet-M', what: 'Tigo gave you a book: The Weapons of the Masters. It has the 8 best weapons ever made, and how to make them.', todo: 'Read the book (I, click it, R). Then listen to Tigo: he has one more thing.' },
+    { key: 'tigo-lesson', group: 'Tutorials', ico: '🔩', title: 'Tigo\'s Lesson',
+      where: 'Tigo\'s workshop on Planet-M', what: 'Tigo taught you how to build onto things, gave you his paper, and 2 Ship Laser Cannons.', todo: 'Make Mount Plates, put the 2 cannons on your ship\'s wings (B next to your ship), then talk to Tigo.' },
+    { key: 'challenge-1.6.1', group: 'Stages', ico: '⚒️', title: 'Stage .1.6.1',
+      where: 'The Weapons of the Masters, Stage 1: Tigo\'s Materials Room on Planet-M', what: 'Tigo took you to his Materials Room, full of everything you could need.', todo: 'Build all 8 weapons in the book!' },
+    { key: 'challenge-1.6-clear', group: 'Challenges', ico: '🏆', title: 'Challenge .1.6 cleared',
+      where: 'Right after The Weapons of the Masters', what: 'You built all 8 weapons of the Masters!', todo: 'To be continued...' }
 ];
 const INV_TUT_SAVE = { title: 'Inventory', ico: '📜',
     where: 'The Inventory tutorial (the king\'s scroll)', what: 'The King of Veloria just gave you a scroll.', todo: 'Learn the controls (try them with TRY IT!), then press Continue.' };
@@ -9346,6 +10006,9 @@ function goToSave(s) {
         else if (s.stage === 'challenge-1.5-clear') startLaserGun(true);
         else if (s.stage === 'tigo-gift') startLaserGun('gift');
         else if (s.stage === 'tigo-book') startLaserGun('book');
+        else if (s.stage === 'tigo-lesson') startMasters('lesson');
+        else if (s.stage === 'challenge-1.6.1') startMasters('room');
+        else if (s.stage === 'challenge-1.6-clear') startMasters('done');
         else startChallenge(s.stage === 'challenge-1.1.3' ? 3 : s.stage === 'challenge-1.1.2' ? 2 : 1);
     }
 }
