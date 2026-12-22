@@ -161,6 +161,14 @@
     opacity: 0; pointer-events: none; transition: opacity 0.5s ease, transform 0.5s ease; z-index: 6;
   }
   #checkpointMsg.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  #climbMsg {
+    position: fixed; left: 50%; top: 38vh; transform: translateX(-50%);
+    font-family: Georgia, "Times New Roman", serif; font-weight: bold; letter-spacing: 0.06em;
+    font-size: clamp(26px, 3.6vw, 46px); color: #fff4e0;
+    text-shadow: 0 3px 0 #6a3a12, 0 0 18px rgba(255,160,60,0.85);
+    opacity: 0; pointer-events: none; transition: opacity 0.12s ease; z-index: 6;
+  }
+  #climbMsg.show { opacity: 1; }
   #choose {
     flex-direction: column;
     gap: 4vh;
@@ -230,6 +238,7 @@
       <button class="lvlBtn" data-level="0">Level 1</button>
       <button class="lvlBtn" data-level="1">Level 2</button>
       <button class="lvlBtn" data-level="2">Level 3</button>
+      <button class="lvlBtn" data-level="3">Level 4</button>
     </div>
     <button id="lpBack">Back</button>
   </div>
@@ -252,7 +261,8 @@
   </div>
   <button id="startGame">Play</button>
 </div>
-<div id="hint">W / &uarr; walk &nbsp;&middot;&nbsp; A D / &larr; &rarr; steer (don't fall off!) &nbsp;&middot;&nbsp; S / &darr; back &nbsp;&middot;&nbsp; Shift run &nbsp;&middot;&nbsp; Space jump</div>
+<div id="hint">W / &uarr; walk &nbsp;&middot;&nbsp; A D / &larr; &rarr; steer (don't fall off!) &nbsp;&middot;&nbsp; S / &darr; back &nbsp;&middot;&nbsp; Shift run &nbsp;&middot;&nbsp; Space jump &nbsp;&middot;&nbsp; C climb up</div>
+<div id="climbMsg"></div>
 <div id="checkpointMsg">Level 2!</div>
 <div id="fader"></div>
 <script>
@@ -1475,9 +1485,9 @@ function buildWorld() {
   // straight, then waves hard, and calms down a little around the jump gap so the jump stays fair.
   const smooth = (a, b, v) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
   // Level 2 (between gate 1 at 120 m and gate 2 at 300 m) is full of holes to jump: [near, far] in metres
-  // Level 3 (after gate 2 at 300 m): two long holes, each crossed by jumping diagonally onto a side
-  // platform and diagonally back onto the path, then a long hole crossed on raised platforms
-  const GAPS = [[148, 155], [176, 184], [205, 215], [240, 248], [268, 277], [322, 350], [356, 384], [390, 435]];
+  // Level 3 (after gate 2 at 300 m): a long hole crossed on just 2 side platforms (diagonal jumps),
+  // then a long hole crossed on raised platforms
+  const GAPS = [[148, 155], [176, 184], [205, 215], [240, 248], [268, 277], [322, 359], [365, 410], [440, 482]];
   function pathX(z) {
     const t = -z;
     let amp = smooth(20, 70, t);
@@ -1586,7 +1596,7 @@ function buildWorld() {
   scene.add(kade);
 
   // ---------- checkpoints: stone archways along the path ----------
-  const CHECKPOINTS = [-120, -300];
+  const CHECKPOINTS = [-120, -300, -425, -500];   // gate 3 starts Level 4 (climb-ups); gate 4 ends it
   const STONE = new THREE.MeshLambertMaterial({ color: '#c4b8a4', emissive: '#3a3226' });
   const archList = CHECKPOINTS.map(z => {
     const arch = new THREE.Group();
@@ -1637,18 +1647,27 @@ function buildWorld() {
   // t = distance along the path, off = sideways from the path's middle, top = height of the top, size = width/depth
   // (w = width, d = length along the path)
   const PLATFORM_LAYOUT = [
-    // 4 diagonal jumps on 2 platforms: path -> left platform -> path -> right platform -> path.
-    // The holes are 28 m long, too far to jump straight across even running.
-    // (made easier: big platforms, small 3 m gaps)
-    { t: 336, off: -6.5, top: 0, w: 5.5, d: 22 },
-    { t: 370, off: 6.5, top: 0, w: 5.5, d: 22 },
+    // diagonal jumps on only 2 platforms: path -> left platform -> right platform -> path
+    // (the hole is 37 m long, too far to jump straight across even running)
+    // (close together: left -> right is only a ~4.5 m diagonal hop)
+    { t: 332, off: -4.5, top: 0, w: 5.5, d: 14 },
+    { t: 349, off: 4.5, top: 0, w: 5.5, d: 14 },
     // raised platforms: jump up onto them, then back down (big tops, 2.5 m gaps, low steps)
-    { t: 395.5, off: 0, top: 1.5, w: 6, d: 6 },
-    { t: 404, off: 1.5, top: 3, w: 6, d: 6 },
-    { t: 412.5, off: -1, top: 1.5, w: 6, d: 6 },
-    { t: 421, off: 1, top: 3, w: 6, d: 6 },
-    { t: 429.5, off: 0, top: 1.5, w: 6, d: 6 },
-    // ...then back down onto the path at 435 m
+    { t: 370.5, off: 0, top: 1.5, w: 6, d: 6 },
+    { t: 379, off: 1.5, top: 3, w: 6, d: 6 },
+    { t: 387.5, off: -1, top: 1.5, w: 6, d: 6 },
+    { t: 396, off: 1, top: 3, w: 6, d: 6 },
+    { t: 404.5, off: 0, top: 1.5, w: 6, d: 6 },
+    // ...then back down onto the path at 410 m
+
+    // Level 4 (after gate 3 at 425 m): climb-ups. These are too high to jump onto, so jump at the
+    // side: Kade dives for the edge. Roll at just the right moment (C), or let him slip, hang, and
+    // press C within 0.25 s to climb up.
+    { t: 446, off: 0, top: 6.5, w: 6, d: 6, thick: 5 },
+    { t: 455, off: 0, top: 13, w: 6, d: 6, thick: 5 },
+    { t: 465, off: 0, top: 9.5, w: 6, d: 6, thick: 5 },   // a drop down...
+    { t: 474, off: 0, top: 16, w: 6, d: 6, thick: 5 },    // ...then the biggest climb-up
+    // ...then drop all the way back down to the path at 482 m
   ];
   const PLAT_THICK = 2.4;
   const platTopMat = new THREE.MeshLambertMaterial({ color: '#a89d8a', emissive: '#2e2820' });
@@ -1656,8 +1675,9 @@ function buildWorld() {
   const platforms = PLATFORM_LAYOUT.map(p => {
     const z = -p.t, x = pathX(z) + p.off;
     const g = new THREE.Group();
-    const block = new THREE.Mesh(new THREE.BoxGeometry(p.w - 0.2, PLAT_THICK, p.d - 0.2), platSideMat);
-    block.position.y = -PLAT_THICK / 2 - 0.15; block.castShadow = block.receiveShadow = true; g.add(block);
+    const thick = p.thick || PLAT_THICK;
+    const block = new THREE.Mesh(new THREE.BoxGeometry(p.w - 0.2, thick, p.d - 0.2), platSideMat);
+    block.position.y = -thick / 2 - 0.15; block.castShadow = block.receiveShadow = true; g.add(block);
     // flagstones on top
     const nx = Math.round(p.w / 1.4), nz = Math.round(p.d / 1.4), cx = p.w / nx, cz = p.d / nz;
     for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
@@ -1667,8 +1687,108 @@ function buildWorld() {
     }
     g.position.set(x, p.top, z);
     scene.add(g);
-    return { x, z, top: p.top, hx: p.w / 2, hz: p.d / 2 };
+    return { x, z, top: p.top, hx: p.w / 2, hz: p.d / 2, thick: p.thick || PLAT_THICK };
   });
+  // ---------- diving, rolling, hanging and climbing up ----------
+  const DIVE = 0.32, SLIP = 0.22, HANG = 0.25, CLIMB = 0.5, ROLL = 0.4;
+  const ROLL_EARLY = 0.07, ROLL_LATE = 0.03;   // the roll only works in a tiny window as he reaches the edge
+  const REACH = 2.6;                           // how far below the top his hands can still catch the edge
+  let cPressed = false;
+  const climbMsg = document.getElementById('climbMsg');
+  let climbMsgTimer = null;
+  function flashClimb(text, ms) {
+    climbMsg.textContent = text; climbMsg.classList.add('show');
+    clearTimeout(climbMsgTimer);
+    if (ms) climbMsgTimer = setTimeout(() => climbMsg.classList.remove('show'), ms);
+  }
+  function startDive(p, ox, oz) {
+    // which side of the platform did he hit?
+    let nx = 0, nz = 0;
+    if (Math.abs(oz - p.z) >= p.hz + 0.3 - 1e-6) nz = Math.sign(oz - p.z) || 1;
+    else nx = Math.sign(ox - p.x) || 1;
+    const ex = nx ? p.x + nx * p.hx : Math.max(p.x - p.hx + 0.5, Math.min(p.x + p.hx - 0.5, ox));
+    const ez = nz ? p.z + nz * p.hz : Math.max(p.z - p.hz + 0.5, Math.min(p.z + p.hz - 0.5, oz));
+    player.climb = { phase: 'dive', t: 0, p, nx, nz, ex, ez, sx: player.x, sy: player.y, sz: player.z };
+    player.vy = 0; player.coyote = 0;
+    player.yaw = Math.atan2(-nx, -nz);   // face the wall
+    cPressed = false;
+  }
+  function failClimb() {   // lost his grip: drop away from the wall
+    const c = player.climb;
+    player.climb = null;
+    player.x = c.ex + c.nx * 0.9; player.z = c.ez + c.nz * 0.9; player.vy = -2;
+    player.noGrab = 0.8;   // no second try on the way down
+    flashClimb('Missed!', 700);
+  }
+  const ease = k => k * k * (3 - 2 * k);
+  function updateClimb(dt) {
+    const c = player.climb, p = c.p;
+    c.t += dt;
+    const hx = c.ex + c.nx * 0.32, hz = c.ez + c.nz * 0.32;   // where he hangs, just outside the edge
+    if (c.phase === 'dive') {
+      const k = ease(Math.min(1, c.t / DIVE));
+      player.x = c.sx + (hx - c.sx) * k; player.z = c.sz + (hz - c.sz) * k;
+      player.y = c.sy + (p.top - 1.55 - c.sy) * k;
+      if (cPressed) {
+        if (c.t >= DIVE - ROLL_EARLY && c.t <= DIVE + ROLL_LATE) {   // perfect timing: roll straight up onto it
+          c.phase = 'roll'; c.t = 0; c.sx = player.x; c.sy = player.y; c.sz = player.z;
+          flashClimb('Perfect roll!', 900);
+        } else return failClimb();   // too early: he fumbles the edge
+      } else if (c.t > DIVE + ROLL_LATE) { c.phase = 'slip'; c.t = 0; }
+    } else if (c.phase === 'slip') {
+      if (cPressed) return failClimb();   // still slipping: too soon
+      const k = Math.min(1, c.t / SLIP);
+      player.x = hx; player.z = hz; player.y = p.top - 1.55 - 0.4 * k;
+      if (c.t >= SLIP) { c.phase = 'hang'; c.t = 0; flashClimb('C!'); }
+    } else if (c.phase === 'hang') {
+      player.x = hx; player.z = hz; player.y = p.top - 1.95;
+      if (cPressed) { c.phase = 'climb'; c.t = 0; climbMsg.classList.remove('show'); }
+      else if (c.t > HANG) failClimb();
+    } else if (c.phase === 'climb') {
+      const k = Math.min(1, c.t / CLIMB);
+      const up = ease(Math.min(1, k / 0.6)), inn = ease(Math.max(0, (k - 0.6) / 0.4));
+      player.y = p.top - 1.95 + 1.95 * up;
+      player.x = hx - c.nx * 1.1 * inn; player.z = hz - c.nz * 1.1 * inn;
+      if (k >= 1) { player.climb = null; player.y = p.top; player.vy = 0; }
+    } else if (c.phase === 'roll') {
+      const k = Math.min(1, c.t / ROLL);
+      const tx = c.ex - c.nx * 1.5, tz = c.ez - c.nz * 1.5;
+      player.x = c.sx + (tx - c.sx) * k; player.z = c.sz + (tz - c.sz) * k;
+      player.y = c.sy + (p.top - c.sy) * Math.min(1, k * 1.6) + Math.sin(Math.PI * k) * 0.5;
+      if (k >= 1) { player.climb = null; player.y = p.top; player.vy = 0; }
+    }
+  }
+  function climbPose() {
+    const c = player.climb;
+    legs[0].knee.rotation.x = legs[1].knee.rotation.x = 0.15;
+    arms[0].elbow.rotation.x = arms[1].elbow.rotation.x = -0.1;
+    if (c.phase === 'dive') {
+      const k = Math.min(1, c.t / DIVE);
+      body.rotation.x = 0.9 * k;                           // stretched out, reaching for the edge
+      arms[0].shoulder.rotation.x = arms[1].shoulder.rotation.x = -1.2 - 1.6 * k;
+      legs[0].hip.rotation.x = 0.3; legs[1].hip.rotation.x = 0.5;
+    } else if (c.phase === 'slip' || c.phase === 'hang') {
+      body.rotation.x = 0;
+      arms[0].shoulder.rotation.x = arms[1].shoulder.rotation.x = -3.0;   // hanging by his hands
+      const sway = Math.sin(performance.now() / 120) * 0.12;
+      legs[0].hip.rotation.x = sway; legs[1].hip.rotation.x = -sway;
+    } else if (c.phase === 'climb') {
+      const k = Math.min(1, c.t / CLIMB);
+      body.rotation.x = 0.35 * Math.sin(Math.PI * k);
+      arms[0].shoulder.rotation.x = arms[1].shoulder.rotation.x = -3.0 + 2.4 * k;
+      arms[0].elbow.rotation.x = arms[1].elbow.rotation.x = -1.2 * Math.sin(Math.PI * k);
+      legs[0].hip.rotation.x = -1.1 * Math.sin(Math.PI * k); legs[1].hip.rotation.x = -0.5 * Math.sin(Math.PI * k);
+      legs[0].knee.rotation.x = legs[1].knee.rotation.x = 1.4 * Math.sin(Math.PI * k);
+    } else if (c.phase === 'roll') {
+      const a = Math.PI * 2 * Math.min(1, c.t / ROLL), h = 0.75;   // a full forward roll, tucked
+      body.rotation.x = a;
+      body.position.y = h - h * Math.cos(a); body.position.z = -h * Math.sin(a);
+      arms[0].shoulder.rotation.x = arms[1].shoulder.rotation.x = -1.4;
+      arms[0].elbow.rotation.x = arms[1].elbow.rotation.x = -1.6;
+      legs[0].hip.rotation.x = legs[1].hip.rotation.x = -1.6;
+      legs[0].knee.rotation.x = legs[1].knee.rotation.x = 2.0;
+    }
+  }
   const insidePlat = (p, x, z, pad = 0) => Math.abs(x - p.x) < p.hx + pad && Math.abs(z - p.z) < p.hz + pad;
   // the highest thing to stand on under (x, z) that isn't above feet height `fromY`
   function groundAt(x, z, fromY) {
@@ -1681,7 +1801,7 @@ function buildWorld() {
 
   // ---------- controls ----------
   const keys = {};
-  addEventListener('keydown', e => { keys[e.code] = true; if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
+  addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'KeyC' && !e.repeat) cPressed = true; if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault(); });
   addEventListener('keyup', e => { keys[e.code] = false; });
   const player = { x: 0, y: 0, vy: 0, z: spawnZ(), yaw: Math.PI, phase: 0, speed: 0, falling: false };
   player.x = pathX(player.z);
@@ -1700,14 +1820,20 @@ function buildWorld() {
     const run = keys.ShiftLeft || keys.ShiftRight;
     const target = moving ? (run ? 18 : 9) : 0;
     player.speed += (target - player.speed) * Math.min(1, dt * 30);   // reacts almost instantly
+    player.noGrab = Math.max(0, (player.noGrab || 0) - dt);
+    if (player.climb) updateClimb(dt);
+    else {
     if (moving) {
       const len = Math.hypot(mx, mz);
       const ox = player.x, oz = player.z;
+      const airborne = player.y > groundAt(ox, oz, player.y) + 0.01;
       player.x += mx / len * player.speed * dt;
       player.z += mz / len * player.speed * dt;
       // bump into the side of a raised platform instead of walking through it
       for (const p of platforms) {
-        if (player.y < p.top - 0.05 && player.y > p.top - PLAT_THICK - 1.8 && insidePlat(p, player.x, player.z, 0.3)) {
+        if (player.y < p.top - 0.05 && player.y > p.top - p.thick - 1.8 && insidePlat(p, player.x, player.z, 0.3)) {
+          // jumped at it but can't make the top: he dives for the edge
+          if (airborne && !player.falling && !(player.noGrab > 0) && p.top - player.y <= REACH) { startDive(p, ox, oz); break; }
           if (!insidePlat(p, player.x, oz, 0.3)) player.z = oz;
           else if (!insidePlat(p, ox, player.z, 0.3)) player.x = ox;
           else { player.x = ox; player.z = oz; }
@@ -1738,8 +1864,10 @@ function buildWorld() {
       }
       if (player.y < -0.6) player.falling = true;   // went over the edge or down a hole — no saving him now
     }
+    }   // end of normal movement (not climbing)
+    cPressed = false;
     if (player.y < -45) {                            // back to the start of your level
-      player.y = 0; player.vy = 0; player.falling = false; player.z = spawnZ(); player.x = pathX(player.z);
+      player.y = 0; player.vy = 0; player.falling = false; player.climb = null; player.z = spawnZ(); player.x = pathX(player.z);
       camPos.set(player.x, 3.4, player.z + 7); camLook.set(player.x, 1.4, player.z - 4);
     }
 
@@ -1762,6 +1890,8 @@ function buildWorld() {
       arms[0].shoulder.rotation.x = arms[1].shoulder.rotation.x = -1.1;
     }
     body.rotation.x = run && moving ? 0.1 : 0.02 * swing;
+    body.position.z = 0;
+    if (player.climb) climbPose();
     kade.position.set(player.x, player.y, player.z);
     kade.rotation.y = player.yaw;   // model faces +z; yaw π turns him to walk along -z
 
@@ -1772,7 +1902,9 @@ function buildWorld() {
       reached++;
       if (reached > savedLevel()) localStorage.setItem(SAVE_KEY, String(reached));   // never overwrite a further save
       const msg = document.getElementById('checkpointMsg');
-      msg.textContent = 'Level ' + (reached + 1) + '! \u2014 Game saved';
+      msg.textContent = reached === CHECKPOINTS.length
+        ? 'Level ' + reached + ' complete! \u2014 Game saved'
+        : 'Level ' + (reached + 1) + '! \u2014 Game saved';
       msg.classList.add('show');
       setTimeout(() => msg.classList.remove('show'), 3000);
     }
@@ -1780,8 +1912,8 @@ function buildWorld() {
     // camera follows from behind
     // camera sits straight behind Kade and always faces straight ahead, so the keys match the screen:
     // W = up the screen, D = right, W + D = exactly halfway between (same for S + A / S + D)
-    camPos.lerp(new THREE.Vector3(player.x, 3.6 + Math.min(0, player.y) * 0.3 + Math.max(0, player.y) * 0.7, player.z + 7), Math.min(1, dt * 9));
-    camLook.lerp(new THREE.Vector3(player.x, 1.3 + player.y * 0.6, player.z - 5), Math.min(1, dt * 12));
+    camPos.lerp(new THREE.Vector3(player.x, 3.6 + Math.min(0, player.y) * 0.3 + Math.max(0, player.y), player.z + 7), Math.min(1, dt * 9));
+    camLook.lerp(new THREE.Vector3(player.x, 1.3 + (player.y > 0 ? player.y : player.y * 0.6), player.z - 5), Math.min(1, dt * 12));
     camera.position.copy(camPos);
     camera.lookAt(camLook);
 
@@ -1799,8 +1931,9 @@ function buildWorld() {
       if (cl.position.x > 700) cl.position.x -= 1400;
     }
     sky.position.copy(camera.position);
-    sun.position.set(player.x + SUN_DIR.x * 40, SUN_DIR.y * 40 + 6, player.z + SUN_DIR.z * 40);
-    sun.target.position.set(player.x, 0, player.z - 4);
+    const sy = Math.max(0, player.y);
+    sun.position.set(player.x + SUN_DIR.x * 40, SUN_DIR.y * 40 + 6 + sy, player.z + SUN_DIR.z * 40);
+    sun.target.position.set(player.x, sy, player.z - 4);
 
     renderer.render(scene, camera);
     requestAnimationFrame(tick);
