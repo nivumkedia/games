@@ -663,8 +663,8 @@ body.tut-active #screen-shop-upgrading {
     color: #ffd700;
     text-shadow: 0 0 8px #ffd70066;
 }
-.hub-box-small.is-real .hub-box-amount { color: #ffd700; }
-.hub-box-small:not(.is-real) .hub-box-amount { color: #5C3317; }
+.hub-box-small .hub-box-amount { color: #ffd700; }
+.hub-box-small.empty .hub-box-amount { color: #5C3317; text-shadow: none; }
 .hub-transfer-col {
     display: flex;
     flex-direction: column;
@@ -2435,7 +2435,7 @@ function readyForTurn() {
 }
 
 function showGlitch() {
-    players[currentPlayer].coins = 0;
+    // the hacker already took what they stole; coins hidden in other split boxes stay yours
     document.getElementById('glitch-overlay').classList.add('active');
     setTimeout(() => {
         document.getElementById('glitch-overlay').classList.remove('active');
@@ -2492,7 +2492,7 @@ function updateHub() {
             let badges = '';
             if (isReal && p.touchIdDot !== null) badges += `<button class="box-badge" onclick="editTouchId()" title="Change Touch ID">●</button>`;
             if (isReal && p.safePassword !== null) badges += `<button class="box-badge safe-badge" onclick="editSafe()" title="Change Safe">■■</button>`;
-            wrap.innerHTML = `<div class="hub-box-small${isReal ? ' is-real' : ''}"><span class="hub-box-amount">${amount}</span></div>${badges ? '<div class="box-badges">' + badges + '</div>' : ''}`;
+            wrap.innerHTML = `<div class="hub-box-small${isReal ? ' is-real' : ''}${amount > 0 ? '' : ' empty'}"><span class="hub-box-amount">${amount}</span></div>${badges ? '<div class="box-badges">' + badges + '</div>' : ''}`;
             boxDisplay.appendChild(wrap);
             if (i < p.boxes - 1) {
                 const col = document.createElement('div');
@@ -2709,7 +2709,8 @@ function guessBox(slot) {
         // correct box — in fake-box defier mode, skip straight to steal
         if (defierFakeMode) {
             defierFakeMode = false;
-            document.getElementById('steal-coins-num').textContent = t.coins;
+            syncSplit(t);
+            document.getElementById('steal-coins-num').textContent = (t.splitEnabled && t.boxes > 0) ? (t.splitAmounts[t.boxCoinsSlot] || 0) : t.coins;
             document.getElementById('steal-who-label').textContent = 'PLAYER ' + (hackTarget + 1) + '\'S COINS';
             goTo('steal');
             return;
@@ -2723,18 +2724,11 @@ function guessBox(slot) {
         if (t.safePassword !== null) { showSafeCrack(); return; }
         // no safe — go to steal
         if (t.splitEnabled) {
-            const stolen = t.splitAmounts[slot] || 0;
-            const victimPts = t.points;
-            players[currentPlayer].coins += stolen;
-            players[currentPlayer].points += stolen * 10 + victimPts + 1000;
-            t.coins = Math.max(0, t.coins - stolen);
-            t.splitAmounts[slot] = 0;
-            t.points = 0;
-            if (!t.permanentBoxes) { t.boxes = 0; t.boxesBought = 0; t.splitEnabled = false; t.touchIdDot = null; t.safePassword = null; }
-            else { t.boxCoinsSlot = Math.floor(Math.random() * t.boxes); }
-            hackedPlayers.add(hackTarget);
-            if (tutorialMode && tutDemoKey === 'split') { setTimeout(tutDemoComplete, 600); return; }
-            updateHub(); goTo('hub');
+            // show how much is in the box first; stealCoins() takes it on tap
+            syncSplit(t);
+            document.getElementById('steal-coins-num').textContent = t.splitAmounts[slot] || 0;
+            document.getElementById('steal-who-label').textContent = 'PLAYER ' + (hackTarget + 1) + '\'S COINS';
+            goTo('steal');
         } else {
             if (!t.permanentBoxes) { t.boxes = 0; t.boxesBought = 0; }
             document.getElementById('steal-coins-num').textContent = t.coins;
@@ -3735,7 +3729,9 @@ function startProComp() {
     proCompSafeCombo = [Math.floor(Math.random()*10),Math.floor(Math.random()*10),Math.floor(Math.random()*10),Math.floor(Math.random()*10)];
     proCompTouchDot = Math.floor(Math.random() * 16);
     proCompBoxSlot = Math.floor(Math.random() * 2);
-    const total = players[hackTarget].coins;
+    const pt = players[hackTarget];
+    syncSplit(pt);
+    const total = (pt.splitEnabled && pt.boxes > 0) ? (pt.splitAmounts[pt.boxCoinsSlot] || 0) : pt.coins;
     if (total <= 0) {
         proCompBoxCoins = 0; proCompSafeCoins = 0; proCompTouchCoins = 0;
     } else if (total === 1) {
@@ -4025,7 +4021,10 @@ function proCompFinalize() {
     defierAuthContext = 'defier';
     players[currentPlayer].points += 1000 + players[hackTarget].points;
     players[hackTarget].points = 0;
-    players[hackTarget].coins = 0;
+    const ft = players[hackTarget];
+    syncSplit(ft);
+    if (ft.splitEnabled && ft.boxes > 0) { ft.coins = Math.max(0, ft.coins - (ft.splitAmounts[ft.boxCoinsSlot] || 0)); ft.splitAmounts[ft.boxCoinsSlot] = 0; }
+    else ft.coins = 0;
     if (!players[hackTarget].permanentBoxes) {
         players[hackTarget].boxes = 0;
         players[hackTarget].boxesBought = 0;
