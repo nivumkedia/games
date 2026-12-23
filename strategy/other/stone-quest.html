@@ -153,6 +153,16 @@
     opacity: 0; transition: opacity 1s ease; z-index: 5;
   }
   #hint.show { opacity: 1; }
+  #gameRestart {
+    position: fixed; top: 16px; right: 16px; z-index: 6; display: none;
+    font-family: Georgia, "Times New Roman", serif; font-size: clamp(12px, 1.2vw, 15px); font-weight: bold;
+    letter-spacing: 0.05em; color: #fff3ea; padding: 0.4em 1.1em;
+    border: 2px solid #5e4a42; border-radius: 10px;
+    background: linear-gradient(180deg, #9a8076 0%, #75605a 100%);
+    box-shadow: 0 4px 0 #4e3d36, 0 6px 10px rgba(0,0,0,0.2); text-shadow: 0 1px 0 #4e3d36; cursor: pointer;
+  }
+  #gameRestart:hover { filter: brightness(1.08); }
+  #gameRestart:active { transform: translateY(3px); box-shadow: 0 1px 0 #4e3d36; }
   #checkpointMsg {
     position: fixed; left: 50%; top: 22vh; transform: translate(-50%, 10px) scale(0.9);
     font-family: Georgia, "Times New Roman", serif; font-weight: bold; letter-spacing: 0.06em;
@@ -264,6 +274,7 @@
   </div>
   <button id="startGame">Play</button>
 </div>
+<button id="gameRestart">Restart Progress</button>
 <div id="hint">W / &uarr; walk &nbsp;&middot;&nbsp; A D / &larr; &rarr; steer (don't fall off!) &nbsp;&middot;&nbsp; S / &darr; back &nbsp;&middot;&nbsp; Shift run &nbsp;&middot;&nbsp; Space jump &nbsp;&middot;&nbsp; V roll &nbsp;&middot;&nbsp; C climb up &nbsp;&middot;&nbsp; hold C (or B) swing</div>
 <div id="climbMsg"></div>
 <div id="checkpointMsg">Level 2!</div>
@@ -1329,6 +1340,7 @@ function startWorld() {
     fader.classList.remove('on');
     const hint = document.getElementById('hint');
     hint.classList.add('show');
+    document.getElementById('gameRestart').style.display = 'block';
     setTimeout(() => hint.classList.remove('show'), 7000);
     const msg = document.getElementById('checkpointMsg');   // say which level you're on
     msg.textContent = 'Level ' + (world.load ? world.startLevel + 1 : 1);
@@ -1491,20 +1503,22 @@ function buildWorld() {
   // Level 3 (after gate 2 at 300 m): a long hole crossed on just 2 side platforms (diagonal jumps),
   // then a long hole crossed on raised platforms
   const GAPS = [[148, 155], [176, 184], [205, 215], [240, 248], [268, 277], [322, 359], [365, 410],
-    // Level 5 (after gate 4 at 525 m): a mix of everything
+    // Level 5 (after gate 4 at 525 m): a test of everything so far, put together in new ways
     [562, 569], [580, 588],        // holes on a wavy path
-    [620, 650],                    // diagonal side platforms
-    [656, 690],                    // raised platforms
+    [620, 662],                    // diagonal hops that climb higher and higher, ending in a climb-up
+    [703, 713],                    // a long drop-jump off the last tower
+    [730, 760],                    // zig-zag hops, up and down
     [800, 809],                    // one last hole on the wavy path
     // Level 6 (after gate 5 at 840 m): swinging bars over the holes
     [865, 878], [906, 947],
-    // Level 7 (after gate 6 at 985 m): a mix of everything
-    [1020, 1028], [1045, 1053],    // holes on a wavy path
-    [1080, 1110],                  // diagonal side platforms
-    [1116, 1150],                  // raised platforms
-    [1215, 1228], [1250, 1280]];   // one bar, then a chain of two bars   // first bar: a Good jump is enough; the bar chain and the last bar need Great or Perfect
+    // Level 7 (after gate 6 at 985 m): the final test, everything put together in new ways
+    [1015, 1024],                  // a hole on a wavy path
+    [1045, 1080],                  // swing onto a raised platform, then climb up
+    [1100, 1140],                  // diagonal hops onto a swing, landing on a platform
+    [1225, 1262],                  // two bars, landing on a raised platform
+    [1290, 1298]];                 // one last hole on the wavy path   // first bar: a Good jump is enough; the bar chain and the last bar need Great or Perfect
   // metres where the path runs perfectly straight (so platforms line up)
-  const STRAIGHT = [[316, 530], [612, 750], [850, 1000], [1075, 1295]];
+  const STRAIGHT = [[316, 530], [612, 775], [850, 1000], [1040, 1270]];
   function pathX(z) {
     const t = -z;
     let amp = smooth(20, 70, t);
@@ -1618,7 +1632,7 @@ function buildWorld() {
   // ---------- checkpoints: stone archways along the path ----------
   const CHECKPOINTS = [-120, -300, -425, -525, -840, -985, -1320];   // gate 3 starts Level 4 (climb-ups), gate 4 starts Level 5 (a mix of everything), gate 5 ends it
   const STONE = new THREE.MeshLambertMaterial({ color: '#c4b8a4', emissive: '#3a3226' });
-  const archList = CHECKPOINTS.map(z => {
+  function makeArch(z) {
     const arch = new THREE.Group();
     for (const sx of [-1, 1]) {
       const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.7, 5, 0.7), STONE);
@@ -1639,7 +1653,17 @@ function buildWorld() {
     arch.position.set(pathX(z), 0, z);
     scene.add(arch);
     return { z, beacon, beaconMat, light, ringMat };
-  });
+  }
+  const archList = CHECKPOINTS.map(makeArch);
+  // Level 7 halfway checkpoint: still Level 7, but fall in the second half and you start again here
+  const MID_Z = -1148, MID_LEVEL = 6;   // just before the narrow towers
+  const midArch = makeArch(MID_Z);
+  let midReached = false;
+  function unlightCheckpoint(a) {
+    a.beaconMat.color.set('#7a5a3a'); a.beaconMat.emissive.set('#ff8a2a'); a.beaconMat.emissiveIntensity = 0.4;
+    a.light.intensity = 0;
+    a.ringMat.color.set('#ffb45a'); a.ringMat.opacity = 0.35;
+  }
   function lightCheckpoint(a) {
     a.beaconMat.color.set('#bff8ff'); a.beaconMat.emissive.set('#3fe6ff'); a.beaconMat.emissiveIntensity = 2.2;
     a.light.intensity = 30;
@@ -1649,7 +1673,23 @@ function buildWorld() {
   // Play starts a new game on Level 1; Load Game starts at the saved level
   let reached = world.load ? Math.min(CHECKPOINTS.length, world.startLevel) : 0;
   for (let k = 0; k < reached; k++) lightCheckpoint(archList[k]);
-  const spawnZ = () => (reached ? CHECKPOINTS[reached - 1] - 3 : 0);
+  const spawnZ = () => (midReached && reached === MID_LEVEL ? MID_Z - 3 : reached ? CHECKPOINTS[reached - 1] - 3 : 0);
+  // Restart Progress (while playing): erase the save and go back to the very start of Level 1
+  const gameRestart = document.getElementById('gameRestart');
+  gameRestart.addEventListener('click', () => {
+    gameRestart.blur();   // so Space doesn't press it again
+    if (!confirm('Restart progress? Your saved level will be erased and you will start again from Level 1.')) return;
+    localStorage.removeItem(SAVE_KEY);
+    reached = 0; midReached = false;
+    for (const a of archList) unlightCheckpoint(a);
+    unlightCheckpoint(midArch);
+    for (const k in keys) keys[k] = false;
+    player.y = -100;   // respawn at the start (of Level 1, now)
+    refreshSaveButtons();
+    const msg = document.getElementById('checkpointMsg');
+    msg.textContent = 'Level 1'; msg.classList.add('show');
+    setTimeout(() => msg.classList.remove('show'), 2000);
+  });
 
   // ---------- the holes on Level 2: jump them! (GAPS is set up with the path) ----------
   // stone faces to close off the broken ends of each hole
@@ -1695,27 +1735,34 @@ function buildWorld() {
     { t: 500, off: 0, top: 18.5, w: 7.2, d: 6, thick: 18.5, tower: true },  // drop down
     // ...then jump down onto the path after the last tower
 
-    // Level 5: a mix of everything
-    { t: 628, off: -4.5, top: 0, w: 5.5, d: 10 },     // diagonal: left...
-    { t: 641, off: 4.5, top: 0, w: 5.5, d: 10 },      // ...then right
-    { t: 662, off: 0, top: 1.5, w: 6, d: 6 },         // raised platforms
-    { t: 671, off: 1.5, top: 3, w: 6, d: 6 },
-    { t: 683, off: -1, top: 1.5, w: 6, d: 6 },
-    { t: 705, off: 0, top: 6.5, w: 7.2, d: 6, thick: 6.5, tower: true },   // climb-up
-    { t: 714, off: 0, top: 9.5, w: 7.2, d: 6, thick: 9.5, tower: true },   // normal jump
-    { t: 723, off: 0, top: 16, w: 7.2, d: 6, thick: 16, tower: true },     // climb-up
-    { t: 732, off: 0, top: 12, w: 7.2, d: 6, thick: 12, tower: true },     // drop, then jump down to the path
+    // Level 5: a test of everything so far (not copies of earlier levels)
+    // diagonal hops that also step UP each time, finishing with a climb-up from the last hop
+    { t: 625, off: -3.5, top: 0, w: 5.5, d: 6 },
+    { t: 634, off: 3.5, top: 1.5, w: 5.5, d: 6 },
+    { t: 643, off: -3.5, top: 3, w: 5.5, d: 6 },
+    { t: 652, off: 0, top: 9.5, w: 7.2, d: 6, thick: 12 },  // climb-up (+6.5) from a platform, then drop to the path
+    // towers on the path: climb, drop, climb...
+    { t: 680, off: 0, top: 6.5, w: 7.2, d: 6, thick: 6.5, tower: true },   // climb-up
+    { t: 689, off: 0, top: 3.5, w: 7.2, d: 6, thick: 3.5, tower: true },   // drop
+    { t: 698, off: 0, top: 10, w: 7.2, d: 6, thick: 10, tower: true },     // climb-up
+    // ...then a long jump down over the hole at 703-713
+    // zig-zag hops: up, down, up
+    { t: 736, off: 3, top: 1.5, w: 5.5, d: 6 },
+    { t: 745, off: -3, top: 0, w: 5.5, d: 6 },
+    { t: 754, off: 3, top: 1.5, w: 5.5, d: 6 },
 
-    // Level 7: a mix of everything (swings at the end)
-    { t: 1088, off: -4.5, top: 0, w: 5.5, d: 10 },    // diagonal: left...
-    { t: 1101, off: 4.5, top: 0, w: 5.5, d: 10 },     // ...then right
-    { t: 1122, off: 0, top: 1.5, w: 6, d: 6 },        // raised platforms
-    { t: 1131, off: 1.5, top: 3, w: 6, d: 6 },
-    { t: 1143, off: -1, top: 1.5, w: 6, d: 6 },
-    { t: 1165, off: 0, top: 6.5, w: 7.2, d: 6, thick: 6.5, tower: true },  // climb-up
-    { t: 1174, off: 0, top: 9.5, w: 7.2, d: 6, thick: 9.5, tower: true },  // normal jump
-    { t: 1183, off: 0, top: 16, w: 7.2, d: 6, thick: 16, tower: true },    // climb-up
-    { t: 1192, off: 0, top: 12, w: 7.2, d: 6, thick: 12, tower: true },    // drop, then jump down to the path
+    // Level 7: the final test (not copies of earlier levels)
+    { t: 1063, off: 0, top: 1.5, w: 7.2, d: 8 },              // land here off the bar at 1050...
+    { t: 1073, off: 0, top: 8, w: 7.2, d: 6, thick: 10 },     // ...then climb up (+6.5), and drop to the path
+    { t: 1105, off: -3.5, top: 0, w: 5.5, d: 6 },             // diagonal hops...
+    { t: 1114, off: 3.5, top: 1.5, w: 5.5, d: 6 },            // ...up onto this one, then jump for the bar at 1122
+    { t: 1135, off: 0, top: 0, w: 7.2, d: 10 },               // land here off the bar (it reaches right to the path)
+    // narrow towers that zig-zag: steer while you climb (fall beside them and you start again)
+    { t: 1160, off: -1.5, top: 6.5, w: 4.5, d: 6, thick: 6.5, tower: true },  // climb-up
+    { t: 1169, off: 1.5, top: 9.5, w: 4.5, d: 6, thick: 9.5, tower: true },   // normal jump
+    { t: 1178, off: -1.5, top: 16, w: 4.5, d: 6, thick: 16, tower: true },    // climb-up
+    { t: 1187, off: 1, top: 12, w: 4.5, d: 6, thick: 12, tower: true },       // drop, then down to the path
+    { t: 1255, off: 0, top: 1.5, w: 7.2, d: 8 },              // land here off the second bar
   ];
   const PLAT_THICK = 2.4;
   const platTopMat = new THREE.MeshLambertMaterial({ color: '#a89d8a', emissive: '#2e2820' });
@@ -1755,7 +1802,7 @@ function buildWorld() {
   // Let go of B on the front of the swing: there's a 0.2 s window, and the closer to the middle
   // of it you let go, the better (and longer) the jump. Whether you make it depends on how far
   // away the next platform is.
-  const BAR_T = [868, 912, 923, 934, 1218, 1256, 1267], BAR_Y = 5.5;   // the first bar is an easy one to learn on; the last 3 are Level 7
+  const BAR_T = [868, 912, 923, 934, 1050, 1122, 1231, 1242], BAR_Y = 5.5;   // the first bar is an easy one to learn on; the last 4 are Level 7
   const SWING_L = 1.95;              // hands to feet
   const SWING_MAX = 1.55;            // biggest swing, in radians (almost level with the bar)
   const CATCH_WINDOW = 0.5;
@@ -2066,6 +2113,13 @@ function buildWorld() {
 
     // checkpoint
     for (const a of archList) { a.beacon.rotation.y += dt * 1.2; a.beacon.position.y = 6.6 + Math.sin(now / 500) * 0.15; }
+    if (!midReached && reached === MID_LEVEL && player.z <= MID_Z && player.y > -0.5 && !player.falling) {
+      midReached = true; lightCheckpoint(midArch);
+      const msg = document.getElementById('checkpointMsg');
+      msg.textContent = 'Halfway! \u2014 Checkpoint';
+      msg.classList.add('show');
+      setTimeout(() => msg.classList.remove('show'), 3000);
+    }
     if (reached < CHECKPOINTS.length && player.z <= CHECKPOINTS[reached] && player.y > -0.5 && !player.falling) {
       lightCheckpoint(archList[reached]);
       reached++;
