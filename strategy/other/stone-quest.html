@@ -278,7 +278,7 @@
   <button id="startGame">Play</button>
 </div>
 <button id="gameRestart">Restart Progress</button>
-<div id="hint">W / &uarr; walk &nbsp;&middot;&nbsp; A D / &larr; &rarr; steer (don't fall off!) &nbsp;&middot;&nbsp; S / &darr; back &nbsp;&middot;&nbsp; Shift run &nbsp;&middot;&nbsp; Space jump &nbsp;&middot;&nbsp; V roll &nbsp;&middot;&nbsp; C climb up &nbsp;&middot;&nbsp; hold C (or B) swing &nbsp;&middot;&nbsp; Space off a wall &nbsp;&middot;&nbsp; &uarr;+&larr; &uarr;+&rarr; balance</div>
+<div id="hint">W / &uarr; walk &nbsp;&middot;&nbsp; A D / &larr; &rarr; steer (don't fall off!) &nbsp;&middot;&nbsp; S / &darr; back &nbsp;&middot;&nbsp; Shift run &nbsp;&middot;&nbsp; Space jump &nbsp;&middot;&nbsp; V roll &nbsp;&middot;&nbsp; C climb up &nbsp;&middot;&nbsp; hold C (or B) swing &nbsp;&middot;&nbsp; tak: hold Space, switch side &nbsp;&middot;&nbsp; &uarr;+&larr; &uarr;+&rarr; balance</div>
 <div id="climbMsg"></div>
 <div id="checkpointMsg">Level 2!</div>
 <div id="fader"></div>
@@ -1902,8 +1902,8 @@ function buildWorld() {
   const resetBars = () => { for (const b of bars) { b.window = 0; b.done = false; } };
 
   // ---------- Levels 8 and 9: walls to tak off ----------
-  // Jump diagonally at a wall: Kade puts one foot on it ("tak"). You then have 0.375 s (3/4 of 1/2)
-  // to jump off it (Space) and steer the other way. Miss it and he grabs the top and hangs: press C to
+  // Jump diagonally at a wall (forward + side + Space): Kade puts one foot on it ("tak"). Keep holding
+  // Space and switch to forward + the other side within 0.375 s (3/4 of 1/2) to kick off the other way. Miss it and he grabs the top and hangs: press C to
   // climb up, then balance along the top: up + left (right foot), up + right (left foot), one after
   // the other, 1 second for each step. Too slow or the wrong foot and he falls off (no hanging).
   // t0..t1 = where the wall runs along the path, off = sideways from the middle (+ = right)
@@ -1913,7 +1913,7 @@ function buildWorld() {
     { t0: 1460, t1: 1467, off: 4.1, top: 6 },     // tak to the far platform
     { t0: 1540, t1: 1550, off: 4.1, top: 6 },
     { t0: 1645, t1: 1655, off: 2.6, top: 7 },     // zig-zag: right wall...
-    { t0: 1672, t1: 1688, off: -2.6, top: 7 },    // ...then the left one
+    { t0: 1672, t1: 1688, off: -3.2, top: 7 },    // ...then the left one
     { t0: 1725, t1: 1732, off: -4.1, top: 6 },    // tak to platform A...
     { t0: 1767, t1: 1776, off: 4.1, top: 6 },     // ...then from A to platform B
     { t0: 1845, t1: 1855, off: -4.1, top: 6 },
@@ -1991,7 +1991,7 @@ function buildWorld() {
         player.x = w.face - w.side * 0.55; player.vy = Math.max(3, player.vy * 0.3); player.lvz = 0; player.lvx = 0;   // body stays outside the wall, one foot on it
         player.wallFlight = false; player.swingFlight = false;
         jPressed = false;
-        flashClimb('Space!', 400);
+        flashClimb(w.side > 0 ? '\u2190 Switch!' : 'Switch! \u2192', 400);
         return;
       }
     }
@@ -2012,7 +2012,10 @@ function buildWorld() {
       tk.t += dt;
       player.z -= tk.vz * dt;                        // still moving forward along the wall
       player.vy -= 10 * dt; player.y += player.vy * dt;   // the foot holds him up a bit
-      if (jPressed) {   // kick off the wall: push away from it and up, the other way
+      // to kick off: keep holding Space and switch from forward + this side to forward + the other side
+      const away = w.side > 0 ? (keys.KeyA || keys.ArrowLeft) : (keys.KeyD || keys.ArrowRight);
+      const toward = w.side > 0 ? (keys.KeyD || keys.ArrowRight) : (keys.KeyA || keys.ArrowLeft);
+      if (keys.Space && away && !toward) {   // kick off the wall: push away from it and up, the other way
         player.tak = null; player.lastWall = w;
         player.vy = 12 * TAK_AIR - player.y / TAK_AIR;   // same flight time from any height
         player.lvz = -TAK_VZ; player.lvx = -w.side * TAK_PUSH; player.wallFlight = true;
