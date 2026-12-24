@@ -4986,6 +4986,7 @@ function cdRankPic(k, size) {
   const W = 1000, H = 620, FLOOR = 560, BALL_R = 16, PLANK_T = 14, CUP_W = 120, CUP_H = 72;
   // ball = [x, y]; cup = [x, bottom y]; blocks = [x, y, w, h] (top-left), always on top of the floor; planks = where they start: x, y, angle (degrees), length
   const P = (x, y, a, len = 240) => ({ x, y, a, len });
+  const T = (x, y, a, len = 120) => ({ x, y, a, len, tramp: true });   // a trampoline: moves and tilts like a plank, and bounces the ball
   const LEVELS = [
     { name: 'Straight Down', ball: [500, 50], cup: [500, FLOOR], blocks: [], planks: [] },
     { name: 'One Plank', ball: [240, 50], cup: [530, FLOOR], blocks: [], planks: [P(780, 380, 0)] },
@@ -5001,18 +5002,24 @@ function cdRankPic(k, size) {
     { name: 'Tunnel', ball: [100, 40], cup: [870, FLOOR], blocks: [[300, 300, 400, 30], [300, 400, 400, 30], [960, 150, 40, 410]], planks: [P(150, 520, 0, 240), P(150, 470, 0, 240)] },
     { name: 'Big Mix', ball: [950, 40], cup: [500, 330], blocks: [[440, 330, 120, 230], [700, 0, 40, 140], [250, 250, 40, 310]], planks: [P(120, 520, 0, 100), P(120, 470, 0, 180), P(800, 520, 0, 260), P(800, 470, 0, 340)] },
     // tubes = [x, top, height]: the ball goes in the top and falls straight down out of the bottom
-    { name: 'The Tube', ball: [150, 40], cup: [700, FLOOR], blocks: [], tubes: [[700, 180, 220]], planks: [P(300, 520, 0)] },
-    { name: 'Tube Hop', ball: [900, 40], cup: [250, FLOOR], blocks: [], tubes: [[600, 120, 160], [250, 330, 120]], planks: [P(820, 520, 0), P(820, 480, 0)] },
-    { name: 'Tube to Shelf', ball: [300, 30], cup: [860, 300], blocks: [[760, 300, 200, 22]], tubes: [[300, 70, 100]], planks: [P(500, 520, 0, 260), P(500, 480, 0, 260)] },
+    { name: 'The Tube', ball: [150, 40], cup: [430, FLOOR], blocks: [], tubes: [[430, 320, 140]], planks: [P(780, 520, 0)] },
+    { name: 'Tube Hop', ball: [900, 40], cup: [250, FLOOR], blocks: [], tubes: [[600, 120, 160], [250, 420, 50]], planks: [P(820, 520, 0), P(820, 480, 0)] },
+    { name: 'Tube to Shelf', ball: [300, 30], cup: [860, 420], blocks: [[760, 420, 200, 22]], tubes: [[300, 70, 100]], planks: [P(500, 520, 0, 260), P(500, 480, 0, 260)] },
     { name: 'Tube Maze', ball: [100, 40], cup: [650, FLOOR], blocks: [[480, 420, 40, 140]], tubes: [[350, 100, 120], [650, 260, 120]], planks: [P(200, 520, 0), P(200, 480, 0), P(850, 520, 0, 120)] },
     { name: 'Tube Mix', ball: [900, 40], cup: [200, 470], blocks: [[430, 0, 40, 260], [100, 470, 200, 22]], tubes: [[700, 150, 140], [200, 340, 50]], planks: [P(600, 520, 0, 100), P(820, 520, 0, 200), P(800, 480, 0, 320)] },
+    // trampolines (T): the ball bounces off them
+    { name: 'Trampoline', ball: [150, 40], cup: [750, FLOOR], blocks: [[500, 200, 40, 360]], planks: [T(300, 520, 0)] },
+    { name: 'Bounce Back', ball: [850, 40], cup: [850, FLOOR], blocks: [[760, 250, 180, 24]], planks: [P(300, 520, 0), T(500, 520, 0)] },
+    { name: 'Up and Over', ball: [100, 40], cup: [875, 250], blocks: [[800, 250, 150, 310], [450, 150, 40, 410]], planks: [T(250, 520, 0), P(600, 520, 0, 200)] },
+    { name: 'Double Bounce', ball: [100, 40], cup: [900, FLOOR], blocks: [[350, 150, 40, 410], [650, 150, 40, 410]], planks: [T(150, 520, 0), T(520, 520, 0)] },
+    { name: 'Bounce Mix', ball: [900, 40], cup: [200, FLOOR], blocks: [[500, 200, 40, 360], [700, 0, 40, 200]], tubes: [[200, 260, 120]], planks: [P(850, 520, 0, 200), T(620, 520, 0), P(380, 520, 0, 160)] },
   ];
   const TUBE_IN = 25, TUBE_WALL = 8;   // half the inside width, and the wall thickness
   const SAVE_KEY = 'brainstack.cupdrop';
   const root = document.getElementById('cupdrop'), cv = document.getElementById('cdCanvas'), g = cv.getContext('2d');
   let M = null, engine = null, level = 0, best = 0, state = 'setup', planks = [], ball = null, trail = [];
   let raf = 0, prevT = 0, acc = 0, scale = 1, ox = 0, oy = 0, timers = [], bits = [], fade = 0, still = 0, inCup = 0, runT = 0, msg = '', msgT = 0;
-  let drag = null, hover = null, spin = 0, tubeIn = null;
+  let drag = null, hover = null, spin = 0, tubeIn = null, bounceOn = null;
   const SPEED = 1.6;   // the ball's world runs 1.6x faster than real time
 
   function loadSave() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || {}; } catch (e) { return {}; } }
@@ -5069,10 +5076,12 @@ function cdRankPic(k, size) {
     for (const [x, y, w, h] of cupParts(lv.cup[0], lv.cup[1])) bodies.push(M.Bodies.rectangle(x, y, w, h, S));
     for (const [x, top, h] of lv.tubes || []) for (const sd of [-1, 1]) bodies.push(M.Bodies.rectangle(x + sd * (TUBE_IN + TUBE_WALL / 2), top + h / 2, TUBE_WALL, h, S));
     tubeIn = null;
-    for (const p of planks) bodies.push(M.Bodies.rectangle(p.x, p.y, p.len, PLANK_T, { ...S, angle: p.a * Math.PI / 180, chamfer: { radius: 5 } }));
+    for (const p of planks) { const b = M.Bodies.rectangle(p.x, p.y, p.len, PLANK_T, { ...S, angle: p.a * Math.PI / 180, chamfer: { radius: 5 } }); b.tramp = !!p.tramp; bodies.push(b); }
+    bounceOn = null;
     ball = M.Bodies.circle(lv.ball[0], lv.ball[1], BALL_R, { restitution: 0.25, friction: 0, frictionStatic: 0, frictionAir: 0, density: 0.002, inertia: Infinity });   // slides without losing speed
     spin = 0;
     M.Composite.add(engine.world, [...bodies, ball]);
+    M.Events.on(engine, 'collisionStart', ev => { for (const pr of ev.pairs) { const o = pr.bodyA === ball ? pr.bodyB : pr.bodyB === ball ? pr.bodyA : null; if (o && o.tramp) bounceOn = o; } });
     state = 'running'; still = 0; inCup = 0; runT = 0; acc = 0; trail = [];
     root.classList.add('running');
     document.getElementById('cdGo').textContent = '■ Stop';
@@ -5170,7 +5179,15 @@ function cdRankPic(k, size) {
           if (q.y - BALL_R > tubeIn[1] + tubeIn[2]) tubeIn = null;
           else { M.Body.setPosition(ball, { x: tubeIn[0], y: Math.max(q.y, tubeIn[1] - BALL_R) }); M.Body.setVelocity(ball, { x: 0, y: Math.max(v.y, 2) }); }
         }
+        const vPrev = { x: ball.velocity.x, y: ball.velocity.y };
         M.Engine.update(engine, 1000 / 60); acc -= 1 / 60;
+        if (bounceOn) {   // trampoline: the ball springs straight back off it (never less than a good bounce)
+          const a = bounceOn.angle; let nx = Math.sin(a), ny = -Math.cos(a);
+          if (nx * (ball.position.x - bounceOn.position.x) + ny * (ball.position.y - bounceOn.position.y) < 0) { nx = -nx; ny = -ny; }
+          const vn = vPrev.x * nx + vPrev.y * ny;
+          if (vn < 0) { const tx = vPrev.x - vn * nx, ty = vPrev.y - vn * ny, out = Math.max(-vn, 10); M.Body.setVelocity(ball, { x: tx + nx * out, y: ty + ny * out }); }
+          bounceOn = null;
+        }
       }
       spin += (ball.position.x - px) / BALL_R;   // looks like it rolls
       const b = ball.position, [cx, cb] = LEVELS[level].cup;
@@ -5224,9 +5241,18 @@ function cdRankPic(k, size) {
       const p = planks[i], on = state === 'setup' && ((drag && drag.i === i) || (!drag && hover && hover.i === i));
       g.save(); g.translate(p.x, p.y); g.rotate(p.a * Math.PI / 180);
       if (on) { g.shadowColor = 'rgba(27,33,54,0.35)'; g.shadowBlur = 14; g.shadowOffsetY = 4; }
+      if (p.tramp) {   // trampoline: a dark frame with a springy green top and a zigzag spring
+        g.fillStyle = '#2a3352'; rr(-p.len / 2, -PLANK_T / 2, p.len, PLANK_T, 5); g.fill(); g.shadowColor = 'transparent';
+        g.fillStyle = '#2ed573'; rr(-p.len / 2 + 2, -PLANK_T / 2, p.len - 4, 6, 3); g.fill();
+        g.strokeStyle = '#9fb3d1'; g.lineWidth = 1.5; g.beginPath();
+        for (let k = 0, x = -p.len / 2 + 8; x <= p.len / 2 - 8; k++, x += 8) k ? g.lineTo(x, k % 2 ? 5 : 1) : g.moveTo(x, 3);
+        g.stroke();
+        g.strokeStyle = '#141a2b'; g.lineWidth = 2.5; rr(-p.len / 2, -PLANK_T / 2, p.len, PLANK_T, 5); g.stroke();
+      } else {
       g.fillStyle = '#e8c48a'; rr(-p.len / 2, -PLANK_T / 2, p.len, PLANK_T, 5); g.fill(); g.shadowColor = 'transparent';
       g.strokeStyle = '#b98d4e'; g.lineWidth = 3; g.stroke();
       g.strokeStyle = 'rgba(185,141,78,0.5)'; g.lineWidth = 1.5; for (let k = -p.len / 2 + 30; k < p.len / 2 - 10; k += 46) { g.beginPath(); g.moveTo(k, -2); g.lineTo(k + 18, -2); g.stroke(); }
+      }
       if (state === 'setup') for (const s of [-1, 1]) {   // round ends: drag to tilt
         const hot = on && ((drag && drag.end === (s < 0 ? 0 : 1)) || (!drag && hover && hover.end === (s < 0 ? 0 : 1)));
         g.fillStyle = hot ? '#1eb6e8' : '#fff'; g.strokeStyle = '#1eb6e8'; g.lineWidth = 3;
@@ -5332,9 +5358,12 @@ function cdRankPic(k, size) {
     { name: 'Raised Bed', t: [[1, 3, 3], [0, 0, 3], [2, 0, 0]], m: ['.PP', '.PP', '...'] },
     { name: 'High Ground', t: [[0, 0, 3, 0], [0, 3, 0, 0], [1, 3, 3, 0]], m: ['.PP.', 'RPP.', '....'] },
     { name: 'Terraces', t: [[1, 3, 0, 3], [0, 0, 0, 0], [3, 0, 3, 0], [3, 0, 0, 0]], m: ['.W..', 'K...', 'PPP.', 'PPP.'] },
-    { name: 'Everything Garden', t: [[0, 2, 0, 0, 0], [0, 3, 5, 0, 0], [0, 0, 4, 0, 0], [3, 0, 0, 4, 3]], m: ['RO...', '.B...', '.....', 'UH...'] },
-    { name: 'Wild Garden', t: [[0, 0, 0, 0, 0], [0, 3, 0, 0, 0], [0, 1, 0, 4, 4], [1, 0, 3, 5, 4], [0, 0, 0, 0, 0]], m: ['.....', '...C.', 'WT...', '.S...', 'K...H'] },
-    { name: 'Master Garden', t: [[0, 2, 3, 4, 0], [1, 4, 3, 0, 4], [0, 3, 0, 3, 0], [3, 3, 0, 0, 0], [1, 1, 0, 0, 0]], m: ['.B.U.', '.O...', 'PP..K', 'PP...', '.TR..'] },
+    { name: 'Everything Garden', t: [[0, 0, 2, 1, 0, 0], [2, 3, 0, 1, 1, 0], [0, 0, 1, 0, 0, 1], [3, 0, 0, 2, 4, 0], [0, 3, 0, 0, 2, 4], [0, 0, 0, 0, 4, 0]], m: ['...H..', '.TS.BW', '...R..', 'PP....', 'PP...O', '..C.UK'] },
+    { name: 'Wild Garden', t: [[0, 0, 0, 0, 0, 1], [2, 1, 0, 0, 0, 0], [2, 0, 1, 0, 2, 4], [0, 2, 0, 3, 4, 3], [1, 0, 3, 3, 3, 0], [1, 4, 3, 3, 4, 0]], m: ['.R...H', '......', 'UCOW..', '.TPP.B', 'S.PP..', '.....K'] },
+    { name: 'Master Garden', t: [[0, 1, 0, 1, 0, 3, 0], [0, 3, 0, 0, 1, 0, 3], [0, 2, 2, 0, 0, 1, 0], [0, 0, 3, 0, 0, 4, 1], [2, 0, 0, 0, 0, 0, 4], [3, 2, 0, 1, 0, 3, 1]], m: ['C.R..PP', 'H...UPP', 'SO...B.', '.....T.', '..K....', '.....W.'] },
+    { name: 'Test 1', t: [[0, 0, 2, 0, 0, 1, 0, 2], [0, 0, 1, 3, 0, 0, 3, 4], [2, 1, 0, 2, 2, 3, 0, 0], [2, 0, 1, 1, 1, 0, 0, 3], [3, 1, 0, 0, 0, 0, 0, 0], [3, 3, 3, 2, 3, 0, 3, 3], [3, 3, 3, 3, 0, 0, 5, 4], [3, 0, 0, 3, 1, 0, 3, 3]], m: ['........', '...T...B', '.......K', 'UR..S...', '...W....', '.PPO....', '.PP.....', '..C.H...'] },
+    { name: 'Test 2', t: [[1, 0, 0, 0, 1, -1, 0, 0, 0, 3, 3], [2, 1, 0, 0, 4, 2, 4, 4, 3, 0, 3], [0, 0, 4, 2, 0, -1, 2, 5, 2, 0, 0], [3, 3, 3, 5, 3, 0, 0, 0, 0, 0, 0], [0, 0, 0, 2, 1, -1, 0, 0, 0, 2, 3]], m: ['O....#C..PP', 'W.K.U....PP', '.....#.....', '...T..S.R..', '....H#...B.'] },
+    { name: 'Test 3', t: [[0, 0, 3, 0, 2, 0, -1, 2, 0, 3, 3, 3, 0], [0, 0, 4, 0, 3, 0, -1, 0, 0, 0, 0, 0, 3], [0, 0, 0, 4, 2, 0, -1, 2, 3, 0, 0, 4, 0], [3, 4, 0, 0, 0, 2, -1, 0, 0, 3, 0, 0, 2], [4, 4, 4, 0, 3, 4, 3, 3, 0, 4, 4, 2, 0], [0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, 1], [0, 3, 0, 2, 0, 0, -1, 0, 0, 1, 0, 1, 0], [0, 2, 0, 1, 3, 0, -1, 2, 1, 0, 2, 3, 0], [0, 0, 3, 0, 0, 0, 0, 0, 3, 0, 4, 0, 3], [2, 0, 4, 5, 4, 2, -1, 0, 2, 0, 0, 0, 0], [3, 3, 4, 0, 3, 0, -1, 0, 4, 3, 0, 0, 0]], m: ['......#......', '......#......', '...U..#......', '......#.C....', '........K....', '.###########.', '......#H.....', '..W.T.#.S..PP', '...........PP', '......#R.....', '......#.OB...'] },
   ];
   const SAVE_KEY = 'brainstack.numbergarden';
   const TILE = 1.3, SEG = 0.55, BASE = 0.3;   // tile size · how much one level of height adds · the top of the soil

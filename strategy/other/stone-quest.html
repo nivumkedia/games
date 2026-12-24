@@ -1524,11 +1524,11 @@ function buildWorld() {
     // Level 8 (after gate 7 at 1320 m): wall taks
     [1345, 1375], [1405, 1435],    // tak off a wall on the right, then one on the left
     [1460, 1515],                  // tak to a platform that's too far to jump to
-    [1540, 1590],                  // too far even with a tak: hang on, climb up and balance
+    [1540, 1572],                  // tak, or hang on, climb up and balance
     // Level 9 (after gate 8 at 1620 m): harder taks
     [1645, 1700],                  // tak, tak: zig-zag between two walls
     [1725, 1825],                  // tak to a far platform, then tak again to the next one
-    [1845, 1895]];                 // the long balance   // first bar: a Good jump is enough; the bar chain and the last bar need Great or Perfect
+    [1845, 1877]];                 // one more tak (or balance)   // first bar: a Good jump is enough; the bar chain and the last bar need Great or Perfect
   // metres where the path runs perfectly straight (so platforms line up)
   const STRAIGHT = [[316, 530], [612, 775], [850, 1000], [1040, 1270], [1335, 1915]];
   function pathX(z) {
@@ -1907,59 +1907,74 @@ function buildWorld() {
   // climb up, then balance along the top: up + left (right foot), up + right (left foot), one after
   // the other, 1 second for each step. Too slow or the wrong foot and he falls off (no hanging).
   // t0..t1 = where the wall runs along the path, off = sideways from the middle (+ = right)
-  const WALL_LAYOUT = [
-    { t0: 1345, t1: 1380, off: 4.1, top: 6 },
-    { t0: 1405, t1: 1440, off: -4.1, top: 6 },
-    { t0: 1460, t1: 1467, off: 4.1, top: 6 },     // short wall: tak to the far platform
-    { t0: 1540, t1: 1594, off: 4.1, top: 6 },     // long wall: balance all the way along it
-    { t0: 1645, t1: 1668, off: 3.4, top: 11, h: 10.5 },    // zig-zag: right wall...
-    { t0: 1668, t1: 1702, off: -3.4, top: 11, h: 10.5 },   // ...then the left one
+  const WALL_LAYOUT = [   // short floating pieces of path
+    { t0: 1345, t1: 1355, off: 4.1, top: 6 },
+    { t0: 1405, t1: 1415, off: -4.1, top: 6 },
+    { t0: 1460, t1: 1467, off: 4.1, top: 6 },     // tak to the far platform
+    { t0: 1540, t1: 1550, off: 4.1, top: 6 },
+    { t0: 1645, t1: 1655, off: 2.6, top: 7 },     // zig-zag: right wall...
+    { t0: 1672, t1: 1688, off: -2.6, top: 7 },    // ...then the left one
     { t0: 1725, t1: 1732, off: -4.1, top: 6 },    // tak to platform A...
     { t0: 1767, t1: 1776, off: 4.1, top: 6 },     // ...then from A to platform B
-    { t0: 1845, t1: 1899, off: -4.1, top: 6 },    // the long balance
+    { t0: 1845, t1: 1855, off: -4.1, top: 6 },
   ];
-  const TAK_WINDOW = 0.375, TAK_AIR = 1.8, TAK_VZ = 18, TAK_STEER = 3.2;   // off a wall you always fly ~32 m
+  const TAK_WINDOW = 0.375;   // how long your foot is on the wall
+  // the kick: like a real parkour wall-kick, you keep your speed, step up the wall and push off it
+  const TAK_AIR = 1.5, TAK_VZ = 20, TAK_PUSH = 2, TAK_STEER = 1.5;   // (a kick always flies ~30 m)
   const STEP_TIME = 1, STEP_LEN = 2;
-  // the walls are broken chunks of old brick wall floating in the air (like the reference picture):
-  // a straight, whole top to balance on, with crumbled ends and a ragged broken bottom
-  const wallMat = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#1e1a14' });
-  const walls = WALL_LAYOUT.map(w => {
-    const z0 = -w.t0, z1 = -w.t1, zc = (z0 + z1) / 2, len = w.t1 - w.t0, H = w.h || 6.5;
-    const x = pathX(zc) + w.off, side = Math.sign(w.off);
+  // each wall is a piece of the path itself, floating in the air turned on its side (like the
+  // reference picture): flagstones facing you, the thick block body behind, the side blocks along the top
+  const wallMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  function buildSlabGeometry(len, hw, bodyT) {   // the same build as a path chunk: len long, 2*hw wide, thinner body
     const arr = { pos: [], nor: [], col: [] };
-    const rows = Math.round(H / 0.5);
-    // how much has broken off the bottom, along the wall (bumpy, never into the top 2 m)
-    const p1 = rnd() * 6, p2 = rnd() * 6;
-    const broken = zz => Math.max(0, Math.min(H - 2, 0.9 + 0.8 * Math.sin(zz * 0.9 + p1) + 0.6 * Math.sin(zz * 2.3 + p2) + rnd() * 0.4));
-    for (let row = 0; row < rows; row++) {
-      const y = -0.25 - row * 0.5;   // row 0 is the top
-      let zz = row % 2 ? -0.5 : 0;
-      while (zz < len) {
-        const bl = Math.min(len - Math.max(zz, 0), 0.8 + rnd() * 0.5), st = Math.max(zz, 0), mid = st + bl / 2;
-        const fromEnd = Math.min(mid, len - mid);
-        const depth = row * 0.5;
-        const crumbled = row > 0 && (depth > H - broken(mid) || fromEnd < rnd() * 0.35 * row);
-        if (!crumbled && bl > 0.15) {
-          const v = 0.42 + rnd() * 0.2;
-          boxInto(arr, 0.5 + (rnd() - 0.5) * 0.08, 0.46, bl - 0.05, (rnd() - 0.5) * 0.04, y, -len / 2 + mid, new THREE.Color(v * 1.08, v, v * 0.88));
+    const tone = () => { const v = 0.5 + rnd() * 0.16; return new THREE.Color(v * 1.05, v, v * 0.92); };
+    let z = 0;
+    while (z < len - 0.01) {
+      const d = Math.min(len - z, 0.9 + rnd() * 0.9);
+      let x = -hw;
+      while (x < hw - 0.01) {
+        const w = Math.min(hw - x, 0.8 + rnd() * 1.3);
+        const h = 0.32 + rnd() * 0.06;
+        boxInto(arr, w - 0.07, h, d - 0.07, x + w / 2, -h / 2 + (rnd() - 0.5) * 0.03, -(z + d / 2), tone());
+        x += w;
+      }
+      z += d;
+    }
+    boxInto(arr, hw * 2 - 0.02, 0.1, len, 0, -0.33, -len / 2, new THREE.Color(0.2, 0.18, 0.15));
+    boxInto(arr, hw * 2 - 0.3, bodyT, len, 0, -0.38 - bodyT / 2, -len / 2, new THREE.Color(0.3, 0.27, 0.23));
+    for (const sd of [-1, 1]) {
+      for (let row = 0; row < 1; row++) {
+        let bz = row ? -0.9 : 0;
+        while (bz < len) {
+          const bl = Math.min(len - Math.max(bz, 0), 1.6 + rnd() * 1.4);
+          const start = Math.max(bz, 0);
+          const v = 0.36 + rnd() * 0.12;
+          boxInto(arr, 0.32 + rnd() * 0.06, bodyT + 0.3, bl - 0.06, sd * (hw - 0.1), -0.33 - (bodyT + 0.3) / 2, -(start + bl / 2),
+            new THREE.Color(v * 1.04, v, v * 0.9));
+          bz = start + bl;
         }
-        zz = st + bl;
       }
     }
-    // capstones along the top (the bit you balance on)
-    for (let k = 0; k < len; k += 1.2) {
-      const cl = Math.min(1.15, len - k), v = 0.55 + rnd() * 0.12;
-      boxInto(arr, 0.64, 0.16, cl, 0, 0.02, -len / 2 + k + cl / 2, new THREE.Color(v * 1.05, v, v * 0.9));
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(arr.pos, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(arr.nor, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(arr.col, 3));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(arr.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(arr.nor, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(arr.col, 3));
+    g.translate(0, 0, len / 2);
+    return g;
+  }
+  const WALL_H = 4.5, WALL_BODY = 0.5;   // a thinner, shorter piece of path
+  const SLAB_DEPTH = 0.38 + WALL_BODY;   // flagstones + body, now sideways
+  const walls = WALL_LAYOUT.map(w => {
+    const z0 = -w.t0, z1 = -w.t1, zc = (z0 + z1) / 2, len = w.t1 - w.t0;
+    const side = Math.sign(w.off), face = pathX(zc) + w.off - side * 0.25;   // the flagstone face you tak on
+    const geo = buildSlabGeometry(len, WALL_H / 2, WALL_BODY);
+    geo.rotateZ(side * Math.PI / 2);        // flagstones turn to face the path
+    geo.translate(0, -WALL_H / 2, 0);       // so its edge is the top of the wall
     const mesh = new THREE.Mesh(geo, wallMat);
     mesh.castShadow = mesh.receiveShadow = true;
-    mesh.position.set(x, w.top, zc);
+    mesh.position.set(face, w.top, zc);
     scene.add(mesh);
-    return { x, side, z0, z1, top: w.top, bottom: w.top - H, face: x - side * 0.25 };
+    return { x: face + side * SLAB_DEPTH / 2, side, z0, z1, top: w.top, bottom: w.top - WALL_H, face };
   });
   let jPressed = false;   // Space pressed this tick (a new press, not held)
   function checkWalls() {
@@ -1970,8 +1985,10 @@ function buildWorld() {
       if (player.z > w.z0 || player.z < w.z1) continue;
       if (player.y > w.top - 0.3 || player.y < w.bottom - 1) continue;   // (feet can be a little below the bottom: his body still hits it)
       if (w.side * (player.x - w.face) > -0.3) {   // touched it: one foot on the wall
-        player.tak = { w, t: 0 };
-        player.x = w.face - w.side * 0.55; player.vy = 0; player.lvz = 0; player.lvx = 0;   // body stays outside the wall, one foot on it
+        // keep running along the wall while the foot is on it, stepping up a little
+        const fwd = Math.max(12, (keys.KeyW || keys.ArrowUp) ? player.speed : 0, -(player.lvz || 0));
+        player.tak = { w, t: 0, vz: fwd };
+        player.x = w.face - w.side * 0.55; player.vy = Math.max(3, player.vy * 0.3); player.lvz = 0; player.lvx = 0;   // body stays outside the wall, one foot on it
         player.wallFlight = false; player.swingFlight = false;
         jPressed = false;
         flashClimb('Space!', 400);
@@ -1993,11 +2010,16 @@ function buildWorld() {
     if (player.tak) {
       const tk = player.tak, w = tk.w;
       tk.t += dt;
-      if (jPressed) {   // jump off: fly the other way
+      player.z -= tk.vz * dt;                        // still moving forward along the wall
+      player.vy -= 10 * dt; player.y += player.vy * dt;   // the foot holds him up a bit
+      if (jPressed) {   // kick off the wall: push away from it and up, the other way
         player.tak = null; player.lastWall = w;
         player.vy = 12 * TAK_AIR - player.y / TAK_AIR;   // same flight time from any height
-        player.lvz = -TAK_VZ; player.wallFlight = true;
+        player.lvz = -TAK_VZ; player.lvx = -w.side * TAK_PUSH; player.wallFlight = true;
+        player.kickT = 0.3; player.kickSide = w.side;
         flashClimb('Tak!', 500);
+      } else if (player.z < w.z1) {   // ran off the end of the wall
+        player.tak = null; player.lastWall = w; player.lvz = -tk.vz; player.wallFlight = true;
       } else if (tk.t > TAK_WINDOW) {   // too slow: grab the top of the wall, if it's close enough
         player.tak = null;
         if (w.top - player.y <= REACH) {
@@ -2047,20 +2069,35 @@ function buildWorld() {
       b.fromZ = player.z; b.toZ = player.z - STEP_LEN; b.st = 0;
     }
     if (b.timer <= 0) return fallOffWall('Lost balance!');
-    if (b.toZ <= w.z1 + 1 && b.st >= 1) {   // reached the end of the wall: hop down to the path
+    if (b.toZ <= w.z1 + 1 && b.st >= 1) {   // reached the end of the wall: a big leap off the end
       player.balance = null; player.lastWall = w;
-      player.vy = 12; player.lvz = -12; player.lvx = -w.side * 3; player.hop = true;   // no steering: lands in the middle of the path
+      player.vy = 12 * TAK_AIR - player.y / TAK_AIR; player.lvz = -TAK_VZ;
+      player.lvx = (pathX(player.z - TAK_VZ * TAK_AIR) - player.x) / TAK_AIR;   // lands in the middle of the path
+      player.hop = true;   // no steering
       flashClimb('Made it!', 900);
     }
   }
   function wallPose() {
     const tk = player.tak, h = player.wallHang, b = player.balance;
-    if (tk) {   // one foot up on the wall, leaning away from it
-      const s = tk.w.side;
-      kade.rotation.z = s * 0.3;
-      legs[0].hip.rotation.x = -0.4; legs[1].hip.rotation.x = 0.3;
-      legs[0].knee.rotation.x = 0.9; legs[1].knee.rotation.x = 0.3;
-      arms[0].shoulder.rotation.x = arms[1].shoulder.rotation.x = -1.3;
+    legs[0].hip.rotation.z = legs[1].hip.rotation.z = 0;
+    if (tk) {   // wall-kick: running past, the near foot planted on the wall, body leaning away
+      const s = tk.w.side, k = Math.min(1, tk.t / 0.12);
+      const near = s > 0 ? legs[0] : legs[1], far = s > 0 ? legs[1] : legs[0];
+      player.yaw = Math.PI + s * 0.35;              // angled a little away from the wall
+      kade.rotation.z = -s * 0.32 * k;               // lean away from it
+      near.hip.rotation.z = -s * 1.05 * k;           // leg out sideways, foot flat on the wall
+      near.hip.rotation.x = -0.5 * k; near.knee.rotation.x = 0.9 - 0.4 * k;
+      far.hip.rotation.x = 0.6; far.knee.rotation.x = 1.3;   // other leg tucked, ready to swing
+      arms[0].shoulder.rotation.x = -1.0 - 0.6 * k; arms[1].shoulder.rotation.x = 0.4;   // arms driving
+      arms[s > 0 ? 1 : 0].shoulder.rotation.z = (s > 0 ? 1 : -1) * 0.7;   // far arm out for balance
+      body.rotation.x = 0.15;
+    } else if (player.kickT > 0) {   // just kicked off: the near leg snaps straight, pushing away
+      const s = player.kickSide, near = s > 0 ? legs[0] : legs[1], far = s > 0 ? legs[1] : legs[0];
+      const k = player.kickT / 0.3;
+      kade.rotation.z = -s * 0.25 * k;
+      near.hip.rotation.z = -s * 0.7 * k; near.hip.rotation.x = 0.5 * k; near.knee.rotation.x = 0.05;
+      far.hip.rotation.x = -1.0 * k; far.knee.rotation.x = 1.2;   // other knee drives forward
+      arms[0].shoulder.rotation.x = arms[1].shoulder.rotation.x = -1.4;
     } else if (h) {
       body.rotation.x = 0;
       const k = h.phase === 'climb' ? Math.min(1, h.t / CLIMB) : 0;
@@ -2212,6 +2249,7 @@ function buildWorld() {
     const target = moving ? (run ? 18 : 9) : 0;
     player.speed += (target - player.speed) * Math.min(1, dt * 30);   // reacts almost instantly
     player.noGrab = Math.max(0, (player.noGrab || 0) - dt);
+    player.kickT = Math.max(0, (player.kickT || 0) - dt);
     if (player.climb) updateClimb(dt);
     else if (player.swing) updateSwing(dt);
     else if (player.tak || player.wallHang || player.balance) updateWall(dt);
@@ -2222,6 +2260,7 @@ function buildWorld() {
       // hopping down off the end of a wall: no steering
     } else if (player.wallFlight) {
       player.x += mx * TAK_STEER * dt;   // flying off a wall: steer the other way
+      player.yaw = Math.atan2((player.lvx || 0) + mx * TAK_STEER, player.lvz || -1);   // face where he's flying
     } else if (moving) {
       const len = Math.hypot(mx, mz);
       const ox = player.x, oz = player.z;

@@ -587,6 +587,15 @@ body {
 .bk-for { font-style: italic; color: #7a4a2a; }
 .bk-c { color: #1e5a8a; font-weight: bold; border-bottom: 1px dotted #1e5a8a; }
 .bk-lead { font-style: italic; }
+#mgPanel { position: fixed; right: 14px; bottom: 120px; z-index: 30; display: none; background: rgba(14, 18, 32, 0.88); border: 2px solid #6ff4ff; border-radius: 10px; padding: 8px 12px; color: #e8f4ff; font: 13px sans-serif; min-width: 220px; }
+#mgPanel.show { display: block; }
+.mg-modes { display: flex; gap: 4px; margin: 6px 0 4px; }
+.mg-modes span { padding: 3px 6px; border-radius: 5px; background: #24304a; font-size: 11px; color: #9ab0c8; }
+.mg-modes span.on { background: #6ff4ff; color: #0c1a2a; font-weight: bold; }
+.mg-heat { height: 8px; background: #24304a; border-radius: 4px; margin: 6px 0 4px; overflow: hidden; }
+.mg-heat div { height: 100%; background: linear-gradient(90deg, #ffcc40, #ff5a20); }
+.mg-heat div.over { background: #ff2a2a; }
+.mg-tip { font-size: 11px; color: #9ab0c8; }
 .bk-steps { margin: 3px 0 2px; padding-left: 20px; font-size: 13px; line-height: 1.4; }
 .bk-steps li { margin: 2px 0; }
 .bk-body > .bk-steps { font-size: 14px; }
@@ -2194,6 +2203,7 @@ addEventListener('keydown', e => {
     // (Return and Space would otherwise also "press" whatever button was clicked last, like TRY IT!)
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' ', 'Enter'].includes(e.key)) e.preventDefault();
     if (gunKey(e)) { e.preventDefault(); return; }   // the laser gun: turning a circle
+    if (mgunKey(e)) { e.preventDefault(); return; }   // the Switcher Gun: Q picks the next mode
     if (e.key === 'Escape') { if (inv.open) { closeInv(); return; } if (!sim.challenge || tabletTry) closeSim(); return; }
     if (e.key === 'Shift' && !simKeys.Shift) { shiftDownAt = performance.now(); shiftUsed = false; }
     if (e.key.startsWith('Arrow') && simKeys.Shift) shiftUsed = true;
@@ -2793,6 +2803,7 @@ function updatePlanetPrompt() {
         else if (npc) setPrompt(`Press <b>T</b> to talk to ${npc.name}`);
         else if (item || nearestTarget()) setPrompt([item && `Press <b>C</b> to collect: ${ITEMS[item.id].name}`, nearestTarget() && targetPrompt(nearestTarget())].filter(Boolean).join('<br>'));
         else if (nearShip()) setPrompt('Press <b>E</b> to get in · <b>R</b> to get in and take off' + (sim.laser && sim.laser.gift4 ? ' · <b>B</b> to build onto it' : ''));
+        else if (MGUNS[inv.equip]) setPrompt(`${MGUNS[inv.equip].name}: <b>${inv.equip === 'eosmg' ? 'Hold S' : 'S'}</b> to shoot (it breaks rocks, crystals, trees, junk and giants!)` + (inv.equip === 'switchgun' ? `<br><b>Q</b> switches the mode (now: ${SW_MODE_NAMES[MG.mode]})` : ''));
         else if (inv.equip === 'lasergun') setPrompt('Laser gun: <b>S</b> to shoot (it breaks rocks, crystals and junk!)<br>The circles turn by themselves to suit what you aim at<br>Click a circle on the gun panel, then turn it with the arrow keys');
         else setPrompt('');
         return;
@@ -4123,8 +4134,8 @@ function doWork(act) {
     let room = true;
     made.forEach(id => { if (!invAdd(id)) room = false; });
     invMsg(r.msg + (room ? '' : ' (Your inventory is full, so some of it was lost.)'));
-    // keep working with what you made (or the same item, if you still have one)
-    const next = made.length === 1 ? made[0] : invCount(w.id) ? w.id : null;
+    // keep working with the same item if you still have one (what you made just goes into your inventory)
+    const next = invCount(w.id) ? w.id : null;
     if (next) {
         const keep = t => t && invCount(t) && !(t === next && invCount(next) < 2) ? t : null;
         inv.work = { id: next, tool: keep(w.tool), tool2: keep(w.tool2) };
@@ -7057,8 +7068,8 @@ function fireBolt() {
 }
 // the laser burns through rocks, crystals, trees and junk: enough damage and it breaks, and drops what's inside
 const LASER_HP = { rock: 5, crystals: 2, tree: 4, hardwood: 10, flintrock: 6, quartzite: 9, redrock: 6, junk: 8, giantcrystal: 14 };
-function laserDamage(o, b, dmg) {
-    const T = TARGETS[o.kind], full = LASER_HP[o.kind] * (o.big ? 2 : 1);
+function laserDamage(o, b, dmg, who) {
+    const T = TARGETS[o.kind], full = (LASER_HP[o.kind] || 6) * (o.big ? 2 : 1);
     o.lhp = (o.lhp ?? full) - dmg;
     sfx('pop');
     debris(o, DEBRIS[o.kind] || 0x9a96a8, 5);
@@ -7085,7 +7096,7 @@ function laserDamage(o, b, dmg) {
     drops.forEach((id, i) => dropItem(id, o, i, drops.length));
     sfx('bump');
     GUN.last = `The ${T.name.toLowerCase()} broke!`;
-    toast(drops[0] || null, `KABOOM! Your laser blasted the ${T.name.toLowerCase()} apart!` + (drops.length ? ' Go pick up what fell out.' : ''));
+    toast(drops[0] || null, `KABOOM! Your ${who || 'laser'} blasted the ${T.name.toLowerCase()} apart!` + (drops.length ? ' Go pick up what fell out.' : ''));
     updatePlanetPrompt();
 }
 function gunHit(b, what, dmg) {
@@ -7296,8 +7307,8 @@ Object.assign(ITEM_INFO, {
     dsteel: 'Small Steel. Shape it with the Sharpened Crystal into a short blade.', daggerraw: 'Scrape the edges with the Sharpened Crystal to sharpen it.', daggerblade: 'A short, sharp Dagger Blade.',
     steelhead: 'A Steel Hammer Head.', fuserock: 'Quartzite, metal and flint, merged into one.', fuse2: 'Two Fuserock built together. Shape it round with a strong hammer.',
     shieldface: 'The Shield Face.', steelrim: 'A Steel Rim, to keep the shield\'s edge from chipping.',
-    switchgun: 'A master gun: 8 energy bullets at once in an octagon, with 5 modes.', eosmg: 'A master gun: a machine gun whose shots Explode On Strike.',
-    octoshooter: 'A master gun: 12 stone bullets at once, 2 per side of the octagon and a 2×2 in the middle.', plasmasword: 'A blade: steel wrapped in glowing plasma.',
+    switchgun: 'A master gun: 8 energy bullets at once in an octagon, with 5 modes. Equip it (E): S shoots, Q switches the mode (Normal, Spinning, Focus, Wave, Split).', eosmg: 'A master gun: a machine gun whose shots Explode On Strike. Equip it (E) and hold S. Too much shooting overheats it!',
+    octoshooter: 'A master gun: 12 stone bullets at once, 2 per side of the octagon and a 2×2 in the middle. Equip it (E) and press S.', plasmasword: 'A blade: steel wrapped in glowing plasma.',
     wavedagger: 'A blade: a quick dagger with an energy wave between its 2 cores.', eoshammer: 'A close range weapon: a steel hammer that explodes on strike.',
     fuseshield: 'A shield: 2 layers of Fuserock with an energy barrier.',
     buildpaper: 'Tigo\'s paper on how to build onto things. Press R (or Activate it) to read it.',
@@ -7550,6 +7561,157 @@ function stepShipGuns(dt) {
     SHIPGUN.bolts = SHIPGUN.bolts.filter(x => {
         x.life -= dt; x.b.position.addScaledVector(x.dir, 240 * dt);
         if (x.life <= 0) { x.root.remove(x.b); return false; }
+        const P = sim.world === 'planet' && sim.planet, bp = x.b.position;
+        if (P && P.scene === x.root) {   // on a planet, the cannons blast what they hit (and the ground)
+            const gy = terrainH(bp.x, bp.z);
+            const hit = bp.y < gy + 0.3 ? 'ground' : shotHit(bp.x, bp.z, 1.2, 4, 'ship cannons', P, bp.y);
+            if (hit) { if (hit === 'ground') debris({ x: bp.x, z: bp.z, r: 0.3, kind: 'laser' }, 0xff8040, 5); x.root.remove(x.b); return false; }
+        }
+        return true;
+    });
+}
+
+// ============================================================
+//  The master guns in your hand: equip one and press S to shoot (on foot, on a planet)
+//  Switcher Gun: 8 energy bullets in an octagon, Q switches between its 5 modes
+//  EOS Machine Gun: hold S, every shot explodes on strike
+//  Octagon Shooter: 12 stone bullets (2 per side + a 2x2 in the middle)
+// ============================================================
+const MGUNS = {
+    switchgun:   { name: 'Switcher Gun', cool: 0.45, speed: 30, range: 42, dmg: 0.9, sfx: 'orb' },
+    eosmg:       { name: 'EOS Machine Gun', cool: 0.09, speed: 46, range: 46, dmg: 0.45, eos: 2.8, heat: 4.5, sfx: 'minigun' },
+    octoshooter: { name: 'Octagon Shooter', cool: 0.75, speed: 36, range: 44, dmg: 1.1, sfx: 'rifle' }
+};
+const SW_MODE_NAMES = ['Normal', 'Spinning', 'Focus', 'Wave', 'Split'];
+const MG = { mode: 0, cool: 0, heat: 0, over: 0, shots: [], fx: [] };
+function mgunHeld() {
+    const P = sim && sim.planet;
+    return sim && sim.running && sim.world === 'planet' && P && P.onFoot && MGUNS[inv.equip] && !(P.kingdom && P.kingdom.battle) ? inv.equip : null;
+}
+function mgunKey(e) {   // Q: the Switcher picks the next mode
+    if (mgunHeld() !== 'switchgun' || e.key.toLowerCase() !== 'q' || inv.open) return false;
+    MG.mode = (MG.mode + 1) % 5; sfx('click'); drawMgPanel(); updatePlanetPrompt();
+    toast(null, `Switcher: ${SW_MODE_NAMES[MG.mode]} mode`);
+    return true;
+}
+// hit whatever is at (x, z): a target, a Void alien, or a thing (rocks, crystals, trees, junk, giants...)
+function shotHit(x, z, rad, dmg, who, P, y) {
+    if (P.workshop) for (const t of P.workshop.targets) { const tp = t.g.position; if (Math.hypot(tp.x - x, tp.z - z) < 1.1 + rad) { t.flash = 0.35; return 'the target'; } }
+    if (P.swordFight) for (const a of P.swordFight.aliens) {
+        if (!a.alive) continue;
+        const ap = a.g.position;
+        if (Math.hypot(ap.x - x, ap.z - z) < 0.8 + rad) { a.hp -= dmg; if (a.hp <= 0) killPractice(a); else { a.hitT = 0.18; a.back = 0.45; } return 'a Void alien'; }
+    }
+    for (const o of P.obstacles) {
+        const R = (o.r || 0.6) + rad;
+        if (Math.abs(o.x - x) > R || Math.abs(o.z - z) > R || Math.hypot(o.x - x, o.z - z) > R) continue;
+        if (y != null && y > terrainH(o.x, o.z) + (o.r || 1) * 2.2 + 1.5) continue;   // (flying over it)
+        if (TARGETS[o.kind] && !o.noTarget) laserDamage(o, { x, z }, dmg, who);
+        else { if (o.obj) o.obj.userData.wob = 0.25; debris({ x, z, r: 0.2, kind: 'laser' }, 0xffc060, 4); sfx('pop'); }
+        return 'it';
+    }
+    return null;
+}
+function mgBoom(P, x, z, R, dmg, who) {   // EOS: Explode On Strike
+    const y = terrainH(x, z) + 1.2;
+    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.8, depthWrite: false }));
+    m.position.set(x, y, z); m.scale.setScalar(0.3); P.scene.add(m);
+    MG.fx.push({ m, t: 0, R });
+    sfx('smallboom'); P.shake = Math.max(P.shake || 0, 0.12);
+    for (const o of P.obstacles.slice()) if (TARGETS[o.kind] && !o.noTarget && Math.hypot(o.x - x, o.z - z) < R + (o.r || 1)) laserDamage(o, { x, z }, dmg, who);
+    if (P.swordFight) for (const a of P.swordFight.aliens) if (a.alive && Math.hypot(a.g.position.x - x, a.g.position.z - z) < R + 0.8) { a.hp -= dmg; if (a.hp <= 0) killPractice(a); else { a.hitT = 0.18; a.back = 0.6; } }
+}
+function mgShotMesh(id) {
+    if (id === 'octoshooter') {
+        const g = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), new THREE.MeshStandardMaterial({ color: 0x9a96a8, roughness: 0.9, flatShading: true }));
+        g.scale.set(0.7, 0.7, 1.8); return g;
+    }
+    const c = id === 'eosmg' ? 0xff7a30 : 0x6ff4ff, g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff })));
+    g.add(new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.45, depthWrite: false })));
+    return g;
+}
+function mgFire(id) {
+    const P = sim.planet, pl = P.player.position, W = MGUNS[id];
+    const h = P.heading + (id === 'eosmg' ? rand(-0.03, 0.03) : 0);
+    const base = { id, h, ox: pl.x, oy: pl.y + 1.45, oz: pl.z, dist: 0, speed: W.speed, range: W.range, dmg: W.dmg, mode: id === 'switchgun' ? MG.mode : -1, seed: Math.random() * 6 };
+    const spots = [];
+    if (id === 'switchgun') for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + Math.PI / 8; spots.push([Math.cos(a) * 0.32, Math.sin(a) * 0.32]); }
+    else if (id === 'octoshooter') {   // 2PS: 2 on each straight side (not the diagonals), and a 2x2 in the middle
+        for (const s of [-0.11, 0.11]) spots.push([s, 0.42], [s, -0.42], [0.42, s], [-0.42, s]);
+        for (const a of [-0.07, 0.07]) for (const b of [-0.07, 0.07]) spots.push([a, b]);
+    } else spots.push([0, 0]);
+    for (const [u0, v0] of spots) {
+        const s = Object.assign({}, base, { u0, v0, du: u0 * 0.05, dv: v0 * 0.05, g: mgShotMesh(id) });
+        if (s.mode === 2) { const fd = W.range * 0.5; s.du = -u0 / fd; s.dv = -v0 / fd; }   // Focus: they all meet in one spot
+        if (id === 'octoshooter') { s.du = u0 * 0.035; s.dv = v0 * 0.035; }
+        P.scene.add(s.g); MG.shots.push(s);
+    }
+    sfx(W.sfx);
+}
+function mgShotPos(s) {
+    let u = s.u0 + s.du * s.dist, v = s.v0 + s.dv * s.dist;
+    if (s.mode === 1) {   // Spinning: the octagon spins as it flies, so they come out at weird angles
+        const a = Math.atan2(s.v0, s.u0) + s.dist * 0.45, r = Math.hypot(s.u0, s.v0) * (1 + s.dist * 0.09);
+        u = Math.cos(a) * r; v = Math.sin(a) * r;
+    }
+    if (s.mode === 3) u += Math.sin(s.dist * 0.55 + s.seed) * 1.1;   // Wave: they wiggle like a snake
+    const fx = -Math.sin(s.h), fz = -Math.cos(s.h), f = 1.1 + s.dist;
+    return { x: s.ox + fx * f - fz * u, y: s.oy + v, z: s.oz + fz * f + fx * u };
+}
+function drawMgPanel() {
+    let el = document.getElementById('mgPanel');
+    if (!el) { el = document.createElement('div'); el.id = 'mgPanel'; document.body.appendChild(el); }
+    const id = mgunHeld(); if (!id) return;
+    el.innerHTML = `<b>🔫 ${MGUNS[id].name}</b>` + (id === 'switchgun' ? `<div class="mg-modes">${SW_MODE_NAMES.map((n, i) => `<span class="${i === MG.mode ? 'on' : ''}">${n}</span>`).join('')}</div><div class="mg-tip"><b>S</b> shoots · <b>Q</b> switches the mode</div>`
+        : id === 'eosmg' ? `<div class="mg-heat"><div style="width:${Math.min(100, MG.heat)}%" class="${MG.over > 0 ? 'over' : ''}"></div></div><div class="mg-tip">${MG.over > 0 ? 'OVERHEATED! Cooling down...' : '<b>Hold S</b> to keep shooting · every shot explodes on strike'}</div>`
+        : '<div class="mg-tip"><b>S</b> shoots 12 stone bullets at once</div>');
+}
+function stepMasterGuns(dt) {
+    const P = sim && sim.planet, id = mgunHeld(), el = document.getElementById('mgPanel');
+    if (el || id) { if (!el) drawMgPanel(); document.getElementById('mgPanel').classList.toggle('show', !!id && !inv.open && !(P && P.talk)); }
+    MG.cool -= dt;
+    if (MG.over > 0) { MG.over -= dt; if (MG.over <= 0) MG.heat = 30; } else MG.heat = Math.max(0, MG.heat - dt * 26);
+    if (id) {
+        if (simKeys.s && !P.talk && !inv.open && !P.locked && MG.cool <= 0 && MG.over <= 0) {
+            MG.cool = MGUNS[id].cool; mgFire(id);
+            if (MGUNS[id].heat && (MG.heat += MGUNS[id].heat) >= 100) { MG.heat = 100; MG.over = 2.2; sfx('bump'); toast(null, 'The machine gun overheated! Wait for it to cool down.'); }
+        }
+        if ((MG.frame = (MG.frame || 0) + 1) % 6 === 0) drawMgPanel();
+    }
+    if (!P || !P.scene) return;
+    // the shots fly
+    const add = [];
+    MG.shots = MG.shots.filter(s => {
+        const step = s.speed * dt; s.dist += step;
+        if (s.mode === 4 && !s.split && s.dist > s.range * 0.4) {   // Split: every bullet splits in 2
+            s.split = true;
+            const n = Math.hypot(s.u0, s.v0) || 1, pu = -s.v0 / n, pv = s.u0 / n;
+            for (const sg of [-1, 1]) {
+                const c = Object.assign({}, s, { g: mgShotMesh(s.id), dmg: s.dmg * 0.7, split: true });
+                const cur = mgShotPos(s); c.du = s.du + sg * pu * 0.09; c.dv = s.dv + sg * pv * 0.09;
+                c.u0 = (s.u0 + s.du * s.dist) - c.du * s.dist; c.v0 = (s.v0 + s.dv * s.dist) - c.dv * s.dist;
+                c.g.position.set(cur.x, cur.y, cur.z); P.scene.add(c.g); add.push(c);
+            }
+            P.scene.remove(s.g); return false;
+        }
+        const p = mgShotPos(s);
+        s.g.position.set(p.x, p.y, p.z); s.g.rotation.y = s.h;
+        const who = MGUNS[s.id].name;
+        const hit = p.y > terrainH(p.x, p.z) - 0.2 ? shotHit(p.x, p.z, 0.3, s.dmg, who, P) : 'ground';
+        if (hit) {
+            if (MGUNS[s.id].eos) mgBoom(P, p.x, p.z, MGUNS[s.id].eos, s.dmg * 1.6, who);
+            else if (hit === 'ground') debris({ x: p.x, z: p.z, r: 0.2, kind: 'laser' }, 0xc0b0a0, 3);
+            P.scene.remove(s.g); return false;
+        }
+        if (s.dist >= s.range) { if (MGUNS[s.id].eos) mgBoom(P, p.x, p.z, MGUNS[s.id].eos, s.dmg * 1.6, who); P.scene.remove(s.g); return false; }
+        return true;
+    });
+    MG.shots.push(...add);
+    MG.fx = MG.fx.filter(f => {
+        f.t += dt; const k = f.t / 0.35;
+        f.m.scale.setScalar(0.3 + k * f.R); f.m.material.opacity = 0.8 * (1 - k);
+        if (k >= 1) { f.m.parent && f.m.parent.remove(f.m); return false; }
         return true;
     });
 }
@@ -7732,6 +7894,7 @@ async function startMasters(which) {
 
 function stepMasters(dt) {
     stepShipGuns(dt);
+    stepMasterGuns(dt);
     stepBuildAll(dt);
     if (BO.open && sim.world === 'planet' && !buildOnTarget()) closeBuildOn();
     if (BO.open && document.getElementById('buildList')) document.getElementById('buildList').classList.remove('show');
