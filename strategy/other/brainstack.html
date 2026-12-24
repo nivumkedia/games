@@ -4665,9 +4665,12 @@ function ngRankPic(k, size) {
   const KINDS = {
     block: { w: 110, h: 60 },
     tall:  { w: 110, h: 120, seams: 1 },   // two blocks stuck together as one
+    thin:  { w: 36, h: 120 },   // as tall as the tall block but skinny, so it's easy to knock over
     rhombus: { w: 133, h: 60, lean: 53 },   // four equal sides (80), lying on one of them: its top hangs 53 past its bottom, so it throws the tower off balance
   };
   // goal = how high above the table the line is · pieces = what you get to stack
+  // bars = blocks sticking out that the tower must not touch: [side it comes from, x of its tip, bottom, top] (heights above the table).
+  // every barred level was checked with the real physics: it can be won, and a straight tower can't get past the bars
   const LEVELS = [
     { name: 'First Block', goal: 50, pieces: ['block'] },
     { name: 'Two High', goal: 115, pieces: ['block', 'block'] },
@@ -4679,10 +4682,26 @@ function ngRankPic(k, size) {
     { name: 'Triple Tilt', goal: 235, pieces: ['block', 'rhombus', 'rhombus', 'rhombus'] },
     { name: 'Crooked Tower', goal: 355, pieces: ['tall', 'rhombus', 'rhombus', 'rhombus', 'rhombus'] },
     { name: 'Sky High', goal: 475, pieces: ['block', 'tall', 'tall', 'rhombus', 'rhombus', 'rhombus'] },
+    { name: 'Skinny', goal: 295, pieces: ['block', 'thin', 'thin'] },
+    { name: 'On Stilts', goal: 355, pieces: ['tall', 'thin', 'thin'] },
+    { name: 'Thin Ice', goal: 295, pieces: ['block', 'thin', 'rhombus', 'rhombus'] },
+    { name: 'Beanpole', goal: 415, pieces: ['block', 'tall', 'thin', 'thin'] },
+    { name: 'Toothpick Tower', goal: 475, pieces: ['tall', 'thin', 'thin', 'rhombus', 'rhombus'] },
+    { name: 'The Full Test', goal: 895, pieces: ['block', 'tall', 'tall', 'thin', 'thin', 'thin', 'rhombus', 'rhombus', 'rhombus', 'rhombus'] },
+    { name: 'Squeeze', goal: 295, pieces: ['block', 'tall', 'tall'], bars: [['L', 428, 87, 117], ['R', 528, 238, 268]] },
+    { name: 'Sidestep', goal: 295, pieces: ['block', 'tall', 'tall'], bars: [['R', 556, 85, 115], ['L', 459, 226, 256]] },
+    { name: 'Dodge', goal: 295, pieces: ['tall', 'tall', 'rhombus'], bars: [['L', 450, 68, 98], ['R', 548, 202, 232]] },
+    { name: 'Around the Bend', goal: 295, pieces: ['block', 'tall', 'rhombus', 'rhombus'], bars: [['L', 436, 47, 77], ['R', 492, 230, 260]] },
+    { name: 'Close Call', goal: 355, pieces: ['tall', 'tall', 'thin'], bars: [['R', 540, 79, 109], ['L', 499, 264, 294]] },
+    { name: 'Zigzag', goal: 355, pieces: ['block', 'tall', 'tall', 'rhombus'], bars: [['R', 562, 44, 74], ['L', 489, 197, 227], ['R', 621, 281, 311]] },
+    { name: 'Tight Fit', goal: 475, pieces: ['tall', 'tall', 'thin', 'rhombus', 'rhombus'], bars: [['L', 429, 118, 148], ['R', 558, 219, 249], ['L', 504, 386, 416]] },
+    { name: 'Snake', goal: 475, pieces: ['tall', 'tall', 'tall', 'rhombus', 'rhombus'], bars: [['R', 557, 57, 87], ['L', 436, 184, 214], ['R', 519, 417, 447]] },
+    { name: 'Don’t Touch', goal: 535, pieces: ['block', 'tall', 'tall', 'thin', 'rhombus', 'rhombus'], bars: [['L', 453, 88, 118], ['R', 535, 182, 212], ['L', 437, 324, 354], ['R', 484, 451, 481]] },
+    { name: 'The Gauntlet', goal: 715, pieces: ['block', 'tall', 'tall', 'tall', 'thin', 'rhombus', 'rhombus', 'rhombus'], bars: [['L', 441, 40, 70], ['R', 533, 191, 221], ['L', 399, 324, 354], ['R', 477, 473, 503], ['L', 374, 664, 694]] },
   ];
   const SAVE_KEY = 'brainstack.stackup';
   const root = document.getElementById('stackup'), cv = document.getElementById('suCanvas'), g = cv.getContext('2d');
-  let M = null, engine = null, level = 0, best = 0, state = 'play', left = [], sel = -1, rot = 0, placed = [], mx = W / 2, my = 140;
+  let M = null, engine = null, level = 0, best = 0, state = 'play', left = [], sel = -1, rot = 0, placed = [], bars = [], hitBar = null, mx = W / 2, my = 140;
   let raf = 0, prevT = 0, acc = 0, scale = 1, ox = 0, oy = 0, barY = 0, timers = [], bits = [], fade = 0, still = 0, msg = '', msgT = 0;
 
   function loadSave() {
@@ -4728,6 +4747,8 @@ function ngRankPic(k, size) {
     engine = M.Engine.create({ positionIterations: 10, velocityIterations: 8 });
     engine.gravity.y = 1;
     M.Composite.add(engine.world, M.Bodies.rectangle(W / 2, GROUND + 20, TABLE_W, 40, { isStatic: true, friction: 1, frictionStatic: 1 }));
+    bars = (lv.bars || []).map(([side, tip, a, b]) => M.Bodies.rectangle(side === 'L' ? tip - 1000 : tip + 1000, GROUND - (a + b) / 2, 2000, b - a, { isStatic: true }));
+    hitBar = null; M.Composite.add(engine.world, bars);
     left = lv.pieces.slice(); sel = -1; rot = 0; placed = []; state = 'play'; still = 0; bits = []; fade = 1; acc = 0;
     root.classList.remove('won');
     document.getElementById('suWin').classList.remove('show');
@@ -4738,8 +4759,9 @@ function ngRankPic(k, size) {
     g.setTransform(d, 0, 0, d, 0, 0);
     const top = 78, bar = 104, rk = 136;   // room for the title, the tray and the rank bar
     barY = innerHeight - bar;
-    scale = Math.min(innerWidth / W, (barY - rk - top) / H);
-    ox = (innerWidth - W * scale) / 2; oy = top + (barY - rk - top - H * scale) / 2;
+    const tall = Math.max(H, LEVELS[level].goal + 245);   // very tall towers zoom out, leaving room above the line for the piece you're holding
+    scale = Math.min(innerWidth / W, (barY - rk - top) / tall);
+    ox = (innerWidth - W * scale) / 2; oy = top + (barY - rk - top - tall * scale) / 2 + (tall - H) * scale;
   }
   addEventListener('resize', () => { if (root.style.display === 'block') resize(); });
 
@@ -4755,13 +4777,20 @@ function ngRankPic(k, size) {
     const y = Math.min(Math.max(h / 2 + 10, my), towerTop() - h / 2 - 6);
     return { x, y };
   }
-  function drop() {
-    if (state !== 'play' || !engine || sel < 0) return;
-    const k = left[sel], { x, y } = heldPos(), [w, h] = size(k, 0);
-    const opt = { friction: 0.8, frictionStatic: 1, restitution: 0, density: 0.002 }, lean = KINDS[k].lean;
+  function makeBody() {
+    const k = left[sel], { x, y } = heldPos(), [w, h] = size(k, 0), lean = KINDS[k].lean;
+    const opt = { friction: 0.8, frictionStatic: 1, restitution: 0, density: 0.002 };
     const b = lean ? M.Bodies.fromVertices(x, y, [corners(k, rot)], opt) : M.Bodies.rectangle(x, y, w, h, opt);
     if (!lean) M.Body.setAngle(b, rot * Math.PI / 2);
-    b.kind = k; b.flip = lean ? rot : 0; M.Composite.add(engine.world, b); placed.push(b);
+    b.kind = k; b.flip = lean ? rot : 0;
+    return b;
+  }
+  const inBar = b => bars.length > 0 && M.Query.collides(b, bars).length > 0;
+  function drop() {
+    if (state !== 'play' || !engine || sel < 0) return;
+    const b = makeBody();
+    if (inBar(b)) return;   // can't let go of a piece inside a bar
+    M.Composite.add(engine.world, b); placed.push(b);
     left.splice(sel, 1); sel = -1; rot = 0; still = 0;   // your hand is empty after every drop: fetch the next piece from the tray, so each one has to be aimed (no spam clicking)
   }
   // tray slots: one per piece still to place
@@ -4798,8 +4827,8 @@ function ngRankPic(k, size) {
     for (let i = 0; i < 90; i++) { const a = Math.random() * Math.PI * 2, s = 150 + Math.random() * 450;
       bits.push({ x: ox + sx * scale, y: oy + sy * scale, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 250, r: Math.random() * 6, vr: (Math.random() - 0.5) * 12, c: cols[i % 8], life: 1.4 + Math.random() * 0.8 }); }
   }
-  function fell() {
-    state = 'fell'; msg = 'It fell! Try again'; msgT = 1.6;
+  function fell(why) {
+    state = 'fell'; msg = why || 'It fell! Try again'; msgT = 1.6;
     timers.push(setTimeout(() => { if (state === 'fell') reset(); }, 1400));
   }
 
@@ -4808,7 +4837,10 @@ function ngRankPic(k, size) {
     const dt = Math.min(0.05, (now - prevT) / 1000); prevT = now;
     if (engine && state !== 'won') {
       acc += dt;
-      while (acc >= 1 / 120) { M.Engine.update(engine, 1000 / 120); acc -= 1 / 120; }
+      while (acc >= 1 / 120) {
+        M.Engine.update(engine, 1000 / 120); acc -= 1 / 120;
+        if (state === 'play') { hitBar = bars.find(q => M.Query.collides(q, placed).length > 0) || null; if (hitBar) fell('It touched!'); }
+      }
       if (state === 'play') {
         if (placed.some(b => b.position.y > GROUND + 60)) fell();
         else {
@@ -4852,7 +4884,7 @@ function ngRankPic(k, size) {
     g.fillStyle = sky; g.fillRect(0, 0, VW, VH);
     g.save(); g.translate(ox, oy); g.scale(scale, scale);
     // grass, and the table
-    g.fillStyle = '#bfe3b0'; g.beginPath(); g.moveTo(-ox / scale, H); g.quadraticCurveTo(250, GROUND - 40, 520, GROUND + 70); g.quadraticCurveTo(800, GROUND - 20, W + ox / scale, GROUND + 40); g.lineTo(W + ox / scale, H + 400); g.lineTo(-ox / scale, H + 400); g.fill();
+    g.fillStyle = '#bfe3b0'; g.beginPath(); g.moveTo(-ox / scale, H); g.quadraticCurveTo(250, GROUND - 40, 520, GROUND + 70); g.quadraticCurveTo(800, GROUND - 20, W + ox / scale, GROUND + 40); g.lineTo(W + ox / scale, H + 1500); g.lineTo(-ox / scale, H + 1500); g.fill();
     const tx = W / 2 - TABLE_W / 2;
     g.fillStyle = '#8a5a34'; g.fillRect(tx + 30, GROUND + 40, 20, H - GROUND); g.fillRect(tx + TABLE_W - 50, GROUND + 40, 20, H - GROUND);
     g.fillStyle = '#b07a4a'; g.beginPath(); g.roundRect(tx, GROUND, TABLE_W, 40, 8); g.fill();
@@ -4861,14 +4893,24 @@ function ngRankPic(k, size) {
     const gy = GROUND - lv.goal, up = engine && state !== 'fell' && placed.length && towerTop() <= gy, col = up ? '#2eb85c' : '#e6a800';
     g.setLineDash([16, 10]); g.lineDashOffset = -t * 25; g.strokeStyle = col; g.lineWidth = 4;
     g.beginPath(); g.moveTo(tx - 110, gy); g.lineTo(tx + TABLE_W + 110, gy); g.stroke(); g.setLineDash([]);
-    g.fillStyle = col; g.font = '800 18px system-ui, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText('★ GOAL', tx + TABLE_W + 118, gy);
+    g.fillStyle = col; g.font = `800 ${18 * Math.max(1, (lv.goal + 245) / H)}px system-ui, sans-serif`; g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillText('★ GOAL', tx + TABLE_W + 118, gy);
     if (still > 0) { g.strokeStyle = '#2eb85c'; g.lineWidth = 5; g.beginPath(); g.arc(tx - 140, gy, 14, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, still / 1.5)); g.stroke(); }
+    // the blocks sticking out (the one you touched turns red)
+    if (engine) (lv.bars || []).forEach(([side, tip, a, b], n) => {
+      const far = side === 'L' ? -ox / scale - 20 : W + ox / scale + 20, x0 = Math.min(far, tip), wd = Math.abs(far - tip), top = GROUND - b, hit = hitBar && hitBar === bars[n];
+      g.save(); g.beginPath(); g.roundRect(x0, top, wd, b - a, 5); g.clip();
+      g.fillStyle = hit ? '#ff8d8d' : '#ffd43b'; g.fillRect(x0, top, wd, b - a);
+      g.fillStyle = hit ? '#e5484d' : '#4b5675';
+      for (let q = x0 - 40; q < x0 + wd + 40; q += 44) { g.beginPath(); g.moveTo(q, top + b - a); g.lineTo(q + 20, top + b - a); g.lineTo(q + 42, top); g.lineTo(q + 22, top); g.fill(); }
+      g.restore();
+      g.strokeStyle = hit ? '#b3262b' : '#2a3352'; g.lineWidth = 3; g.beginPath(); g.roundRect(x0, top, wd, b - a, 5); g.stroke();
+    });
     if (engine) for (const b of placed) piece(b.kind, b.position.x, b.position.y, b.angle, b.flip);
     // the piece you're holding, with a dotted line straight down to help you aim
     if (engine && state === 'play' && sel >= 0) {
       const { x, y } = heldPos();
       g.strokeStyle = 'rgba(75,86,117,0.25)'; g.setLineDash([4, 8]); g.lineWidth = 2; g.beginPath(); g.moveTo(x, y); g.lineTo(x, GROUND); g.stroke(); g.setLineDash([]);
-      g.globalAlpha = 0.8; piece(left[sel], x, y, KINDS[left[sel]].lean ? 0 : rot * Math.PI / 2, rot); g.globalAlpha = 1;
+      g.globalAlpha = inBar(makeBody()) ? 0.25 : 0.8; piece(left[sel], x, y, KINDS[left[sel]].lean ? 0 : rot * Math.PI / 2, rot); g.globalAlpha = 1;
     }
     g.restore();
     // the tray of pieces still to place
@@ -4950,6 +4992,11 @@ function cdRankPic(k, size) {
     { name: 'Hard Angles II', ball: [500, 40], cup: [500, FLOOR], blocks: [[400, 230, 200, 24], [330, 400, 24, 160], [646, 400, 24, 160]], planks: [P(170, 520, 0, 200), P(830, 520, 0, 200), P(170, 470, 0, 200)] },
     { name: 'Mixed Lengths', ball: [910, 40], cup: [100, FLOOR], blocks: [[600, 280, 40, 280], [300, 360, 40, 200]], planks: [P(470, 520, 0, 100), P(760, 520, 0, 200), P(820, 470, 0, 340)] },
     { name: 'Mix It Up', ball: [110, 40], cup: [830, 430], blocks: [[720, 430, 220, 22], [520, 0, 40, 230], [300, 380, 40, 180]], planks: [P(200, 520, 0, 120), P(480, 520, 0, 220), P(760, 520, 0, 320)] },
+    { name: 'Four Planks', ball: [100, 40], cup: [900, 300], blocks: [[830, 300, 140, 260], [300, 200, 40, 360], [600, 260, 40, 300]], planks: [P(150, 520, 0, 200), P(150, 490, 0, 200), P(470, 520, 0, 200), P(470, 490, 0, 200)] },
+    { name: 'Zigzag', ball: [850, 40], cup: [850, FLOOR], blocks: [[770, 110, 160, 24], [760, 420, 20, 140], [920, 420, 20, 140]], planks: [P(200, 520, 0, 260), P(500, 520, 0, 260), P(200, 470, 0, 260)] },
+    { name: 'High Shelf', ball: [500, 40], cup: [140, 250], blocks: [[40, 250, 200, 22], [280, 0, 40, 110]], planks: [P(600, 520, 0, 240), P(860, 520, 0, 240), P(600, 470, 0, 120)] },
+    { name: 'Tunnel', ball: [100, 40], cup: [870, FLOOR], blocks: [[300, 300, 400, 30], [300, 400, 400, 30], [960, 150, 40, 410]], planks: [P(150, 520, 0, 240), P(150, 470, 0, 240)] },
+    { name: 'Big Mix', ball: [950, 40], cup: [500, 330], blocks: [[440, 330, 120, 230], [700, 0, 40, 140], [250, 250, 40, 310]], planks: [P(120, 520, 0, 100), P(120, 470, 0, 180), P(800, 520, 0, 260), P(800, 470, 0, 340)] },
   ];
   const SAVE_KEY = 'brainstack.cupdrop';
   const root = document.getElementById('cupdrop'), cv = document.getElementById('cdCanvas'), g = cv.getContext('2d');
