@@ -5203,20 +5203,22 @@ function cdRankPic(k, size) {
 
 // ===================== Number Garden (3D): plant sunflowers; each one grows 1 taller for every sunflower right next to it =====================
 (function () {
-  // t = the target heights, row by row (back row first): a number = a sunflower must end exactly that tall there · 0 = that spot stays empty · -1 = grass (no soil), so one grid can hold separate beds and bridges
+  // t = the signs, row by row (back row first): a number = a sunflower must end exactly that tall there · 0 = a blank spot: plant it or not, you work out which
+  // every level has exactly one answer (checked with a solver) · -1 = grass (no soil), so one grid can hold separate beds and bridges
   // a sunflower's height = 1 + how many sunflowers are next to it (up, down, left, right)
   const LEVELS = [
     { name: 'First Seed', t: [[1]] },
-    { name: 'Side by Side', t: [[2, 2]] },
-    { name: 'Corner Patch', t: [[3, 2], [2, 0]] },
-    { name: 'Tall Middle', t: [[2, 4, 2], [0, 2, 0]] },
-    { name: 'Winding Row', t: [[2, 3, 0], [0, 4, 2], [0, 3, 0], [2, 4, 2]] },
-    { name: 'Big Patch', t: [[3, 3, 3, 0], [3, 0, 4, 2], [3, 4, 3, 0], [0, 2, 0, 1]] },
-    { name: 'Star Bloom', t: [[3, 2, 0, 2, 3], [2, 0, 2, 0, 2], [0, 2, 5, 2, 0], [2, 0, 2, 0, 2], [3, 2, 0, 2, 3]] },
-    { name: 'Grand Garden', t: [[3, 3, 3, 0, 3, 3, 3], [3, 0, 3, 0, 3, 0, 3], [3, 3, 5, 3, 5, 3, 3], [0, 0, 3, 0, 3, 0, 0], [3, 3, 5, 3, 5, 3, 3], [3, 0, 3, 0, 3, 0, 3], [3, 3, 3, 0, 3, 3, 3]] },
-    { name: 'Two Beds', t: [[3, 3, 3, -1, 3, 3], [3, 0, 3, -1, 4, 3], [3, 3, 3, -1, 2, 0]] },
-    { name: 'The Bridge', t: [[3, 2, 0, -1, 0, 2, 3], [3, 0, 2, 3, 3, 0, 2], [3, 2, 0, -1, 3, 2, 0]] },
-    { name: 'Three Beds', t: [[3, 2, -1, 2, 0, 2, -1, 2, 3], [3, 0, -1, 4, 3, 4, -1, 0, 3], [3, 2, -1, 2, 0, 2, -1, 2, 3]] },
+    { name: 'Side by Side', t: [[2, 0]] },
+    { name: 'Corner Patch', t: [[3, 0], [2, 0]] },
+    { name: 'Tall Middle', t: [[0, 4, 0], [0, 2, 0]] },
+    { name: 'Winding Row', t: [[0, 3, 0], [0, 4, 2], [0, 3, 0], [0, 4, 0]] },
+    { name: 'Big Patch', t: [[0, 0, 3, 0], [3, 0, 4, 2], [0, 0, 3, 0], [0, 2, 0, 1]] },
+    { name: 'Star Bloom', t: [[3, 0, 0, 2, 0], [0, 0, 0, 0, 2], [0, 2, 5, 2, 0], [0, 0, 0, 0, 2], [3, 0, 0, 2, 0]] },
+    { name: 'Grand Garden', t: [[3, 0, 3, 0, 0, 0, 3], [0, 0, 3, 0, 3, 0, 0], [3, 0, 5, 0, 5, 3, 3], [0, 0, 0, 0, 0, 0, 0], [3, 3, 5, 3, 5, 3, 0], [0, 0, 0, 0, 0, 0, 3], [0, 3, 0, 0, 3, 3, 0]] },
+    { name: 'Two Beds', t: [[3, 3, 3, -1, 0, 0], [0, 0, 0, -1, 4, 3], [0, 3, 0, -1, 2, 0]] },
+    { name: 'The Bridge', t: [[0, 2, 0, -1, 0, 2, 3], [0, 0, 2, 0, 3, 0, 0], [3, 0, 0, -1, 0, 2, 0]] },
+    { name: 'Three Beds', t: [[3, 0, -1, 0, 0, 0, -1, 0, 3], [0, 0, -1, 4, 3, 4, -1, 0, 0], [3, 2, -1, 0, 0, 0, -1, 2, 3]] },
+    { name: 'Two Bridges', t: [[0, 2, 0, -1, 0, 0, 0, -1, 0, 3, 0], [0, 0, 2, 0, 4, 4, 3, -1, 3, 3, 0], [3, 0, 0, -1, 0, 2, 0, 2, 0, 0, 1]] },
   ];
   const SAVE_KEY = 'brainstack.numbergarden';
   const TILE = 1.3, SEG = 0.55, BASE = 0.3;   // tile size · how much one level of height adds · the top of the soil
@@ -5360,7 +5362,7 @@ function cdRankPic(k, size) {
     // the camera backs off far enough to see the whole garden and the tallest sunflower
     const tallest = Math.max(...T.flat(), 1), span = Math.max(W / 1.6, D);
     scene.fog.near = 22 + span * 1.5; scene.fog.far = scene.fog.near + 30;
-    camT = 0; aim = { dist: span * (span > 3 * TILE ? 2.05 : 1.55) + 4.2 + tallest * 0.35, y: BASE + tallest * SEG * 0.45 };
+    camT = 0; touched = false; yaw = 0; pitch = 0.78; aim = { dist: span * (span > 3 * TILE ? 2.05 : 1.55) + 4.2 + tallest * 0.35, y: BASE + tallest * SEG * 0.45 };
   }
   let aim = { dist: 6, y: 0.8 };
   const at = (r, c) => cells.find(k => k.r === r && k.c === c);
@@ -5368,7 +5370,7 @@ function cdRankPic(k, size) {
     for (const k of cells) k.h = k.on ? 1 + [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dr, dc]) => { const n = at(k.r + dr, k.c + dc); return n && n.on; }).length : 0;
     for (const k of cells) if (k.stake) k.stake.material[4] = sign(k.t, !k.on ? 'plain' : k.h === k.t ? 'good' : 'off');
   }
-  const solved = () => cells.every(k => k.t > 0 ? k.on && k.h === k.t : !k.on);
+  const solved = () => cells.every(k => k.t <= 0 || (k.on && k.h === k.t));   // only the signs matter: a blank spot can be planted or left empty
 
   function startAt(i) {
     level = i; best = Math.max(best, i); timers.forEach(clearTimeout); timers = [];
@@ -5410,9 +5412,21 @@ function cdRankPic(k, size) {
     if (!hit) return -1;
     return cells.findIndex(k => k.soil === hit.object || !!k.flower.getObjectById(hit.object.id));
   }
-  view.addEventListener('pointermove', e => { hover = state === 'play' ? pick(e) : -1; view.style.cursor = hover >= 0 ? 'pointer' : 'default'; });
-  view.addEventListener('pointerdown', e => {
-    if (state !== 'play') return;
+  view.addEventListener('pointermove', e => { if (drag && drag.moved) { hover = -1; return; } hover = state === 'play' ? pick(e) : -1; view.style.cursor = hover >= 0 ? 'pointer' : 'default'; });
+  // drag anywhere to swing the camera around the garden · a click without dragging plants
+  let drag = null, yaw = 0, pitch = 0.78, touched = false;
+  view.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, moved: false }; view.setPointerCapture(e.pointerId); });
+  view.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+    if (!drag.moved) { drag.moved = true; if (!touched) { touched = true; yaw = Math.sin(camT * 0.35) * 0.22; } }
+    yaw -= dx * 0.008; pitch = Math.max(0.25, Math.min(1.45, pitch + dy * 0.006));
+    drag.x = e.clientX; drag.y = e.clientY; view.style.cursor = 'grabbing';
+  });
+  view.addEventListener('pointerup', e => {
+    const d = drag; drag = null; view.style.cursor = 'default';
+    if (!d || d.moved || state !== 'play') return;
     const i = pick(e); if (i < 0) return;
     cells[i].on = !cells[i].on; heights(); settle = 0;
     if (cells[i].on) puff(cells[i]);
@@ -5451,13 +5465,14 @@ function cdRankPic(k, size) {
       f.cur += Math.abs(d) < 0.005 ? d : d * Math.min(1, dt * 5);
       if (Math.abs(d) > 0.02) moving = true;
       shapeFlower(k.flower, f.cur, t);
+      k.flower.rotation.y = touched ? yaw : Math.sin(camT * 0.35) * 0.22;   // the sunflowers turn to face you
       const hl = cells.indexOf(k) === hover;
       k.soil.material.color.set(hl ? '#a06a40' : '#8a5a34');
     }
     if (state === 'play' && solved() && !moving) { settle += dt; if (settle > 0.35) win(); }
-    // the camera drifts gently from side to side, so the garden looks 3D
+    // the camera drifts gently from side to side (or goes where you drag it), so the garden looks 3D
     camT += dt;
-    const sw = Math.sin(camT * 0.35) * 0.22, el = 0.78;
+    const sw = touched ? yaw : Math.sin(camT * 0.35) * 0.22, el = pitch;   // drifts gently until you drag it yourself
     camera.position.set(Math.sin(sw) * Math.cos(el) * aim.dist, aim.y + Math.sin(el) * aim.dist, Math.cos(sw) * Math.cos(el) * aim.dist);
     camera.lookAt(0, aim.y, 0);
     if (state === 'won') for (const k of cells) if (k.on) k.flower.userData.head.rotation.y = Math.sin(t * 3 + k.r + k.c) * 0.35;
