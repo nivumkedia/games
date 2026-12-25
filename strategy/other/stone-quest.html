@@ -145,15 +145,35 @@
   #fader { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 0.9s ease; z-index: 10; }
   #fader.on { opacity: 1; }
   #world { position: fixed; inset: 0; display: block; }
-  #hint {   /* the instructions bar along the bottom, always there while you play */
-    position: fixed; left: 0; right: 0; bottom: 0; text-align: center;
+  /* along the bottom: the instructions bar, with the detailed bar right under it when it's open */
+  #dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; }
+  #hint {   /* the instructions bar, always there while you play */
+    text-align: center;
     font-family: Georgia, "Times New Roman", serif; font-size: clamp(13px, 1.3vw, 17px);
     color: #fffaf0; background: linear-gradient(180deg, rgba(92,84,72,0.88), rgba(66,60,51,0.92));
     border-top: 2px solid rgba(255,250,240,0.4); box-shadow: 0 -4px 14px rgba(0,0,0,0.18);
     padding: 0.6em 1em; pointer-events: none;
-    opacity: 0; transition: opacity 1s ease; z-index: 5;
+    opacity: 0; transition: opacity 1s ease;
   }
-  #hint.show { opacity: 1; }
+  #hint.show { opacity: 1; pointer-events: auto; }
+  #hint .hk { cursor: pointer; padding: 0 0.15em; border-radius: 5px; white-space: nowrap; }
+  #hint .hk:hover { background: rgba(255,250,240,0.18); text-decoration: underline; }
+  #hint .hk.new { color: #ffe1a8; }
+  #hint .dot { opacity: 0.6; padding: 0 0.45em; }
+  /* the detailed instructions bar, right under the main one (wraps onto more lines if it needs to) */
+  #hintDetail {
+    position: relative; display: none; box-sizing: border-box;
+    font-family: Georgia, "Times New Roman", serif; font-size: clamp(14px, 1.3vw, 17px); line-height: 1.45;
+    color: #3a3226; background: rgba(255,250,238,0.96); border-top: 2px solid #b9a07a;
+    padding: 0.6em 3em 0.65em 1.2em; text-align: center;
+  }
+  #hintDetail.show { display: block; }
+  #hintDetail b { color: #7a4a18; }
+  #hintDetail .keys { display: none; }
+  #hintDetail button {
+    position: absolute; top: 6px; right: 8px; border: none; background: none; cursor: pointer;
+    font-size: 20px; color: #7a6a52; line-height: 1;
+  }
   #gameRestart {
     position: fixed; top: 16px; right: 16px; z-index: 6; display: none;
     font-family: Georgia, "Times New Roman", serif; font-size: clamp(12px, 1.2vw, 15px); font-weight: bold;
@@ -165,17 +185,19 @@
   #gameRestart:hover { filter: brightness(1.08); }
   #gameRestart:active { transform: translateY(3px); box-shadow: 0 1px 0 #4e3d36; }
   #checkpointMsg {
-    position: fixed; left: 50%; top: 22vh; transform: translate(-50%, 10px) scale(0.9);
+    position: fixed; left: 50%; top: 2.5vh; transform: translate(-50%, 10px) scale(0.9);   /* along the top, above the action */
     font-family: Georgia, "Times New Roman", serif; font-weight: bold; letter-spacing: 0.06em;
-    font-size: clamp(34px, 5vw, 64px); color: #eafcff;
+    font-size: clamp(26px, 3.6vw, 46px); color: #eafcff; white-space: nowrap;
     text-shadow: 0 3px 0 #2c5a66, 0 0 24px rgba(95,243,255,0.8);
     opacity: 0; pointer-events: none; transition: opacity 0.5s ease, transform 0.5s ease; z-index: 6;
   }
   #checkpointMsg.show { opacity: 1; transform: translate(-50%, 0) scale(1); }
   #climbMsg {
-    position: fixed; left: 50%; top: 38vh; transform: translateX(-50%);
+    /* up in the top-left corner, out of the way of Kade and what's in front of him */
+    position: fixed; left: 18px; top: 16px;
     font-family: Georgia, "Times New Roman", serif; font-weight: bold; letter-spacing: 0.06em;
-    font-size: clamp(26px, 3.6vw, 46px); color: #fff4e0;
+    font-size: clamp(20px, 2.4vw, 32px); color: #fff4e0;
+    background: rgba(60,55,48,0.55); border: 2px solid rgba(255,250,240,0.3); border-radius: 12px; padding: 0.2em 0.7em;
     text-shadow: 0 3px 0 #6a3a12, 0 0 18px rgba(255,160,60,0.85);
     opacity: 0; pointer-events: none; transition: opacity 0.12s ease; z-index: 6;
   }
@@ -278,7 +300,7 @@
   <button id="startGame">Play</button>
 </div>
 <button id="gameRestart">Restart Progress</button>
-<div id="hint">W / &uarr; walk &nbsp;&middot;&nbsp; A D / &larr; &rarr; steer (don't fall off!) &nbsp;&middot;&nbsp; S / &darr; back &nbsp;&middot;&nbsp; Shift run &nbsp;&middot;&nbsp; Space jump &nbsp;&middot;&nbsp; V roll &nbsp;&middot;&nbsp; C climb up &nbsp;&middot;&nbsp; hold C (or B) swing &nbsp;&middot;&nbsp; tak: hold Space, switch side &nbsp;&middot;&nbsp; &uarr;+&larr; &uarr;+&rarr; balance</div>
+<div id="dock"><div id="hint"></div><div id="hintDetail"><button id="hintClose" title="Close">&times;</button><div id="hintDetailText"></div></div></div>
 <div id="climbMsg"></div>
 <div id="checkpointMsg">Level 2!</div>
 <div id="fader"></div>
@@ -1694,6 +1716,7 @@ function buildWorld() {
     gameRestart.blur();   // so Space doesn't press it again
     if (!confirm('Restart progress? Your saved level will be erased and you will start again from Level 1.')) return;
     localStorage.removeItem(SAVE_KEY);
+    known.clear(); known.add('move'); hideDetail(); renderHint();   // back to just the basics
     reached = 0;
     for (const a of archList) unlightCheckpoint(a);
     for (const m of MIDS) { m.done = false; unlightCheckpoint(m.arch); }
@@ -2052,6 +2075,7 @@ function buildWorld() {
           player.wallHang = null; player.x = w.x; player.y = w.top;
           const k0 = wallKeys();
           player.balance = { w, timer: STEP_TIME, last: null, prevR: k0.R, prevL: k0.L, fromZ: player.z, toZ: player.z, st: 1 };
+          learnSkill('balance', true);
           flashClimb('Balance!  \u2191+\u2190  \u2191+\u2192', 1400);
         }
       }
@@ -2219,13 +2243,70 @@ function buildWorld() {
   }
   const insidePlat = (p, x, z, pad = 0) => Math.abs(x - p.x) < p.hx + pad && Math.abs(z - p.z) < p.hz + pad;
   // the highest thing to stand on under (x, z) that isn't above feet height `fromY`
+  const STEP = 0.45, PATH_CATCH = 1.0;
   function groundAt(x, z, fromY) {
     let g = -Infinity;
-    if (onPath(x, z) && fromY >= -0.05) g = 0;
-    for (const p of platforms) if (p.top > g && p.top <= fromY + 0.05 && insidePlat(p, x, z, -0.1)) g = p.top;
+    // STEP = how far below a top your feet can be and still land on it (a falling frame is ~0.3 m)
+    if (onPath(x, z) && fromY >= -PATH_CATCH) g = 0;   // the path's far edge catches you even a bit low
+    for (const p of platforms) if (p.top > g && p.top <= fromY + STEP && insidePlat(p, x, z, -0.1)) g = p.top;
     return g;
   }
 
+
+  // ---------- instructions: a skill joins the bar the first time the track needs it ----------
+  // When you reach something new, a detailed instructions bar pops up; the short version is then
+  // added to the main bar. Click a short instruction any time to see the detailed one again.
+  const SKILLS = [
+    { id: 'move', at: 0, short: 'W / \u2191 walk \u00b7 A D / \u2190 \u2192 steer \u00b7 S / \u2193 back \u00b7 Shift run',
+      title: 'Moving', text: 'Hold W (or \u2191) to walk along the path. A and D (or \u2190 \u2192) move you left and right; press W with A or D to walk diagonally. S (or \u2193) walks back. Hold Shift to run twice as fast. The path has no walls: step off the edge and you fall.' },
+    { id: 'jump', at: 128, short: 'Space jump',
+      title: 'Jumping', text: 'Press Space to jump over the holes. Jump just before the edge. Running jumps (hold Shift) go much further. The round shadow under Kade shows where you\u2019ll land.' },
+    { id: 'climb', at: 432, short: 'C climb up \u00b7 V roll',
+      title: 'Climb-ups', text: 'Some towers are too high to jump onto. Jump at the side and Kade dives for the edge. Wait, and he slips and hangs: press C to climb up. Or risk a roll: press V just as he reaches the edge. The timing is tiny, but it rolls him straight on top.' },
+    { id: 'swing', at: 852, short: 'hold C (or B) swing',
+      title: 'Swinging bars', text: 'Jump forward at a bar. When \u201cC!\u201d shows, hold C (or B) to grab it. Keep holding to swing: every swing gets bigger. Let go on the front of the swing. You have 0.5 s, and the closer to the middle you let go, the better the jump: Perfect, Great or Good.' },
+    { id: 'tak', at: 1328, short: 'tak: hold Space, switch side',
+      title: 'Taks (wall kicks)', text: 'Jump diagonally at a floating wall: forward + side + Space (like W + D + Space). Keep holding Space. When his foot hits the wall, you have 0.375 s to switch to forward + the other side (W + A): he kicks off the wall the other way. Too slow, and he grabs the top and hangs: press C to climb up.' },
+    { id: 'balance', at: Infinity, short: '\u2191+\u2190 \u2191+\u2192 balance',   // the first time you're up on a wall
+      title: 'Balance', text: 'You\u2019re on top of a narrow wall. Step along it one foot at a time: \u2191 + \u2190 steps onto the right foot, \u2191 + \u2192 onto the left foot. Switch feet every step. You have 1 second for each step; too slow or the same foot twice and Kade falls off. At the end of the wall he leaps off.' },
+  ];
+  const known = new Set();   // what this run has reached so far
+  const hintEl = document.getElementById('hint'), detailEl = document.getElementById('hintDetail');
+  const detailText = document.getElementById('hintDetailText');
+  let detailTimer = null, detailShown = null;
+  function showDetail(sk, ms) {
+    detailText.innerHTML = '<b>' + sk.title + '</b> \u2014 ' + sk.text + '<span class="keys">' + sk.short + '</span>';
+    detailEl.classList.add('show'); detailShown = sk.id;
+    clearTimeout(detailTimer);
+    if (ms) detailTimer = setTimeout(hideDetail, ms);
+  }
+  function hideDetail() { detailEl.classList.remove('show'); detailShown = null; }
+  document.getElementById('hintClose').addEventListener('click', e => { e.currentTarget.blur(); hideDetail(); });
+  function renderHint(fresh) {
+    hintEl.innerHTML = '';
+    SKILLS.filter(sk => known.has(sk.id)).forEach((sk, i) => {
+      if (i) { const d = document.createElement('span'); d.className = 'dot'; d.textContent = '\u00b7'; hintEl.appendChild(d); }
+      const it = document.createElement('span');
+      it.className = 'hk' + (sk.id === fresh ? ' new' : ''); it.textContent = sk.short; it.title = 'Click for how to do it';
+      it.addEventListener('mousedown', e => e.preventDefault());   // don't steal the keyboard
+      it.addEventListener('click', () => (detailShown === sk.id ? hideDetail() : showDetail(sk)));
+      hintEl.appendChild(it);
+    });
+  }
+  function learnSkill(id, popup) {
+    if (known.has(id)) return;
+    known.add(id);
+    const sk = SKILLS.find(k => k.id === id);
+    if (popup) showDetail(sk, 14000);
+    renderHint(popup ? id : null);
+  }
+  // anything already behind where you start is on the bar without a popup
+  for (const sk of SKILLS) if (sk.at < -spawnZ() - 1 && sk.at > 0) learnSkill(sk.id, false);
+  learnSkill('move', -spawnZ() < 1);   // the moving instructions pop up at the very start of the game
+  renderHint();
+  function updateSkills(t) {
+    for (const sk of SKILLS) if (!known.has(sk.id) && t >= sk.at) learnSkill(sk.id, true);
+  }
 
   // ---------- controls ----------
   const keys = {};
@@ -2272,7 +2353,7 @@ function buildWorld() {
       player.z += mz / len * player.speed * dt;
       // bump into the side of a raised platform instead of walking through it
       for (const p of platforms) {
-        if (player.y < p.top - 0.05 && player.y > p.top - p.thick - 1.8 && insidePlat(p, player.x, player.z, 0.3)) {
+        if (player.y < p.top - STEP && player.y > p.top - p.thick - 1.8 && insidePlat(p, player.x, player.z, 0.3)) {
           // jumped at it but can't make the top: he dives for the edge
           if (airborne && !player.falling && !(player.noGrab > 0) && p.top - player.y <= REACH) { startDive(p, ox, oz); break; }
           if (!insidePlat(p, player.x, oz, 0.3)) player.z = oz;
@@ -2288,6 +2369,7 @@ function buildWorld() {
 
     // jump (Space) and gravity
     const ground = player.falling ? -Infinity : groundAt(player.x, player.z, player.y);
+    if (!player.falling && player.vy <= 0 && player.y < ground) player.y = ground;   // just caught the edge: step up onto it
     const onGround = player.y <= ground + 0.001;
     // a little grace: you can still jump for a moment after running off an edge
     player.coyote = onGround ? 0.15 : Math.max(0, (player.coyote || 0) - dt);
@@ -2312,7 +2394,7 @@ function buildWorld() {
           }
         }
       }
-      if (player.y < -0.6) player.falling = true;   // went over the edge or down a hole — no saving him now
+      if (player.y < -PATH_CATCH - 0.05) player.falling = true;   // went over the edge or down a hole — no saving him now
     }
     if (!player.falling) checkBars(dt);
     if (!player.falling) checkWalls();
@@ -2369,6 +2451,7 @@ function buildWorld() {
       msg.classList.add('show');
       setTimeout(() => msg.classList.remove('show'), 3000);
     }
+    updateSkills(-player.z);
     if (reached < CHECKPOINTS.length && player.z <= CHECKPOINTS[reached] && player.y > -0.5 && !player.falling) {
       lightCheckpoint(archList[reached]);
       reached++;
